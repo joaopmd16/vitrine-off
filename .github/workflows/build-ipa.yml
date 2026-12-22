@@ -33,13 +33,6 @@ jobs:
           path: theos
           submodules: recursive
 
-      - name: Install tools
-        run: |
-          # On Intel, brew can exit 1 only because openssl@3 fails to link over the image's own copy.
-          brew install make dpkg ldid || brew link --overwrite openssl@3
-          command -v gmake dpkg-deb ldid
-          python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git
-
       # Inputs reach the shell through the environment, never pasted into the script, so a link cannot run code.
       - name: Download IPA
         env:
@@ -47,7 +40,14 @@ jobs:
         run: |
           mkdir -p ipa
           curl -fsSL "$IPA_URL" -o ipa/spotify.ipa
-          case "$(file --mime-type -b ipa/spotify.ipa)" in application/zip|application/x-ios-app) ;; *) echo "::error::Not an IPA"; exit 1 ;; esac
+          case "$(file --mime-type -b ipa/spotify.ipa)" in application/zip|application/x-ios-app) ;; *) echo "::error::Not an IPA: the link returned $(file --brief ipa/spotify.ipa). Use a direct download link, not a share page."; exit 1 ;; esac
+
+      - name: Install tools
+        run: |
+          # On Intel, brew can exit 1 only because openssl@3 fails to link over the image's own copy.
+          brew install make dpkg ldid || brew link --overwrite openssl@3
+          command -v gmake dpkg-deb ldid
+          python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git
 
       - run: make release
 
