@@ -1,0 +1,148 @@
+#import "SGPrefs.h"
+#import <os/lock.h>
+
+// Hooks read switches on every layout and frame, and a defaults read takes CFPreferences' lock: each key's
+// stored value (NSNull for none) is kept after its first read and all are dropped whenever the defaults
+// change, so a write still applies to the next read.
+static os_unfair_lock memoLock = OS_UNFAIR_LOCK_INIT;
+static NSMutableDictionary<NSString *, id> *memo;
+static NSUInteger memoGeneration;
+// Set on the thread inside SGPrefsWriteUnmemoized, whose write changes nothing the memo holds.
+static _Thread_local BOOL writingUnmemoized;
+
+void SGPrefsChanged(void) {
+    if (writingUnmemoized) return;
+    os_unfair_lock_lock(&memoLock);
+    [memo removeAllObjects];
+    memoGeneration++;
+    os_unfair_lock_unlock(&memoLock);
+}
+
+static id stored(NSString *key) {
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        memo = [NSMutableDictionary dictionary];
+        // Posted on the writing thread, which a main-queue observer would leave waiting on main.
+        [NSNotificationCenter.defaultCenter addObserverForName:NSUserDefaultsDidChangeNotification object:nil queue:nil
+                                                    usingBlock:^(NSNotification *note) { SGPrefsChanged(); }];
+    });
+    os_unfair_lock_lock(&memoLock);
+    id value = memo[key];
+    NSUInteger generation = memoGeneration;
+    os_unfair_lock_unlock(&memoLock);
+    if (value) return value == NSNull.null ? nil : value;
+    value = [NSUserDefaults.standardUserDefaults objectForKey:key];
+    os_unfair_lock_lock(&memoLock);
+    // A write during the read dropped the memo, and the value read may predate it.
+    if (generation == memoGeneration) memo[key] = value ?: NSNull.null;
+    os_unfair_lock_unlock(&memoLock);
+    return value;
+}
+
+void SGPrefsWriteUnmemoized(void (^write)(void)) {
+    BOOL was = writingUnmemoized;
+    writingUnmemoized = YES;
+    write();
+    writingUnmemoized = was;
+}
+
+BOOL SGFlag(NSString *key, BOOL fallback) {
+    id value = stored(key);
+    if (value) return [value boolValue];
+    return fallback && ![stored(SGKeyStock) boolValue];
+}
+
+BOOL SGEnabled(NSString *key) {
+    return SGFlag(key, YES);
+}
+
+BOOL SGHidden(NSString *key) {
+    return SGFlag(key, NO);
+}
+
+void SGSetEnabled(NSString *key, BOOL on) {
+    id current = stored(key);
+    if (current && [current boolValue] == on) return;
+    [NSUserDefaults.standardUserDefaults setBool:on forKey:key];
+    SGPrefsChanged();
+}
+
+NSInteger SGInt(NSString *key, NSInteger fallback) {
+    id value = stored(key);
+    return value ? [value integerValue] : fallback;
+}
+
+NSString *SGString(NSString *key) {
+    id value = stored(key);
+    if ([value isKindOfClass:NSString.class]) return value;
+    return [value isKindOfClass:NSNumber.class] ? [value stringValue] : nil;
+}
+
+NSArray *SGArray(NSString *key) {
+    id value = stored(key);
+    return [value isKindOfClass:NSArray.class] ? value : nil;
+}
+
+void SGSetInt(NSString *key, NSInteger value) {
+    id current = stored(key);
+    if (current && [current integerValue] == value) return;
+    [NSUserDefaults.standardUserDefaults setInteger:value forKey:key];
+    SGPrefsChanged();
+}
+
+NSString *const SGFlagOverridePrefix = @"spotifyglass.flag.";
+
+id SGFlagOverride(NSString *key) {
+    return [NSUserDefaults.standardUserDefaults objectForKey:[SGFlagOverridePrefix stringByAppendingString:key]];
+}
+
+void SGSetFlagOverride(NSString *key, id value) {
+    key = [SGFlagOverridePrefix stringByAppendingString:key];
+    if (value) [NSUserDefaults.standardUserDefaults setObject:value forKey:key];
+    else [NSUserDefaults.standardUserDefaults removeObjectForKey:key];
+}
+
+void SGMigrateKey(NSString *from, NSString *to) {
+    NSUserDefaults *store = NSUserDefaults.standardUserDefaults;
+    id value = [store objectForKey:from];
+    if (!value || [store objectForKey:to]) return;
+    [store setObject:value forKey:to];
+    [store removeObjectForKey:from];
+}
+
+void SGRestartSpotify(void) {
+    [NSUserDefaults.standardUserDefaults synchronize];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ exit(0); });
+}
+
+BOOL SGPrefsKeyIsInstallState(NSString *key) {
+    // Prefixes, so a family of keys (the update check's, the tour's) is covered by one line.
+    static NSArray<NSString *> *prefixes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        prefixes = @[
+            // Counters and what they add up.
+            @"spotifyglass.adblock.counts", @"spotifyglass.privacy.counts",
+            @"spotifyglass.sponsorblock.skipCount", @"spotifyglass.sponsorblock.timeSaved",
+            // Tokens and sessions services handed this install; another install adopting them would share them.
+            @"spotifyglass.musixmatch.token", @"spotifyglass.motion.token", @"spotifyglass.driver.token",
+            @"spotifyglass.djqueue.session",
+            // What the update check last fetched and told, the signing warning, the tour and the other notes this
+            // install has shown. The update check's two choices (its notice and betas) are settings and travel.
+            @"spotifyglass.update.checked", @"spotifyglass.update.releases", @"spotifyglass.update.told", @"spotifyglass.signing.", @"spotifyglass.onboarding.", @"spotifyglass.whatsnew.seen",
+            @"spotifyglass.settingsNewSeen", @"spotifyglass.environment.told", @"spotifyglass.environment.chromaCleanupOffered",
+            @"spotifyglass.addon.updateOffered",
+            // Spotify's own values kept to be put back, and state that follows what this install played or saw.
+            @"spotifyglass.navbar.stock", @"spotifyglass.redesign.navbar.stock",
+            @"spotifyglass.automix.saved", @"spotifyglass.lossless.savedQuality",
+            @"spotifyglass.liveActivity.startedAt", @"spotifyglass.audioOutputLast", @"spotifyglass.lastTrack",
+            @"spotifyglass.redesign.home.shelvesSeen", @"spotifyglass.settingsSearch.visited",
+            // Sing's models on this iPhone: where the Neural Engine copy last loaded from, and a paused download.
+            @"spotifyglass.sing.neuralReadyOn", @"spotifyglass.sing.downloadPaused", @"spotifyglass.sing.light.downloadPaused",
+        ];
+    });
+    for (NSString *prefix in prefixes) {
+        if ([key hasPrefix:prefix]) return YES;
+    }
+    return NO;
+}
