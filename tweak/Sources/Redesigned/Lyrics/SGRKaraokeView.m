@@ -13,6 +13,7 @@
 #import "LyricsText.h"
 #import "LyricsLook.h"
 #import "MeaningSheet.h"
+#import "ShareLyrics.h"
 #import "SGRSingButton.h"
 #import "Shared/Sing/Sing.h"
 #import "Shared/LyricsSources/LyricsSources.h"
@@ -454,14 +455,17 @@ typedef struct {
     [self glideTo:line.start];
 }
 
+// A hold on a line opens the lines to share, that one ticked, as the Music app's does. What Genius says of
+// a line is a tap on its bubble.
 - (void)held:(UILongPressGestureRecognizer *)hold {
     [self stir];
-    if (hold.state != UIGestureRecognizerStateBegan || !_meanings.count) return;
+    if (hold.state != UIGestureRecognizerStateBegan || _sample) return;
     if (_sing.userInteractionEnabled && [_sing pointInside:[hold locationInView:_sing] withEvent:nil]) return;
     CGPoint point = [hold locationInView:_scroll];
     for (SGKaraokeLineView *view in _shown.allValues) {
         if (!CGRectContainsPoint(CGRectInset(view.frame, -_margin, -_lineGap / 2), point)) continue;
-        [self explainLine:view];
+        SGPlayFeedback(SGFeedbackSkip);
+        SGRShareLyricsPresent(self, view.line);
         return;
     }
 }

@@ -1625,5 +1625,7 @@ const char *const SGLanguage_es[] = {
     "The file is over 1 MB, too large for lyrics.", "El archivo supera 1 MB, demasiado grande para una letra.",
     "The file is not UTF-8 or UTF-16 text.", "El archivo no es texto UTF-8 ni UTF-16.",
     "The file has no LRC tags or timestamps.", "El archivo no tiene etiquetas LRC ni marcas de tiempo.",
+    "Share Lyrics", "Compartir letra",
+    "Lines selected: %lu", "Líneas seleccionadas: %lu",
     0,
 };

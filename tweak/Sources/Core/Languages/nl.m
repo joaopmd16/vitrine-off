@@ -1625,5 +1625,7 @@ const char *const SGLanguage_nl[] = {
     "The file is over 1 MB, too large for lyrics.", "Het bestand is groter dan 1 MB, te groot voor een songtekst.",
     "The file is not UTF-8 or UTF-16 text.", "Het bestand is geen UTF-8- of UTF-16-tekst.",
     "The file has no LRC tags or timestamps.", "Het bestand heeft geen LRC-tags of tijdstempels.",
+    "Share Lyrics", "Songtekst delen",
+    "Lines selected: %lu", "Geselecteerde regels: %lu",
     0,
 };

@@ -1625,5 +1625,7 @@ const char *const SGLanguage_vi[] = {
     "The file is over 1 MB, too large for lyrics.", "Tệp lớn hơn 1 MB, quá lớn đối với lời bài hát.",
     "The file is not UTF-8 or UTF-16 text.", "Tệp không phải văn bản UTF-8 hoặc UTF-16.",
     "The file has no LRC tags or timestamps.", "Tệp không có thẻ LRC hay mốc thời gian.",
+    "Share Lyrics", "Chia sẻ lời bài hát",
+    "Lines selected: %lu", "Số dòng đã chọn: %lu",
     0,
 };

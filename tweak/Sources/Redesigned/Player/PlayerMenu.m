@@ -21,6 +21,7 @@
 #import "Shared/Pixie/PixieDownloads.h"
 #import "Settings/SGPageStyle.h"
 #import "Player.h"
+#import "Redesigned/Lyrics/ShareLyrics.h"
 
 static __weak UIView *sg_moreButton;   // the ⋯ the panels come from
 
@@ -442,7 +443,7 @@ static NSArray<UIMenuElement *> *playerItems(void) {
         [items addObject:[UIAction actionWithTitle:SGL(@"Share Lyrics") image:symbol(@"square.and.arrow.up") identifier:nil
                                            handler:^(__unused UIAction *action) {
             // After the menu has closed, which is a presentation of its own.
-            dispatch_async(dispatch_get_main_queue(), ^{ SGRShareLyricsPresent(sg_moreButton); });
+            dispatch_async(dispatch_get_main_queue(), ^{ SGRShareLyricsPresent(sg_moreButton, nil); });
         }]];
     }
     UIMenuElement *download = downloadItem();

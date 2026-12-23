@@ -1625,5 +1625,7 @@ const char *const SGLanguage_ko[] = {
     "The file is over 1 MB, too large for lyrics.", "파일이 1 MB를 넘어 가사로 쓰기에는 너무 커요.",
     "The file is not UTF-8 or UTF-16 text.", "파일이 UTF-8 또는 UTF-16 텍스트가 아니에요.",
     "The file has no LRC tags or timestamps.", "파일에 LRC 태그나 타임스탬프가 없어요.",
+    "Share Lyrics", "가사 공유",
+    "Lines selected: %lu", "선택한 줄: %lu",
     0,
 };

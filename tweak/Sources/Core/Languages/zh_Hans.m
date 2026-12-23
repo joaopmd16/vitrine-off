@@ -1625,5 +1625,7 @@ const char *const SGLanguage_zh_Hans[] = {
     "The file is over 1 MB, too large for lyrics.", "文件超过 1 MB，作为歌词太大。",
     "The file is not UTF-8 or UTF-16 text.", "文件不是 UTF-8 或 UTF-16 文本。",
     "The file has no LRC tags or timestamps.", "文件中没有 LRC 标签或时间戳。",
+    "Share Lyrics", "分享歌词",
+    "Lines selected: %lu", "已选行数：%lu",
     0,
 };
