@@ -21,6 +21,10 @@ void SGRSystemMenuWatch(UIView *button, SGRMenuItems items, SGRMenuKind kind);
 // The mod's button over `button`, which takes the ⋯'s touches once SGRSystemMenuWatch has been called; nil before.
 UIControl *SGRSystemMenuFront(UIView *button);
 
+// Runs the Share of `button`'s menu with no menu up: Spotify's own share sheet for the song playing. NO, and nothing
+// done, below iOS 26 or while the button is off screen.
+BOOL SGRSystemMenuShare(UIView *button);
+
 void SGRWatchLegacyLibraryCreateDropdown(UIView *source);
 // Claim only the next sorting picker presented by a pinned playlist Sort button.
 void SGRNotePlaylistSortSource(UIView *button);

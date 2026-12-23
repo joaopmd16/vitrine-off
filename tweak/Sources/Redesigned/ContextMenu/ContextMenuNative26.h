@@ -4,4 +4,5 @@
 
 void SGRSystemMenuWatchIOS26(UIView *button, SGRMenuItems items, SGRMenuKind kind);
 UIControl *SGRSystemMenuFrontIOS26(UIView *button);
+BOOL SGRSystemMenuShareIOS26(UIView *button);
 BOOL SGPlayerMenuReplacedIOS26(UIViewController *menu);

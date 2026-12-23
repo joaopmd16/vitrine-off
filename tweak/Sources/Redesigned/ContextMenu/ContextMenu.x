@@ -2384,6 +2384,10 @@ void SGRSystemMenuWatch(UIView *button, SGRMenuItems items, SGRMenuKind kind) {
     }
 }
 
+BOOL SGRSystemMenuShare(UIView *button) {
+    return !SGBelowiOS26() && button && SGRSystemMenuShareIOS26(button);
+}
+
 UIControl *SGRSystemMenuFront(UIView *button) {
     if (!SGBelowiOS26()) return SGRSystemMenuFrontIOS26(button);
     return objc_getAssociatedObject(button, &kFrontKey);

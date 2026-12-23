@@ -281,6 +281,9 @@ CGFloat SGRSeekShareAt(UISlider *slider, CGPoint point);
 // The more button's menu opens as the system menu with the player's own items (PlayerMenu.m). Called from
 // PlayerHeader.x with Spotify's more button on every pass; watching it again changes nothing.
 void SGRPlayerMenuWatch(UIView *button);
+// Spotify's own share sheet for the song playing, through the player's ⋯ (iOS 26 and later). Can: the ⋯ is on screen.
+BOOL SGRPlayerCanShare(void);
+void SGRPlayerShare(void);
 // A hold on the footer's lyrics button brings up the song's Lyrics Source and Lyrics timing (PlayerMenu.m).
 void SGRPlayerLyricsMenuWatch(UIView *button);
 // The same for the AI DJ's player, whose sheet has rows of its own.

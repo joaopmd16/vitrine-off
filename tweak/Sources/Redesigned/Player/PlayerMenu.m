@@ -494,6 +494,14 @@ void SGRPlayerMenuWatch(UIView *button) {
     SGRSystemMenuWatch(button, ^NSArray<UIMenuElement *> *{ return playerItems(); }, ^NSString *{ return sheetKind(); });
 }
 
+BOOL SGRPlayerCanShare(void) {
+    return !SGBelowiOS26() && sg_moreButton.window;
+}
+
+void SGRPlayerShare(void) {
+    if (!SGRSystemMenuShare(sg_moreButton)) SGLog(@"player: Spotify's share sheet not asked for, the ⋯ is off screen");
+}
+
 // The AI DJ's sheet has rows of its own (feedback, language, voice), so it is kept apart from a song's.
 void SGRDJPlayerMenuWatch(UIView *button) {
     sg_moreButton = button;

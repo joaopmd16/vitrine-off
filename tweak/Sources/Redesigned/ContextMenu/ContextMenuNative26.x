@@ -1857,6 +1857,24 @@ UIControl *SGRSystemMenuFrontIOS26(UIView *button) {
     return objc_getAssociatedObject(button, &kFrontKey);
 }
 
+// The menu's Share with no menu up: a session that begins where a pick of Share ends one. Spotify's sheet is asked for,
+// kept unseen, and its Share row picked once it has its rows.
+BOOL SGRSystemMenuShareIOS26(UIView *button) {
+    SGR26MenuFront *front = objc_getAssociatedObject(button, &kFrontKey);
+    if (!front.window || !front.items || !front.spotify) return NO;
+    SGR26MenuSession *session = [SGR26MenuSession new];
+    session.direct = session.opened = session.displayed = session.ended = YES;
+    session.touchedAt = session.takenAt = CACurrentMediaTime();
+    session.front = front;
+    session.spotify = front.spotify;
+    session.items = front.items;
+    session.kind = front.kind ? front.kind() : nil;
+    [session fireQuick:quickItems()[0][2]];
+    // Nothing else holds the session until Spotify's sheet comes (adoptSheet), or if none does.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)((kQuickWait + 1) * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ (void)session.direct; });
+    return YES;
+}
+
 static SGR26MenuAnchor *anchorIn(UIView *host) {
     SGR26MenuAnchor *anchor = objc_getAssociatedObject(host, &kAnchorKey);
     if (!anchor) {

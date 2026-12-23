@@ -1,6 +1,8 @@
 // The card is drawn again on each change. Stories hands Instagram the card as a sticker over a field of its
-// color, the way Spotify's own lyrics card goes there; More hands it to the system share sheet.
+// color, the way Spotify's own lyrics card goes there; More hands it to the system share sheet. Spotify opens
+// Spotify's own share sheet for the song, friends and all, with the lines Spotify picks: it takes none from here.
 #import "Core/SGCore.h"
+#import "Redesigned/Player/Player.h"
 #import "ShareCard.h"
 
 static const CGFloat kCardWidth = 360, kCardPadding = 28, kLineGap = 8, kCover = 52, kCardCorner = 20;
@@ -70,8 +72,12 @@ static UIImage *draw(SGRShareCard *card, UIColor *paper, CGFloat size, UIFontWei
     NSDictionary *body = @{NSFontAttributeName: [UIFont systemFontOfSize:size weight:weight], NSForegroundColorAttributeName: ink,
                            NSParagraphStyleAttributeName: paragraph};
     CGFloat width = kCardWidth - 2 * kCardPadding;
-    CGFloat headX = artwork ? kCardPadding + kCover + 12 : kCardPadding;
-    CGFloat headWidth = kCardWidth - kCardPadding - headX;
+    // The cover and the names move as one with the text's alignment.
+    CGFloat beside = artwork ? kCover + 12 : 0;
+    CGFloat headWidth = MIN(width - beside, ceil(MAX([card.title sizeWithAttributes:head].width, [card.artist sizeWithAttributes:sub].width)));
+    CGFloat spare = width - beside - headWidth;
+    CGFloat headLeft = kCardPadding + (alignment == NSTextAlignmentCenter ? spare / 2 : alignment == NSTextAlignmentRight ? spare : 0);
+    CGFloat headX = headLeft + beside;
     CGFloat (^height)(NSString *, NSDictionary *) = ^CGFloat(NSString *text, NSDictionary *attributes) {
         return ceil([text boundingRectWithSize:CGSizeMake(width, CGFLOAT_MAX) options:NSStringDrawingUsesLineFragmentOrigin
                                     attributes:attributes context:nil].size.height);
@@ -87,7 +93,7 @@ static UIImage *draw(SGRShareCard *card, UIColor *paper, CGFloat size, UIFontWei
         [paper setFill];
         if (sticker) [[UIBezierPath bezierPathWithRoundedRect:whole cornerRadius:kCardCorner] fill];
         else [context fillRect:whole];
-        CGRect art = CGRectMake(kCardPadding, kCardPadding, kCover, kCover);
+        CGRect art = CGRectMake(headLeft, kCardPadding, kCover, kCover);
         if (artwork) {
             CGContextSaveGState(context.CGContext);
             [[UIBezierPath bezierPathWithRoundedRect:art cornerRadius:8] addClip];
@@ -109,6 +115,10 @@ static UIImage *draw(SGRShareCard *card, UIColor *paper, CGFloat size, UIFontWei
 static UIFontWeight weightAt(NSInteger index) {
     const UIFontWeight weights[] = {UIFontWeightRegular, UIFontWeightSemibold, UIFontWeightBold, UIFontWeightBlack};
     return weights[MIN(MAX(index, 0), 3)];
+}
+
+static NSTextAlignment alignmentAt(NSInteger index) {
+    return index == 1 ? NSTextAlignmentCenter : index == 2 ? NSTextAlignmentRight : NSTextAlignmentLeft;
 }
 
 // "Aa" in a weight, for the segment that picks it.
@@ -174,10 +184,11 @@ static UIImage *weightSample(NSInteger index) {
     _weight = [[UISegmentedControl alloc] initWithItems:@[weightSample(0), weightSample(1), weightSample(2), weightSample(3)]];
     _weight.selectedSegmentIndex = sg_weight;
     [_weight addTarget:self action:@selector(styled) forControlEvents:UIControlEventValueChanged];
-    _alignment = [[UISegmentedControl alloc] initWithItems:@[[UIImage systemImageNamed:@"text.alignleft"], [UIImage systemImageNamed:@"text.aligncenter"]]];
+    _alignment = [[UISegmentedControl alloc] initWithItems:@[[UIImage systemImageNamed:@"text.alignleft"], [UIImage systemImageNamed:@"text.aligncenter"],
+                                                              [UIImage systemImageNamed:@"text.alignright"]]];
     _alignment.selectedSegmentIndex = sg_alignment;
     [_alignment addTarget:self action:@selector(styled) forControlEvents:UIControlEventValueChanged];
-    [_alignment.widthAnchor constraintEqualToConstant:100].active = YES;
+    [_alignment.widthAnchor constraintEqualToConstant:132].active = YES;
     UIStackView *text = [[UIStackView alloc] initWithArrangedSubviews:@[_weight, _alignment]];
     text.spacing = 12;
 
@@ -204,9 +215,12 @@ static UIImage *weightSample(NSInteger index) {
     UIButton *story = [self target:@"Stories" symbol:@"camera.fill" action:@selector(story)];
     _copy = [self target:SGL(@"Copy") symbol:@"doc.on.doc.fill" action:@selector(copyCard)];
     _more = [self target:SGL(@"More") symbol:@"square.and.arrow.up" action:@selector(share)];
-    UIStackView *targets = [[UIStackView alloc] initWithArrangedSubviews:@[story, _copy, _more]];
+    NSMutableArray<UIButton *> *places = [NSMutableArray arrayWithObjects:story, _copy, nil];
+    if (SGRPlayerCanShare()) [places addObject:[self target:@"Spotify" symbol:@"person.2.fill" action:@selector(original)]];
+    [places addObject:_more];
+    UIStackView *targets = [[UIStackView alloc] initWithArrangedSubviews:places];
     targets.distribution = UIStackViewDistributionFillEqually;
-    targets.spacing = 10;
+    targets.spacing = 8;
 
     UIStackView *all = [[UIStackView alloc] initWithArrangedSubviews:@[_preview, _size, text, colors, targets]];
     all.axis = UILayoutConstraintAxisVertical;
@@ -230,6 +244,12 @@ static UIImage *weightSample(NSInteger index) {
     look.imagePlacement = NSDirectionalRectEdgeTop;
     look.imagePadding = 6;
     look.titleLineBreakMode = NSLineBreakByTruncatingTail;
+    look.contentInsets = NSDirectionalEdgeInsetsMake(8, 4, 8, 4);
+    look.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attributes) {
+        NSMutableDictionary *smaller = [attributes mutableCopy];
+        smaller[NSFontAttributeName] = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+        return smaller;
+    };
     look.background.cornerRadius = 18;
     look.cornerStyle = UIButtonConfigurationCornerStyleFixed;
     look.baseBackgroundColor = [UIColor colorWithWhite:1 alpha:0.12];
@@ -243,7 +263,7 @@ static UIImage *weightSample(NSInteger index) {
 #pragma mark - the look
 
 - (UIImage *)imageAsSticker:(BOOL)sticker {
-    return draw(_card, _paper, sg_size, weightAt(sg_weight), sg_alignment ? NSTextAlignmentCenter : NSTextAlignmentNatural, sticker);
+    return draw(_card, _paper, sg_size, weightAt(sg_weight), alignmentAt(sg_alignment), sticker);
 }
 
 - (void)redraw {
@@ -300,6 +320,11 @@ static UIImage *weightSample(NSInteger index) {
     look.title = title;
     look.image = [UIImage systemImageNamed:symbol];
     _copy.configuration = look;
+}
+
+// This sheet goes first: Spotify's comes up from the player, which can present nothing while it is up.
+- (void)original {
+    [self.presentingViewController dismissViewControllerAnimated:YES completion:^{ SGRPlayerShare(); }];
 }
 
 - (void)share {
