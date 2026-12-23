@@ -1,23 +1,69 @@
 // The sheet laid out as the Music app's: the cover and the count of lines picked at the top, each line
-// a rounded row that lights when picked, and Share at the foot, which draws the card and hands it to
+// a rounded row that lights when picked. At the foot, Instagram Stories gets the card as a sticker over a
+// field of the cover's color, the way Spotify's own lyrics card goes there, and Share hands the card to
 // the system share sheet.
 #import <MediaPlayer/MediaPlayer.h>
 #import "Core/SGCore.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/Player/PlayerState.h"
+#import "Redesigned/Kit/SGRPalette.h"
 #import "ShareLyrics.h"
 
-static const CGFloat kCardWidth = 360, kCardPadding = 28, kLineGap = 8, kCover = 52;
+static const CGFloat kCardWidth = 360, kCardPadding = 28, kLineGap = 8, kCover = 52, kCardCorner = 20;
 
 static UIImage *cover(void) {
     MPMediaItemArtwork *artwork = MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo[MPMediaItemPropertyArtwork];
     return [artwork imageWithSize:CGSizeMake(300, 300)];
 }
 
-static UIImage *card(UIImage *artwork, NSString *title, NSString *artist, NSArray<NSString *> *lines) {
-    NSDictionary *head = @{NSFontAttributeName: [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold], NSForegroundColorAttributeName: UIColor.whiteColor};
-    NSDictionary *sub = @{NSFontAttributeName: [UIFont systemFontOfSize:15], NSForegroundColorAttributeName: [UIColor colorWithWhite:1 alpha:0.6]};
-    NSDictionary *body = @{NSFontAttributeName: [UIFont systemFontOfSize:24 weight:UIFontWeightBold], NSForegroundColorAttributeName: UIColor.whiteColor};
+// The cover's hue at one brightness: the card a step brighter than the field it lies on. nil gives a gray.
+static UIColor *surface(UIColor *color, CGFloat brightness) {
+    CGFloat hue = 0, saturation = 0, value = 0, alpha = 0;
+    if (![color getHue:&hue saturation:&saturation brightness:&value alpha:&alpha]) saturation = 0;
+    return [UIColor colorWithHue:hue saturation:MIN(saturation, 0.5) brightness:brightness alpha:1];
+}
+
+static UIColor *cardColor(UIColor *color) { return surface(color, 0.70); }
+static UIColor *fieldColor(UIColor *color) { return surface(color, 0.62); }
+
+// Black or white, whichever contrasts more: the two are even at a luminance of 0.18.
+static UIColor *inkOn(UIColor *color) {
+    CGFloat c[3] = {0, 0, 0}, alpha = 0;
+    [color getRed:&c[0] green:&c[1] blue:&c[2] alpha:&alpha];
+    for (int i = 0; i < 3; i++) c[i] = c[i] <= 0.04045 ? c[i] / 12.92 : pow((c[i] + 0.055) / 1.055, 2.4);
+    return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2] > 0.18 ? UIColor.blackColor : UIColor.whiteColor;
+}
+
+static NSString *hex(UIColor *color) {
+    CGFloat r = 0, g = 0, b = 0, alpha = 0;
+    [color getRed:&r green:&g blue:&b alpha:&alpha];
+    int (^byte)(CGFloat) = ^int(CGFloat v) { return (int)lround(MIN(MAX(v, 0), 1) * 255); };
+    return [NSString stringWithFormat:@"#%02X%02X%02X", byte(r), byte(g), byte(b)];
+}
+
+// Spotify's Facebook app id, which Instagram asks of an app that sends it a story: from the Info.plist, or
+// the fb<id> scheme there. The last resort is the id Spotify is known by, not checked against 9.2.10.
+static NSString *facebookAppID(void) {
+    NSDictionary *info = NSBundle.mainBundle.infoDictionary;
+    id known = info[@"FacebookAppID"];
+    if ([known isKindOfClass:NSString.class] && [known length]) return known;
+    if ([known isKindOfClass:NSNumber.class]) return [known stringValue];
+    for (NSDictionary *type in info[@"CFBundleURLTypes"]) {
+        for (NSString *scheme in type[@"CFBundleURLSchemes"]) {
+            NSString *digits = [scheme hasPrefix:@"fb"] ? [scheme substringFromIndex:2] : @"";
+            if (digits.length > 7 && ![digits stringByTrimmingCharactersInSet:NSCharacterSet.decimalDigitCharacterSet].length) return digits;
+        }
+    }
+    return @"174829003346";
+}
+
+// `sticker` rounds the corners off to clear; without it the card is square and opaque, since an app that
+// flattens the picture would paint clear corners black.
+static UIImage *card(UIImage *artwork, UIColor *color, NSString *title, NSString *artist, NSArray<NSString *> *lines, BOOL sticker) {
+    UIColor *paper = cardColor(color), *ink = inkOn(paper);
+    NSDictionary *head = @{NSFontAttributeName: [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold], NSForegroundColorAttributeName: ink};
+    NSDictionary *sub = @{NSFontAttributeName: [UIFont systemFontOfSize:15], NSForegroundColorAttributeName: [ink colorWithAlphaComponent:0.8]};
+    NSDictionary *body = @{NSFontAttributeName: [UIFont systemFontOfSize:28 weight:UIFontWeightBold], NSForegroundColorAttributeName: ink};
     CGFloat width = kCardWidth - 2 * kCardPadding;
     CGFloat headX = artwork ? kCardPadding + kCover + 12 : kCardPadding;
     CGFloat headWidth = kCardWidth - kCardPadding - headX;
@@ -25,15 +71,17 @@ static UIImage *card(UIImage *artwork, NSString *title, NSString *artist, NSArra
         return ceil([text boundingRectWithSize:CGSizeMake(width, CGFLOAT_MAX) options:NSStringDrawingUsesLineFragmentOrigin
                                     attributes:attributes context:nil].size.height);
     };
-    CGFloat total = 2 * kCardPadding + kCover + 20;
+    CGFloat total = 2 * kCardPadding + kCover + 20 - kLineGap;
     for (NSString *line in lines) total += height(line, body) + kLineGap;
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat new];
     format.scale = 3;
-    format.opaque = YES;
+    format.opaque = !sticker;
     UIGraphicsImageRenderer *renderer = [[UIGraphicsImageRenderer alloc] initWithSize:CGSizeMake(kCardWidth, total) format:format];
     return [renderer imageWithActions:^(UIGraphicsImageRendererContext *context) {
-        [[UIColor colorWithWhite:0.11 alpha:1] setFill];
-        [context fillRect:context.format.bounds];
+        CGRect whole = CGRectMake(0, 0, kCardWidth, total);
+        [paper setFill];
+        if (sticker) [[UIBezierPath bezierPathWithRoundedRect:whole cornerRadius:kCardCorner] fill];
+        else [context fillRect:whole];
         CGRect art = CGRectMake(kCardPadding, kCardPadding, kCover, kCover);
         if (artwork) {
             CGContextSaveGState(context.CGContext);
@@ -99,6 +147,7 @@ static UIImage *card(UIImage *artwork, NSString *title, NSString *artist, NSArra
 @interface SGRShareLyricsSheet : UIViewController <UITableViewDataSource, UITableViewDelegate>
 @property (nonatomic, copy) NSString *songTitle, *artist;
 @property (nonatomic, strong) UIImage *artwork;
+@property (nonatomic, strong) UIColor *color;   // the cover's, nil until it is read
 @property (nonatomic, copy) NSArray<NSString *> *lines;
 @property (nonatomic) NSInteger held;   // the row to open ticked, -1 for none
 @end
@@ -106,7 +155,7 @@ static UIImage *card(UIImage *artwork, NSString *title, NSString *artist, NSArra
 @implementation SGRShareLyricsSheet {
     UITableView *_table;
     UILabel *_count;
-    UIButton *_share;
+    UIButton *_share, *_story;
     BOOL _placed;
 }
 
@@ -148,17 +197,15 @@ static UIImage *card(UIImage *artwork, NSString *title, NSString *artist, NSArra
     _table.delegate = self;
     [_table registerClass:SGRShareLineCell.class forCellReuseIdentifier:@"line"];
 
-    UIButtonConfiguration *filled = [UIButtonConfiguration filledButtonConfiguration];
-    filled.title = SGL(@"Share");
-    filled.image = [UIImage systemImageNamed:@"square.and.arrow.up"];
-    filled.imagePadding = 8;
-    filled.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    filled.baseBackgroundColor = UIColor.whiteColor;
-    filled.baseForegroundColor = UIColor.blackColor;
-    _share = [UIButton buttonWithConfiguration:filled primaryAction:nil];
-    [_share addTarget:self action:@selector(share) forControlEvents:UIControlEventTouchUpInside];
+    _story = [self buttonTitled:@"Instagram Stories" symbol:@"camera" paper:UIColor.whiteColor ink:UIColor.blackColor action:@selector(story)];
+    _share = [self buttonTitled:SGL(@"Share") symbol:@"square.and.arrow.up" paper:[UIColor colorWithWhite:1 alpha:0.14]
+                            ink:UIColor.whiteColor action:@selector(share)];
+    UIStackView *foot = [[UIStackView alloc] initWithArrangedSubviews:@[_story, _share]];
+    foot.axis = UILayoutConstraintAxisVertical;
+    foot.distribution = UIStackViewDistributionFillEqually;
+    foot.spacing = 8;
 
-    for (UIView *view in @[header, _table, _share]) {
+    for (UIView *view in @[header, _table, foot]) {
         view.translatesAutoresizingMaskIntoConstraints = NO;
         [self.view addSubview:view];
     }
@@ -170,11 +217,11 @@ static UIImage *card(UIImage *artwork, NSString *title, NSString *artist, NSArra
         [_table.topAnchor constraintEqualToAnchor:header.bottomAnchor constant:12],
         [_table.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [_table.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [_table.bottomAnchor constraintEqualToAnchor:_share.topAnchor constant:-10],
-        [_share.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
-        [_share.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
-        [_share.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
-        [_share.heightAnchor constraintEqualToConstant:50],
+        [_table.bottomAnchor constraintEqualToAnchor:foot.topAnchor constant:-10],
+        [foot.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
+        [foot.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
+        [foot.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
+        [_story.heightAnchor constraintEqualToConstant:50],
     ]];
     if (_held >= 0) [_table selectRowAtIndexPath:[NSIndexPath indexPathForRow:_held inSection:0] animated:NO scrollPosition:UITableViewScrollPositionNone];
     [self counted];
@@ -191,20 +238,56 @@ static UIImage *card(UIImage *artwork, NSString *title, NSString *artist, NSArra
 - (void)counted {
     NSUInteger picked = _table.indexPathsForSelectedRows.count;
     _count.text = [NSString stringWithFormat:SGL(@"Lines selected: %lu"), (unsigned long)picked];
-    _share.enabled = picked > 0;
+    _share.enabled = _story.enabled = picked > 0;
 }
 
 - (void)close {
     [self dismissViewControllerAnimated:YES completion:nil];
 }
 
-- (void)share {
+- (UIButton *)buttonTitled:(NSString *)title symbol:(NSString *)symbol paper:(UIColor *)paper ink:(UIColor *)ink action:(SEL)action {
+    UIButtonConfiguration *look = [UIButtonConfiguration filledButtonConfiguration];
+    look.title = title;
+    look.image = [UIImage systemImageNamed:symbol];
+    look.imagePadding = 8;
+    look.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    look.baseBackgroundColor = paper;
+    look.baseForegroundColor = ink;
+    UIButton *button = [UIButton buttonWithConfiguration:look primaryAction:nil];
+    [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return button;
+}
+
+- (UIImage *)cardAsSticker:(BOOL)sticker {
     NSMutableArray<NSString *> *lines = [NSMutableArray array];
     for (NSIndexPath *path in [_table.indexPathsForSelectedRows sortedArrayUsingSelector:@selector(compare:)]) [lines addObject:_lines[path.row]];
-    if (!lines.count) return;
-    UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:@[card(_artwork, _songTitle, _artist, lines)] applicationActivities:nil];
+    return lines.count ? card(_artwork, _color, _songTitle, _artist, lines, sticker) : nil;
+}
+
+- (void)share {
+    UIImage *image = [self cardAsSticker:NO];
+    if (!image) return;
+    UIActivityViewController *sheet = [[UIActivityViewController alloc] initWithActivityItems:@[image] applicationActivities:nil];
     sheet.popoverPresentationController.sourceView = _share;
     [self presentViewController:sheet animated:YES completion:nil];
+}
+
+// Instagram takes the sticker and the two colors behind it from the pasteboard as its story editor opens.
+// Without Instagram the system sheet comes up instead.
+- (void)story {
+    NSData *sticker = UIImagePNGRepresentation([self cardAsSticker:YES]);
+    if (!sticker) return;
+    NSURL *url = [NSURL URLWithString:[@"instagram-stories://share?source_application=" stringByAppendingString:facebookAppID()]];
+    NSString *field = hex(fieldColor(_color));
+    [UIPasteboard.generalPasteboard setItems:@[@{
+        @"com.instagram.sharedSticker.stickerImage": sticker,
+        @"com.instagram.sharedSticker.backgroundTopColor": field,
+        @"com.instagram.sharedSticker.backgroundBottomColor": field,
+    }] options:@{UIPasteboardOptionExpirationDate: [NSDate dateWithTimeIntervalSinceNow:300]}];
+    [UIApplication.sharedApplication openURL:url options:@{} completionHandler:^(BOOL opened) {
+        SGLog(@"lyrics: Instagram story, opened %d", opened);
+        if (!opened) [self share];
+    }];
 }
 
 - (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section {
@@ -261,6 +344,11 @@ void SGRShareLyricsPresent(UIView *anchor, SGKaraokeLine *held) {
         [texts addObject:SGKaraokeLineText(line)];
     }
     sheet.lines = texts;
+    if (sheet.artwork) {
+        [SGRPalette paletteForImage:sheet.artwork request:(SGRPaletteRequest){.flow = YES} completion:^(SGRPalette *palette) {
+            sheet.color = palette.flowColors.lastObject;
+        }];
+    }
     SGPresentDark(sheet);
     [from presentViewController:sheet animated:YES completion:nil];
 }
