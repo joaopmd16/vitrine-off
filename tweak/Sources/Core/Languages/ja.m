@@ -1627,5 +1627,7 @@ const char *const SGLanguage_ja[] = {
     "The file has no LRC tags or timestamps.", "ファイルにLRCタグもタイムスタンプもありません。",
     "Share Lyrics", "歌詞を共有",
     "Lines selected: %lu", "選択した行: %lu",
+    "Copy", "コピー",
+    "Copied", "コピーしました",
     0,
 };

@@ -1628,5 +1628,7 @@ const char *const SGLanguage_ru[] = {
     "The file has no LRC tags or timestamps.", "В файле нет тегов LRC и временных меток.",
     "Share Lyrics", "Поделиться текстом",
     "Lines selected: %lu", "Выбрано строк: %lu",
+    "Copy", "Копировать",
+    "Copied", "Скопировано",
     0,
 };

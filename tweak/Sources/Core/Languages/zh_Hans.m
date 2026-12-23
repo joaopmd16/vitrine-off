@@ -1627,5 +1627,7 @@ const char *const SGLanguage_zh_Hans[] = {
     "The file has no LRC tags or timestamps.", "文件中没有 LRC 标签或时间戳。",
     "Share Lyrics", "分享歌词",
     "Lines selected: %lu", "已选行数：%lu",
+    "Copy", "复制",
+    "Copied", "已复制",
     0,
 };

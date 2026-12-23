@@ -1627,5 +1627,7 @@ const char *const SGLanguage_fr[] = {
     "The file has no LRC tags or timestamps.", "Le fichier n'a ni balises LRC ni horodatages.",
     "Share Lyrics", "Partager les paroles",
     "Lines selected: %lu", "Lignes sélectionnées : %lu",
+    "Copy", "Copier",
+    "Copied", "Copié",
     0,
 };

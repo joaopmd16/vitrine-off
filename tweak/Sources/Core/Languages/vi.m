@@ -1627,5 +1627,7 @@ const char *const SGLanguage_vi[] = {
     "The file has no LRC tags or timestamps.", "Tệp không có thẻ LRC hay mốc thời gian.",
     "Share Lyrics", "Chia sẻ lời bài hát",
     "Lines selected: %lu", "Số dòng đã chọn: %lu",
+    "Copy", "Sao chép",
+    "Copied", "Đã sao chép",
     0,
 };

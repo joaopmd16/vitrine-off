@@ -1627,5 +1627,7 @@ const char *const SGLanguage_ko[] = {
     "The file has no LRC tags or timestamps.", "파일에 LRC 태그나 타임스탬프가 없어요.",
     "Share Lyrics", "가사 공유",
     "Lines selected: %lu", "선택한 줄: %lu",
+    "Copy", "복사",
+    "Copied", "복사됨",
     0,
 };

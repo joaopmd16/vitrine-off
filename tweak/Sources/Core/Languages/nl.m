@@ -1627,5 +1627,7 @@ const char *const SGLanguage_nl[] = {
     "The file has no LRC tags or timestamps.", "Het bestand heeft geen LRC-tags of tijdstempels.",
     "Share Lyrics", "Songtekst delen",
     "Lines selected: %lu", "Geselecteerde regels: %lu",
+    "Copy", "Kopieer",
+    "Copied", "Gekopieerd",
     0,
 };
