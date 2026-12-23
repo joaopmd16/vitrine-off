@@ -212,8 +212,8 @@ BOOL SGRShareLyricsAvailable(void) {
     return sharedLines().count > 0;
 }
 
-void SGRShareLyricsPresent(UIView *anchor, SGKaraokeLine *held) {
-    NSArray<SGKaraokeLine *> *lines = sharedLines();
+void SGRShareLyricsPresent(UIView *anchor, NSArray<SGKaraokeLine *> *lines, SGKaraokeLine *held) {
+    if (!lines) lines = sharedLines();
     UIViewController *from = anchor.window.rootViewController;
     while (from.presentedViewController && !from.presentedViewController.isBeingDismissed) from = from.presentedViewController;
     if (!lines.count || !from) return;

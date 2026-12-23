@@ -1,11 +1,12 @@
 // The card is drawn again on each change. Stories hands Instagram the card as a sticker over a field of its
 // color, the way Spotify's own lyrics card goes there; More hands it to the system share sheet. Spotify opens
-// Spotify's own share sheet for the song, friends and all, with the lines Spotify picks: it takes none from here.
+// Spotify's own share sheet for the song, friends and all, with the lines Spotify picks: it takes none from here. Its Edit lyrics
+// opens Spotify's line picker, which Player/PlayerField.x turns on.
 #import "Core/SGCore.h"
 #import "Redesigned/Player/Player.h"
 #import "ShareCard.h"
 
-static const CGFloat kCardWidth = 360, kCardPadding = 28, kLineGap = 8, kCover = 52, kCardCorner = 20;
+static const CGFloat kCardWidth = 360, kCardPadding = 28, kLineGap = 8, kCover = 52, kCardCorner = 20, kLogoHeight = 24, kLogoGap = 22;
 static const CGFloat kSizeMin = 18, kSizeMax = 44, kSwatch = 34;
 
 // The look last picked, kept until Spotify closes.
@@ -72,17 +73,17 @@ static UIImage *draw(SGRShareCard *card, UIColor *paper, CGFloat size, UIFontWei
     NSDictionary *body = @{NSFontAttributeName: [UIFont systemFontOfSize:size weight:weight], NSForegroundColorAttributeName: ink,
                            NSParagraphStyleAttributeName: paragraph};
     CGFloat width = kCardWidth - 2 * kCardPadding;
-    // The cover and the names move as one with the text's alignment.
-    CGFloat beside = artwork ? kCover + 12 : 0;
-    CGFloat headWidth = MIN(width - beside, ceil(MAX([card.title sizeWithAttributes:head].width, [card.artist sizeWithAttributes:sub].width)));
-    CGFloat spare = width - beside - headWidth;
-    CGFloat headLeft = kCardPadding + (alignment == NSTextAlignmentCenter ? spare / 2 : alignment == NSTextAlignmentRight ? spare : 0);
-    CGFloat headX = headLeft + beside;
+    // The cover, the names and the logo stay at the left: the alignment is the lines' alone.
+    CGFloat headX = artwork ? kCardPadding + kCover + 12 : kCardPadding;
+    CGFloat headWidth = kCardWidth - kCardPadding - headX;
     CGFloat (^height)(NSString *, NSDictionary *) = ^CGFloat(NSString *text, NSDictionary *attributes) {
         return ceil([text boundingRectWithSize:CGSizeMake(width, CGFLOAT_MAX) options:NSStringDrawingUsesLineFragmentOrigin
                                     attributes:attributes context:nil].size.height);
     };
-    CGFloat total = 2 * kCardPadding + kCover + 20 - kLineGap;
+    // Spotify's own logo, out of its asset catalog (130 x 41 on 9.2.10), in the ink; left out should a version have none.
+    UIImage *logo = [[UIImage imageNamed:@"Spotify-Logo"] imageWithTintColor:ink renderingMode:UIImageRenderingModeAlwaysOriginal];
+    if (logo.size.height <= 0) logo = nil;
+    CGFloat total = 2 * kCardPadding + kCover + 20 - kLineGap + (logo ? kLogoGap + kLogoHeight : 0);
     for (NSString *line in card.lines) total += height(line, body) + kLineGap;
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat new];
     format.scale = 3;
@@ -93,7 +94,7 @@ static UIImage *draw(SGRShareCard *card, UIColor *paper, CGFloat size, UIFontWei
         [paper setFill];
         if (sticker) [[UIBezierPath bezierPathWithRoundedRect:whole cornerRadius:kCardCorner] fill];
         else [context fillRect:whole];
-        CGRect art = CGRectMake(headLeft, kCardPadding, kCover, kCover);
+        CGRect art = CGRectMake(kCardPadding, kCardPadding, kCover, kCover);
         if (artwork) {
             CGContextSaveGState(context.CGContext);
             [[UIBezierPath bezierPathWithRoundedRect:art cornerRadius:8] addClip];
@@ -109,6 +110,7 @@ static UIImage *draw(SGRShareCard *card, UIColor *paper, CGFloat size, UIFontWei
             [line drawWithRect:CGRectMake(kCardPadding, y, width, h) options:NSStringDrawingUsesLineFragmentOrigin attributes:body context:nil];
             y += h + kLineGap;
         }
+        [logo drawInRect:CGRectMake(kCardPadding, total - kCardPadding - kLogoHeight, logo.size.width * kLogoHeight / logo.size.height, kLogoHeight)];
     }];
 }
 

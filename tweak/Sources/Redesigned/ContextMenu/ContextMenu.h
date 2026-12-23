@@ -24,6 +24,11 @@ UIControl *SGRSystemMenuFront(UIView *button);
 // Runs the Share of `button`'s menu with no menu up: Spotify's own share sheet for the song playing. NO, and nothing
 // done, below iOS 26 or while the button is off screen.
 BOOL SGRSystemMenuShare(UIView *button);
+// Whether `sheet` is one a picked row presented that the menu keeps hidden while it reads it: it becomes a menu, or is
+// presented again to be seen.
+BOOL SGRSystemMenuHolds(UIViewController *sheet);
+// Whether a sheet of Spotify's is up in the menu's own window, over the app's, where SGTopController does not look.
+BOOL SGRSystemMenuShowsSheet(void);
 
 void SGRWatchLegacyLibraryCreateDropdown(UIView *source);
 // Claim only the next sorting picker presented by a pinned playlist Sort button.

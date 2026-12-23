@@ -417,13 +417,13 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
     _splitTip.hidden = !_redesigned.selected;
     _lyricsTip.text = [(_redesigned.selected ? @"A live preview of the look, the sources in order, and lyrics even where Spotify has none."
                                              : @"The sources in order, and lyrics even where Spotify has none.")
-                       stringByAppendingString:@"\nMod Settings > Lyrics"];
+                       stringByAppendingString:@"\nVitrine settings > Lyrics"];
 }
 
 // What people miss in Mod Settings, as pointers only: the tour has no way into a page but holding Home.
 - (UIView *)tipsView {
     UIStackView *split = cardRow(@"rectangle.split.2x1", @"Split Tabs",
-                                 @"Any tab, Queue for one, on a bar of its own at the trailing end.\nMod Settings > Tab bar > Split Tabs", nil);
+                                 @"Any tab, Queue for one, on a bar of its own at the trailing end.\nVitrine settings > Tab bar > Split Tabs", nil);
     _splitTip = split;
     UIStackView *lyrics = cardRow(@"quote.bubble", @"Lyrics", @"", nil);
     // The row's text stack is its last arranged view, the gray line that stack's; updateNote writes the look's.
@@ -432,9 +432,9 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
     if (@available(iOS 17.0, *)) liveActivity = YES;
     UIStackView *airPods = cardRow(@"airpods.pro", liveActivity ? @"AirPods gestures, Live Activity" : @"AirPods gestures",
                                    liveActivity ? @"Nod twice or shake your head to control the music, with a chime; and the track on the "
-                                                  @"lock screen. Either look.\nMod Settings > AirPods gestures, Live Activity"
+                                                  @"lock screen. Either look.\nVitrine settings > AirPods gestures, Live Activity"
                                                 : @"Nod twice or shake your head to control the music, with a chime. Either look."
-                                                  @"\nMod Settings > AirPods gestures", nil);
+                                                  @"\nVitrine settings > AirPods gestures", nil);
     return tipsCard(@[split, lyrics, airPods]);
 }
 
@@ -461,7 +461,7 @@ static UIStackView *noteLine(UIImageView *icon, UILabel *text) {
     _legacy = [[SGLookCard alloc] initWithSymbol:@"slider.horizontal.3" title:@"Legacy" subtitle:@"More options, still looks like Spotify."];
     for (SGLookCard *card in @[_redesigned, _legacy]) [card addTarget:self action:@selector(picked:) forControlEvents:UIControlEventTouchUpInside];
     // The first launch offers the redesign where it is at home; below iOS 26 it waits to be asked for.
-    // The tour again from the Mod page shows the stored look.
+    // The tour again from the About page shows the stored look.
     BOOL redesigned = SGFlag(SGKeyOnboardingSeen, NO) ? SGRedesignedUIStored() : glass;
     _redesigned.selected = redesigned;
     _legacy.selected = !redesigned;

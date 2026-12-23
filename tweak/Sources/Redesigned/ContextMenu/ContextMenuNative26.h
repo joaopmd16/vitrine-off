@@ -6,3 +6,5 @@ void SGRSystemMenuWatchIOS26(UIView *button, SGRMenuItems items, SGRMenuKind kin
 UIControl *SGRSystemMenuFrontIOS26(UIView *button);
 BOOL SGRSystemMenuShareIOS26(UIView *button);
 BOOL SGPlayerMenuReplacedIOS26(UIViewController *menu);
+BOOL SGRSystemMenuHoldsIOS26(UIViewController *sheet);
+BOOL SGRSystemMenuShowsSheetIOS26(void);

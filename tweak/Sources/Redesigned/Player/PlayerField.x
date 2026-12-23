@@ -19,6 +19,7 @@
 #import "Settings/SGModPage.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Player.h"
+#import "Redesigned/Theme/PlayerSkin.h"
 #import "Shared/AnimatedArtwork/AnimatedArtwork.h"
 
 // Past the plane's edges: above for the pull that dismisses the player, below for the bounce at the end
@@ -50,9 +51,9 @@ NSArray<NSString *> *SGRPlayerBackgroundNames(void) {
 
 // A paused song holds the colors still, the way it rests the cover (PlayerArtwork.x), and so does what lies over
 // the field: an animated artwork's clip, which covers it (PlayerMotion.x), or the Visualizer's hills, which are
-// the one thing moving.
+// the one thing moving, or a player style (Theme/PlayerSkin.h).
 static BOOL fieldHeld(void) {
-    return SGPlayerState().isPaused || SGRPlayerMotionShowing() || SGRPlayerVisualiserShowing();
+    return SGPlayerState().isPaused || SGRPlayerMotionShowing() || SGRPlayerVisualiserShowing() || SGRPlayerSkinShowing();
 }
 
 void SGRPlayerHoldField(void) {
@@ -259,6 +260,9 @@ static SGRPlayerCoverWatcher *sg_coverWatcher;
         @"ios-feature-nowplaying.sheet_style_npv": @YES,
         // Art around the play disc would sit under a bare glyph.
         @"ios-feature-nowplaying-elements.mixing_play_button": @NO,
+        // Spotify's own line picker behind Edit lyrics on its share sheet, which the lyrics card opens (Lyrics/ShareCard.m);
+        // off, Edit lyrics only styles the lines Spotify chose.
+        @"ios-feature-lyrics.lyrics_edit_enabled": @YES,
     } mutableCopy];
     for (NSString *egg in @[@"ariana_petal_play_button_easter_egg", @"attack_on_titan_easter_egg_enabled", @"barbie_easter_egg_enabled",
                             @"black_panther_easter_egg_enabled", @"demogorgon_easter_egg", @"harry_potter_play_button_surround_easter_egg",
