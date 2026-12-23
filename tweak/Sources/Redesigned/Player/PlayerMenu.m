@@ -438,6 +438,13 @@ static NSArray<UIMenuElement *> *playerItems(void) {
     if (lyrics) [items addObject:lyrics];
     UIMenu *timing = lyricsTimingItem(nil);
     if (timing) [items addObject:timing];
+    if (SGRShareLyricsAvailable()) {
+        [items addObject:[UIAction actionWithTitle:SGL(@"Share Lyrics") image:symbol(@"square.and.arrow.up") identifier:nil
+                                           handler:^(__unused UIAction *action) {
+            // After the menu has closed, which is a presentation of its own.
+            dispatch_async(dispatch_get_main_queue(), ^{ SGRShareLyricsPresent(sg_moreButton); });
+        }]];
+    }
     UIMenuElement *download = downloadItem();
     if (download) [items addObject:download];
     return items;
