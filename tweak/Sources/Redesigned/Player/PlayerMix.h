@@ -1,0 +1,29 @@
+// The player's mix: a mic in the footer's row, its quick slider, and the card with the song's four parts
+// (Shared/Sing/SGSingMix.h). A tap turns Karaoke on when it is off and brings up the quick slider, the vocals from gone
+// to alone, over the glyph; a tap while the slider is up puts it away. A hold brings up the card, a Liquid Glass sheet
+// with presets, a fader for each part and the switch that turns it all off. Turning off keeps the mix for the next time.
+//     PlayerMixButton.m   the glyph and the quick slider
+//     PlayerMixSheet.m    the card
+// Threading: main thread only.
+#import <UIKit/UIKit.h>
+
+@class SGRGlyphButton;
+
+// Whether the player's rows show the mic: on until switched off on the Player page, never where Sing cannot run.
+#define SGRKeyPlayerMix @"spotifyglass.redesign.player.mix"
+BOOL SGRPlayerMixShown(void);
+// Posted on the main thread after that switch changed: the rows lay out again.
+extern NSNotificationName const SGRPlayerMixShownDidChangeNotification;
+
+// A mic for one of the player's rows, the size and color of the glyphs beside it at `pointSize`, lit in the accent
+// while Karaoke is on, with its taps, hold, slider and VoiceOver its own. The row only places it. Each row makes one and keeps it.
+SGRGlyphButton *SGRPlayerMakeMixButton(CGFloat pointSize);
+// Puts any quick slider away: the row is about to go, or something is about to cover it.
+void SGRPlayerMixPutSliderAway(void);
+// Whether one is up: its touches are not on the player, whose lyrics would fade the controls under the finger.
+BOOL SGRPlayerMixSliderUp(void);
+// SGRPlayerLitColor has another answer: the lit mics take it.
+void SGRPlayerMixLitColorChanged(void);
+
+// The card over `anchor`'s window. Does nothing when it is up already.
+void SGRPlayerMixPresent(UIView *anchor);

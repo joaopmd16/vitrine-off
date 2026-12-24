@@ -2,7 +2,8 @@
 // app's is and in the shares of michaelmelita1's design (PR 199). The cover, or its clip, fills the screen's leading
 // side from edge to edge and fades into the field (PlayerLandscapeCover.m). The trailing side has the title and the
 // artist with the add button and the ⋯, then the progress bar, the controls and the volume, or the lyrics in their
-// place, and the lyrics, Connect and queue buttons along the bottom.
+// place, and the lyrics, Connect and queue buttons along the bottom, with the mix's mic (PlayerMix.h) after the lyrics
+// while the Player page shows it.
 //
 // It is a second face of the portrait player, which goes on under it: whether the lyrics are open is the portrait
 // player's to say (SGRPlayerLyricsOpen), and what only Spotify's buttons do, this screen's fire there. Once it is
@@ -35,6 +36,7 @@
 #import "Redesigned/ContextMenu/ContextMenu.h"
 #import "Player.h"
 #import "PlayerLandscape.h"
+#import "PlayerMix.h"
 
 // The trailing column, as shares of the screen's width, and the rows on it, as shares of its height. A screen taller
 // than an iPhone's keeps the rows this close together in its middle, the last one at its bottom.
@@ -106,6 +108,7 @@ static id<SPTPlayer> player(void) {
     SGRGlyphButton *_shuffle, *_previous, *_play, *_next, *_repeat;
     UIControl *_volume;              // nil when the volume row is switched off
     SGRGlyphButton *_lyricsButton, *_route, *_queue;
+    SGRGlyphButton *_mix;            // nil until it is first shown
     UILabel *_routeName;
     UIView *_stage;                  // the lines' own view: the karaoke view dims every sibling it has
     SGRKaraokeView *_lyrics;         // made the first time they are open, and kept
@@ -222,6 +225,7 @@ static id<SPTPlayer> player(void) {
     }];
     _queue.glyph.tintColor = SGRSecondary();
     if (SGRPlayerSpotifyIcons()) SGRPlayerEncoreGlyphIn(_queue, @"queue");
+    [self showMix];
     [self applyFonts];
     __weak SGRLandscapeLyricsController *weakSelf = self;
     SGRPlayerLandscapeMenuWatch(_more, ^{ [weakSelf turnBack]; });
@@ -247,6 +251,7 @@ static id<SPTPlayer> player(void) {
     [center addObserver:self selector:@selector(artworkChanged) name:SGRNowPlayingArtworkDidChangeNotification object:nil];
     [center addObserver:self selector:@selector(holdField) name:SGRPlayerMotionDidChangeNotification object:nil];
     [center addObserver:self selector:@selector(showRoute) name:SGRPlayerRouteDidChangeNotification object:nil];
+    [center addObserver:self selector:@selector(showMix) name:SGRPlayerMixShownDidChangeNotification object:nil];
     [center addObserver:self selector:@selector(wake) name:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil];
     [center addObserver:self selector:@selector(runProgress) name:UIApplicationDidBecomeActiveNotification object:nil];
     [center addObserver:self selector:@selector(stopProgress) name:UIApplicationWillResignActiveNotification object:nil];
@@ -303,9 +308,17 @@ static id<SPTPlayer> player(void) {
 
     CGFloat foot = round(height - (1 - kFootRow) * rows);
     put(_lyricsButton, left + kFootSize / 2, foot);
-    put(_route, left + column / 2, foot);
     put(_queue, right - kFootSize / 2, foot);
-    _routeName.frame = CGRectMake(left + kButton, foot + kFootSize / 2 + 4, column - 2 * kButton, ceil(_routeName.font.lineHeight));
+    CGFloat routeX = left + column / 2, nameWidth = column - 2 * kButton;
+    if (_mix && !_mix.hidden) {
+        // Four glyphs evenly from edge to edge. The device's name stays centered on its own, as far as the column's edge.
+        CGFloat step = (column - kFootSize) / 3;
+        put(_mix, left + kFootSize / 2 + step, foot);
+        routeX = left + kFootSize / 2 + 2 * step;
+        nameWidth = 2 * (right - routeX);
+    }
+    put(_route, routeX, foot);
+    _routeName.frame = CGRectMake(routeX - nameWidth / 2, foot + kFootSize / 2 + 4, nameWidth, ceil(_routeName.font.lineHeight));
 
     [self placeStage];
 }
@@ -384,6 +397,7 @@ static id<SPTPlayer> player(void) {
     BOOL episode = [uri hasPrefix:@"spotify:episode:"];
     if (episode != _episode) {
         _episode = episode;
+        [self showMix];
         [self showJump:_previous symbol:episode ? @"gobackward.15" : @"backward.fill" label:episode ? @"Back 15 seconds" : @"Previous track"];
         [self showJump:_next symbol:episode ? @"goforward.15" : @"forward.fill" label:episode ? @"Forward 15 seconds" : @"Next track"];
     }
@@ -467,6 +481,19 @@ static id<SPTPlayer> player(void) {
     _route.accessibilityValue = name;
 }
 
+// The mic of the player's mix comes and goes with its switch on the Player page, and an episode has none (PlayerFooter.x).
+- (void)showMix {
+    BOOL shown = SGRPlayerMixShown() && !_episode;
+    if (shown && !_mix) {
+        _mix = SGRPlayerMakeMixButton(kFootSize);
+        _mix.alpha = _alone ? 0 : 1;
+        [self.view addSubview:_mix];
+    } else if (!_mix || _mix.hidden == !shown) return;
+    _mix.hidden = !shown;
+    if (!shown) SGRPlayerMixPutSliderAway();
+    [self.view setNeedsLayout];
+}
+
 #pragma mark - progress
 
 - (void)showProgress {
@@ -542,6 +569,7 @@ static id<SPTPlayer> player(void) {
     _lines = lines;
     _alone = NO;
     _wake.enabled = NO;
+    SGRPlayerMixPutSliderAway();
     UIView *view = self.view, *stage = _stage;
     if (lines) {
         if (!_lyrics) [self makeLyrics];
@@ -586,6 +614,7 @@ static id<SPTPlayer> player(void) {
     // Keeping the title (Player.h), the title and the artist stay over the lines.
     NSArray<UIView *> *fading = @[_add, _more, _lyricsButton, _route, _routeName, _queue];
     if (SGRLyricsHideMode() != SGRLyricsHideControls) fading = [fading arrayByAddingObjectsFromArray:@[_title, _artist]];
+    if (_mix) fading = [fading arrayByAddingObject:_mix];
     for (UIView *view in fading) view.alpha = shown ? 1 : 0;
     // Its own mark of whether there are lyrics to open, over the alpha just written.
     if (shown && !_lyricsButton.enabled) _lyricsButton.enabled = NO;
@@ -596,6 +625,8 @@ static id<SPTPlayer> player(void) {
     if (alone == _alone || (alone && (!_lines || UIAccessibilityIsVoiceOverRunning()))) return;
     _alone = alone;
     _wake.enabled = alone;
+    // The mic goes with the buttons, and its slider would be left over nothing.
+    if (alone) SGRPlayerMixPutSliderAway();
     if (!alone) {
         // The tap that brought the buttons back is still being handed round, and must not seek.
         _lyrics.seeksBelow = CGFLOAT_MAX;
@@ -751,6 +782,7 @@ void SGRPlayerShowLandscape(BOOL show) {
     UIWindowScene *scene = (UIWindowScene *)UIApplication.sharedApplication.connectedScenes.anyObject;
     if (![scene isKindOfClass:UIWindowScene.class]) return;
     if (show && !sg_window) {
+        SGRPlayerMixPutSliderAway();   // the portrait player's, about to be covered
         answerForOrientations();
         sg_window = [[SGRLandscapeWindow alloc] initWithWindowScene:scene];
         sg_window.windowLevel = UIWindowLevelNormal + 1;
@@ -766,6 +798,7 @@ void SGRPlayerShowLandscape(BOOL show) {
         }
         SGLog(@"redesign player: turned sideways");
     } else if (!show && sg_window) {
+        SGRPlayerMixPutSliderAway();
         UIWindow *window = sg_window;
         sg_window = nil;
         SGRSetCoveringWindow(nil);

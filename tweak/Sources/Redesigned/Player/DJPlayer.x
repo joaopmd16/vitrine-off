@@ -4,7 +4,7 @@
 // DJ's unit that calls the ordinary player's function: the play glyph (SGRPlayerPlayGlyphIn, PlayerControls.x), the
 // lowered row with the volume row and Follow the cover (SGRPlayerLowerRow), Connect (SGRPlayerConnectGlyphIn, SGRPlayerCoverConnect) and the
 // Lyrics glyph (SGRPlayerLyricsGlyphIn, PlayerFooter.x). What is the DJ's own is kept here: the skip glyphs, the
-// four places of the footer and its Queue button.
+// places of the footer and its Queue button.
 //
 // Controls: DJMHeadUnitViewController's view holds the previous, next and play buttons directly. The glyphs go
 // inside the buttons over their images, which go transparent; the buttons keep their actions and accessibility.
@@ -12,6 +12,8 @@
 // Footer: DJMFooterUnitView holds the share button, the DJ button, Connect and an empty view, not in a stack.
 // Connect and the DJ button stay Spotify's and are only moved, by a transform that survives relayout. Lyrics
 // and Queue are the Kit's glyph buttons; Queue, the Music app's list.bullet (issue #109), opens spotify:now-playing:queue.
+// The mix's mic (PlayerMix.h) stands after Lyrics while the Player page shows it, the five glyphs then spread anew.
+// Spotify's DJ narration plays as spotify:media:, not as a song, so Karaoke stands aside for it (Shared/Sing/Sing.x).
 // The DJ button's blue disc is masked away and the Music app's waveform drawn over it: the mask hides what the button
 // draws but not its touches or its accessibility, which stay Spotify's. With Spotify's icons (SGRKeyPlayerSpotifyIcons)
 // the disc stays, and Lyrics and Queue draw Spotify's Encore glyphs.
@@ -19,16 +21,21 @@
 #import "Redesigned/Kit/SGRKit.h"
 #import "Shared/Navigation/Links.h"
 #import "Player.h"
+#import "PlayerMix.h"
 
 static const CGFloat kSkipGlyphSize = 32, kFooterGlyphSize = 20;
 // Spotify's Encore queue glyph is drawn larger than the glyphs beside it; this much of its size looks theirs.
 static const CGFloat kEncoreQueueScale = 0.85;
 // Where the four footer glyphs sit, as parts of the footer's width: Lyrics, Connect, Queue, the DJ button.
 static const CGFloat kSlots[4] = {0.2, 0.4, 0.6, 0.8};
+// And the five with the mix's mic after Lyrics: 62pt apart on a 375pt screen, clear of each other's 44pt touches.
+static const CGFloat kMixSlots[5] = {1 / 6.0, 2 / 6.0, 3 / 6.0, 4 / 6.0, 5 / 6.0};
 // The DJ button's blue disc is 48pt, a good deal more than the glyphs beside it; drawn this much of that.
 static const CGFloat kDJButtonScale = 0.88;
 static char kPrevKey, kNextKey, kPlayKey, kGlyphKey;
-static char kShareKey, kConnectKey, kDJKey, kQueueKey, kDJMaskKey, kDJGlyphKey;
+static char kShareKey, kConnectKey, kDJKey, kQueueKey, kDJMaskKey, kDJGlyphKey, kMixKey;
+// The footer last laid out, laid out again when the mic's switch changes.
+static __weak UIView *sg_footer;
 
 #pragma mark - previous and next
 
@@ -159,6 +166,26 @@ static void waveformOver(UIView *host, UIView *djHolder) {
     glyph.center = CGPointMake(djHolder.center.x + djHolder.transform.tx, djHolder.center.y + djHolder.transform.ty);
 }
 
+// The mic of the player's mix, made the first time it is shown; whether it is there.
+static BOOL mixIn(UIView *host, CGPoint center) {
+    SGRGlyphButton *mix = objc_getAssociatedObject(host, &kMixKey);
+    if (!SGRPlayerMixShown()) {
+        if (mix.superview) {
+            SGRPlayerMixPutSliderAway();
+            [mix removeFromSuperview];
+        }
+        return NO;
+    }
+    if (!mix) {
+        mix = SGRPlayerMakeMixButton(kFooterGlyphSize);
+        objc_setAssociatedObject(host, &kMixKey, mix, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (mix.superview != host) [host addSubview:mix];
+    mix.bounds = CGRectMake(0, 0, 44, 44);
+    mix.center = center;
+    return YES;
+}
+
 #pragma mark the row
 
 static void styleFooter(UIViewController *unit) {
@@ -166,7 +193,13 @@ static void styleFooter(UIViewController *unit) {
     if (!host || host.bounds.size.width < 100) return;
     CGFloat width = host.bounds.size.width, middleY = CGRectGetMidY(host.bounds);
     BOOL rtl = host.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
-    CGFloat (^slot)(NSUInteger) = ^CGFloat(NSUInteger i) { return round(width * (rtl ? 1 - kSlots[i] : kSlots[i])); };
+    sg_footer = host;
+    BOOL mixed = mixIn(host, CGPointMake(round(width * (rtl ? 1 - kMixSlots[1] : kMixSlots[1])), middleY));
+    // The place of Lyrics, Connect, Queue and the DJ button, 0 to 3: those after Lyrics are one further on with the mic there.
+    CGFloat (^slot)(NSUInteger) = ^CGFloat(NSUInteger i) {
+        CGFloat share = !mixed ? kSlots[i] : kMixSlots[i ? i + 1 : 0];
+        return round(width * (rtl ? 1 - share : share));
+    };
 
     // No share button; its holder goes too, since a view that takes touches swallows them with nothing on it. It sits
     // under the DJ button, so it is masked away as well as vanished (maskAway).
@@ -251,6 +284,9 @@ static void styleFooter(UIViewController *unit) {
     Class footer = SGRDJClass(@"DJMFooterUnitViewController");
     if (footer) {
         %init(SGRDJFooterHooks, SGRDJFooterUnit = footer);
+        [NSNotificationCenter.defaultCenter addObserverForName:SGRPlayerMixShownDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+            [sg_footer setNeedsLayout];
+        }];
     } else {
         SGLog(@"class DJMFooterUnitViewController not found, the AI DJ footer keeps Spotify's own");
     }

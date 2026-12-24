@@ -316,7 +316,7 @@ static CGFloat height(float rms) {
     _title.text = title;
     _artist.text = artist;
     SGSingState state = SGSingCurrentState();
-    NSString *words = SGSingStatusText();
+    NSString *words = SGL(SGSingStatusText());
     float stored = SGSingLevel();
     if (state == SGSingStateSinging) {
         words = stored > 0.001 && stored < 0.999 ? [NSString stringWithFormat:SGL(@"%@ · vocals at %@"), words, SGSingLevelText(stored)]
@@ -342,7 +342,7 @@ static CGFloat height(float rms) {
     if (_stops.selectedSegmentIndex != stop) _stops.selectedSegmentIndex = stop;
 
     _song.accessibilityLabel = _shown.artist.length ? [NSString stringWithFormat:@"%@, %@", title, artist] : title;
-    _song.accessibilityValue = [NSString stringWithFormat:SGL(@"Karaoke: %@. Vocals: %@"), SGSingStatusText(), SGSingLevelText(level)];
+    _song.accessibilityValue = [NSString stringWithFormat:SGL(@"Karaoke: %@. Vocals: %@"), SGL(SGSingStatusText()), SGSingLevelText(level)];
     _song.accessibilityHint = SGSingStatusDetail() ? SGL(@"Double-tap for more about Karaoke's state.") : nil;
     _song.accessibilityTraits = SGSingStatusDetail() ? UIAccessibilityTraitButton : UIAccessibilityTraitStaticText;
     _song.accessibilityFrameInContainerSpace = CGRectMake(0, 0, CGRectGetMinX(_column.frame), CGRectGetMinY(_play.frame));

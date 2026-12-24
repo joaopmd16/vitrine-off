@@ -11,6 +11,8 @@
 //     PlayerControls.x   previous, play and next as bare glyphs, shuffle and repeat hidden on request, monospaced times
 //     PlayerQuality.x    the streaming quality between the times, off until switched on
 //     PlayerFooter.x     share gone, lyrics, Connect and queue as one row of three glyphs
+//     PlayerMixButton.m  the footer's mic (PlayerMix.h): a tap for the vocals slider, a hold for the mix
+//     PlayerMixSheet.m   the mix: a glass card of presets, a fader each for the vocals, drums, bass and melody, and off
 //     PlayerVolume.m     the volume slider between the controls and the footer: this iPhone's, or the Connect device's
 //     DJPlayer.x         the AI DJ's player (its own units): skip glyphs, a four glyph footer row, over the shared
 //                        play glyph, lowered row and Connect of PlayerControls.x and PlayerFooter.x

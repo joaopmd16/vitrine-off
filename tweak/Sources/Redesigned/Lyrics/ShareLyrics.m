@@ -1,15 +1,24 @@
 // The sheet laid out as the Music app's: the cover and the count of lines picked at the top, each line
 // a rounded row that lights when picked, and Next at the foot, which opens the card made of them (ShareCard.m).
+// Both pages are clear over the sheet's own glass, which stays glass as the sheet stops short of full height.
 #import <MediaPlayer/MediaPlayer.h>
 #import "Core/SGCore.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
 #import "Shared/Player/PlayerState.h"
+#import "Redesigned/Kit/SGRAccent.h"
+#import "Redesigned/Kit/SGRGlass.h"
 #import "Redesigned/Kit/SGRPalette.h"
+#import "Redesigned/Kit/SGRTokens.h"
 #import "ShareCard.h"
 #import "ShareLyrics.h"
 
 static const CGFloat kCover = 52;
+// The sheet's height as a share of the most it can have: at the large detent the system draws a sheet opaque.
+static const CGFloat kSheetShare = 0.92;
+// UIKit moves the page under a push aside by the other 0.3 of its width.
+static const CGFloat kAsideShare = 0.7;
+static char kSheetGlassKey, kCloseGlassKey;
 
 static UIImage *cover(CGFloat side) {
     MPMediaItemArtwork *artwork = MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo[MPMediaItemPropertyArtwork];
@@ -30,7 +39,8 @@ static UIImage *cover(CGFloat side) {
     self.backgroundColor = UIColor.clearColor;
     self.selectionStyle = UITableViewCellSelectionStyleNone;
     _pill = [UIView new];
-    _pill.layer.cornerRadius = 14;
+    _pill.layer.cornerRadius = SGRRadiusCard;
+    _pill.layer.cornerCurve = kCACornerCurveContinuous;
     _pill.translatesAutoresizingMaskIntoConstraints = NO;
     _line = [UILabel new];
     _line.numberOfLines = 0;
@@ -53,8 +63,8 @@ static UIImage *cover(CGFloat side) {
 
 - (void)setSelected:(BOOL)selected animated:(BOOL)animated {
     [super setSelected:selected animated:animated];
-    _pill.backgroundColor = [UIColor colorWithWhite:1 alpha:selected ? 0.22 : 0.06];
-    _line.textColor = [UIColor colorWithWhite:1 alpha:selected ? 1 : 0.6];
+    _pill.backgroundColor = [UIColor colorWithWhite:1 alpha:selected ? 0.22 : 0.08];
+    _line.textColor = selected ? SGRPrimary() : SGRSecondary();
     self.accessibilityTraits = UIAccessibilityTraitButton | (selected ? UIAccessibilityTraitSelected : 0);
 }
 @end
@@ -71,6 +81,7 @@ static UIImage *cover(CGFloat side) {
 @end
 
 @implementation SGRShareLyricsSheet {
+    UIView *_content;   // all the page draws, moved as one in slideAside:
     UITableView *_table;
     UILabel *_count;
     UIButton *_next;
@@ -80,35 +91,71 @@ static UIImage *cover(CGFloat side) {
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
     [self.navigationController setNavigationBarHidden:YES animated:animated];
+    UIViewController *from = [self.transitionCoordinator viewControllerForKey:UITransitionContextFromViewControllerKey];
+    if ([from isKindOfClass:SGRShareCardPage.class]) [self slideAside:NO];
+}
+
+- (void)viewWillDisappear:(BOOL)animated {
+    [super viewWillDisappear:animated];
+    UIViewController *to = [self.transitionCoordinator viewControllerForKey:UITransitionContextToViewControllerKey];
+    if ([to isKindOfClass:SGRShareCardPage.class]) [self slideAside:YES];
+}
+
+// With both pages clear, the card's page would be read over this one, which UIKit moves only part of the way aside: this
+// one goes the rest, edge to edge with the other, also under a swipe back.
+- (void)slideAside:(BOOL)away {
+    if (UIAccessibilityPrefersCrossFadeTransitions()) return;
+    BOOL mirrored = self.view.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    CGFloat distance = self.view.bounds.size.width * kAsideShare;
+    CGAffineTransform aside = CGAffineTransformMakeTranslation(mirrored ? distance : -distance, 0);
+    UIView *content = _content;
+    content.transform = away ? CGAffineTransformIdentity : aside;
+    BOOL moving = [self.transitionCoordinator animateAlongsideTransition:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+        content.transform = away ? aside : CGAffineTransformIdentity;
+    } completion:^(id<UIViewControllerTransitionCoordinatorContext> context) {
+        content.transform = CGAffineTransformIdentity;
+    }];
+    if (!moving) content.transform = CGAffineTransformIdentity;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithWhite:0.09 alpha:1];
+    _content = [[UIView alloc] initWithFrame:self.view.bounds];
+    _content.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:_content];
 
     UIImageView *art = [[UIImageView alloc] initWithImage:_artwork];
-    art.layer.cornerRadius = 8;
+    art.layer.cornerRadius = SGRRadiusThumb;
     art.clipsToBounds = YES;
     art.hidden = !_artwork;
     [art.widthAnchor constraintEqualToConstant:kCover].active = YES;
     [art.heightAnchor constraintEqualToConstant:kCover].active = YES;
     _count = [UILabel new];
     _count.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    _count.textColor = UIColor.whiteColor;
+    _count.textColor = SGRPrimary();
     UILabel *song = [UILabel new];
     song.text = [NSString stringWithFormat:@"%@ — %@", _songTitle, _artist];
     song.font = [UIFont systemFontOfSize:13];
-    song.textColor = [UIColor colorWithWhite:1 alpha:0.6];
+    song.textColor = SGRSecondary();
     UIStackView *names = [[UIStackView alloc] initWithArrangedSubviews:@[_count, song]];
     names.axis = UILayoutConstraintAxisVertical;
     names.spacing = 3;
-    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
-    [close setImage:[UIImage systemImageNamed:@"xmark.circle.fill"] forState:UIControlStateNormal];
-    close.tintColor = [UIColor colorWithWhite:1 alpha:0.5];
+    // The Kit's glass circle with a plain button over it, as the lyrics page has its corner button (SGRKaraokeView.m).
+    UIView *closeBox = [[UIView alloc] initWithFrame:CGRectMake(0, 0, SGRGlassCircleSize, SGRGlassCircleSize)];
+    SGRGlassInside(closeBox, &kCloseGlassKey, SGRGlassCircleSize);
+    UIButtonConfiguration *cross = [UIButtonConfiguration plainButtonConfiguration];
+    cross.image = [UIImage systemImageNamed:@"xmark"];
+    cross.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightSemibold];
+    cross.baseForegroundColor = UIColor.whiteColor;
+    UIButton *close = [UIButton buttonWithConfiguration:cross primaryAction:nil];
+    close.frame = closeBox.bounds;
+    close.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     close.accessibilityLabel = SGL(@"Close");
     [close addTarget:self action:@selector(close) forControlEvents:UIControlEventTouchUpInside];
-    [close.widthAnchor constraintEqualToConstant:44].active = YES;
-    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[art, names, close]];
+    [closeBox addSubview:close];
+    [closeBox.widthAnchor constraintEqualToConstant:SGRGlassCircleSize].active = YES;
+    [closeBox.heightAnchor constraintEqualToConstant:SGRGlassCircleSize].active = YES;
+    UIStackView *header = [[UIStackView alloc] initWithArrangedSubviews:@[art, names, closeBox]];
     header.alignment = UIStackViewAlignmentCenter;
     header.spacing = 12;
 
@@ -120,29 +167,32 @@ static UIImage *cover(CGFloat side) {
     _table.delegate = self;
     [_table registerClass:SGRShareLineCell.class forCellReuseIdentifier:@"line"];
 
-    UIButtonConfiguration *look = [UIButtonConfiguration filledButtonConfiguration];
-    look.title = SGL(@"Next");
+    UIButtonConfiguration *look;
+    if (@available(iOS 26.0, *)) look = [UIButtonConfiguration prominentGlassButtonConfiguration];
+    else look = [UIButtonConfiguration filledButtonConfiguration];
     look.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    look.baseBackgroundColor = UIColor.whiteColor;
-    look.baseForegroundColor = UIColor.blackColor;
+    look.baseBackgroundColor = SGRAccent();
+    look.baseForegroundColor = SGRInkOnAccent(SGRAccent());
+    look.attributedTitle = [[NSAttributedString alloc] initWithString:SGL(@"Next") attributes:@{
+        NSFontAttributeName: [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold]}];
     _next = [UIButton buttonWithConfiguration:look primaryAction:nil];
     [_next addTarget:self action:@selector(next) forControlEvents:UIControlEventTouchUpInside];
 
     for (UIView *view in @[header, _table, _next]) {
         view.translatesAutoresizingMaskIntoConstraints = NO;
-        [self.view addSubview:view];
+        [_content addSubview:view];
     }
     UILayoutGuide *safe = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
         [header.topAnchor constraintEqualToAnchor:safe.topAnchor constant:18],
-        [header.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
-        [header.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-12],
+        [header.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:SGRSideMargin],
+        [header.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-SGRSideMargin],
         [_table.topAnchor constraintEqualToAnchor:header.bottomAnchor constant:12],
         [_table.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [_table.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [_table.bottomAnchor constraintEqualToAnchor:_next.topAnchor constant:-10],
-        [_next.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:20],
-        [_next.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-20],
+        [_next.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:SGRSideMargin],
+        [_next.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-SGRSideMargin],
         [_next.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
         [_next.heightAnchor constraintEqualToConstant:50],
     ]];
@@ -251,6 +301,17 @@ void SGRShareLyricsPresent(UIView *anchor, NSArray<SGKaraokeLine *> *lines, SGKa
         }];
     }
     UINavigationController *pages = [[UINavigationController alloc] initWithRootViewController:sheet];
+    pages.view.backgroundColor = UIColor.clearColor;
+    // From iOS 26 the system draws a sheet's glass itself; below, the sheet gets legacy glass, one pane under both pages.
+    if (SGBelowiOS26()) SGRGlassPaneIn(pages.view, &kSheetGlassKey, SGRSheetCornerRadius());
     SGPresentDark(pages);
+    UISheetPresentationController *presentation = pages.sheetPresentationController;
+    presentation.detents = @[[UISheetPresentationControllerDetent customDetentWithIdentifier:@"tall" resolver:^CGFloat(id<UISheetPresentationControllerDetentResolutionContext> context) {
+        return context.maximumDetentValue * kSheetShare;
+    }]];
+    presentation.prefersGrabberVisible = YES;
+    if (SGBelowiOS26()) presentation.preferredCornerRadius = SGRSheetCornerRadius();
+    // Over the landscape lyrics it stays a card on the bottom edge that can be pulled down, as a meaning's sheet does.
+    presentation.prefersEdgeAttachedInCompactHeight = YES;
     [from presentViewController:pages animated:YES completion:nil];
 }

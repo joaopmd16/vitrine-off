@@ -31,7 +31,9 @@
 #import "Shared/AnimatedArtwork/AnimatedArtwork.h"
 #import "Shared/Player/SGLastTrack.h"
 #import "Shared/Player/SpeedPitch.h"
+#import "Shared/Sing/Sing.h"
 #import "Player.h"
+#import "PlayerMix.h"
 #import "PlayerQuality.h"
 #import "Redesigned/Theme/PlayerSkin.h"
 
@@ -370,6 +372,11 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         (void)on;
         SGRPlayerRefreshConnect();
     };
+    // On where Karaoke runs, as SGRPlayerMixShown reads it, and not on the page where it cannot.
+    SGModRow *mix = SGSwitchRow(@"Mix button", @"Tap for the vocals slider, hold for the mix", SGRKeyPlayerMix);
+    mix.defaultOn = SGSingOSSupported();
+    mix.visible = ^BOOL { return SGSingOSSupported(); };
+    mix.changed = ^(BOOL on) { [NSNotificationCenter.defaultCenter postNotificationName:SGRPlayerMixShownDidChangeNotification object:nil]; };
     NSMutableArray<SGModSection *> *sections = [NSMutableArray arrayWithObjects:
         SGSection(nil, @[SGRPlayerStyleRow()]),
         SGSection(nil, @[choosePhoto, sources, lowData]),
@@ -379,6 +386,7 @@ UIViewController *SGRPlayerSettingsPage(NSArray *more) {
         SGNotedSection(@"Controls", @[SGNeedsRestart(SGSwitchRow(@"Volume", nil, SGRKeyPlayerVolume)),
                                       SGNeedsRestart(SGOptionRow(@"Follow the cover", nil, SGRKeyPlayerFollowsCover)),
                                       litDevice,
+                                      mix,
                                       SGOptionRow(@"Streaming quality", @"Between the times under the progress bar", SGRKeyPlayerQuality),
                                       SGNeedsRestart(SGOptionRow(@"Spotify's icons", @"Lyrics, device, queue and the AI DJ's button", SGRKeyPlayerSpotifyIcons))],
                        @"Volume puts a slider under the controls for this iPhone, or the speaker's while Spotify plays on another device. "

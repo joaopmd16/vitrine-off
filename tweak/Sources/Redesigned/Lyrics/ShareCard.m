@@ -11,7 +11,10 @@
 #import "Settings/SGPageStyle.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
+#import "Redesigned/Kit/SGRAccent.h"
+#import "Redesigned/Kit/SGRGlass.h"
 #import "Redesigned/Kit/SGRPhotoPick.h"
+#import "Redesigned/Kit/SGRTokens.h"
 #import "Redesigned/Player/Player.h"
 #import "ShareBackgrounds.h"
 #import "ShareCanvas.h"
@@ -26,7 +29,9 @@ static const CGFloat kTranslationShare = 0.78, kTranslationMin = 15, kTranslatio
 static const CGFloat kVeil = 0.6;
 // A story in pixels, and the most of its width and height the card takes.
 static const CGFloat kStoryWidth = 1080, kStoryHeight = 1920, kCardShare = 0.84, kCardTallest = 0.8;
-static const CGFloat kThumbWidth = 36, kThumbHeight = 50, kSide = 20, kGap = 12, kTargetHeight = 62;
+static const CGFloat kThumbWidth = 36, kThumbHeight = 50, kSide = 16, kGap = 12, kTargetHeight = 62;
+// Room above and below the controls inside their scroll view, which would cut off the glass's shadow.
+static const CGFloat kShadowPad = 6;
 static const CGFloat kPickedSide = 1440;   // a photo from the library, at most, in pixels
 
 // The look last picked, kept until Spotify closes.
@@ -300,10 +305,56 @@ typedef NS_ENUM(NSInteger, SGRShareTileKind) {
 - (void)setChosen:(BOOL)chosen {
     _chosen = chosen;
     self.layer.borderWidth = chosen ? 3 : 1;
-    self.layer.borderColor = (chosen ? UIColor.systemBlueColor : [UIColor colorWithWhite:1 alpha:0.3]).CGColor;
+    self.layer.borderColor = (chosen ? SGRAccent() : [UIColor colorWithWhite:1 alpha:0.3]).CGColor;
     self.accessibilityTraits = UIAccessibilityTraitButton | (chosen ? UIAccessibilityTraitSelected : 0);
 }
 @end
+
+// A target: a plain button over the Kit's glass, as the lyrics page has its corner button (SGRKaraokeView.m). The box holds
+// the glass, so the button is free to order its own subviews.
+@interface SGRShareTarget : UIView
+- (instancetype)initWithButton:(UIButton *)button;
+@end
+
+@implementation SGRShareTarget {
+    UIView *_button;
+}
+static char kTargetGlassKey;
+
+- (instancetype)initWithButton:(UIButton *)button {
+    if (!(self = [super initWithFrame:CGRectZero])) return nil;
+    _button = button;
+    [self addSubview:button];
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    _button.frame = self.bounds;
+    SGRGlassRoundedInside(self, &kTargetGlassKey, self.bounds.size, SGRRadiusCard);
+}
+@end
+
+// A glass chip, tinted with the accent while on: the Lyrics page's presets (LyricsLookSettings.m).
+static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
+    UIButtonConfiguration *look;
+    if (@available(iOS 26.0, *)) {
+        look = on ? [UIButtonConfiguration prominentGlassButtonConfiguration] : [UIButtonConfiguration glassButtonConfiguration];
+    } else {
+        look = on ? [UIButtonConfiguration filledButtonConfiguration] : [UIButtonConfiguration grayButtonConfiguration];
+    }
+    look.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
+    if (on) look.baseBackgroundColor = SGRAccent();
+    look.baseForegroundColor = on ? SGRInkOnAccent(SGRAccent()) : UIColor.whiteColor;
+    look.contentInsets = NSDirectionalEdgeInsetsMake(0, 14, 0, 14);
+    look.attributedTitle = [[NSAttributedString alloc] initWithString:title attributes:@{
+        NSFontAttributeName: [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold]}];
+    look.titleLineBreakMode = NSLineBreakByTruncatingTail;
+    look.image = [UIImage systemImageNamed:symbol];
+    look.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightSemibold];
+    look.imagePadding = 6;
+    return look;
+}
 
 @implementation SGRShareCardPage {
     SGRShareCard *_card;
@@ -352,7 +403,6 @@ typedef NS_ENUM(NSInteger, SGRShareTileKind) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithWhite:0.09 alpha:1];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(close)];
 
     UIView *stage = [self makeStage];
@@ -371,7 +421,7 @@ typedef NS_ENUM(NSInteger, SGRShareTileKind) {
 
     // The story takes the height the controls leave. On a screen with too little for both, it keeps 240 pt and the
     // controls scroll; the targets always stay in sight.
-    NSLayoutConstraint *whole = [scroll.heightAnchor constraintEqualToAnchor:controls.heightAnchor];
+    NSLayoutConstraint *whole = [scroll.heightAnchor constraintEqualToAnchor:controls.heightAnchor constant:2 * kShadowPad];
     NSLayoutConstraint *readable = [stage.heightAnchor constraintGreaterThanOrEqualToConstant:240];
     NSLayoutConstraint *reachable = [scroll.heightAnchor constraintGreaterThanOrEqualToConstant:kThumbHeight + 40];
     whole.priority = 800;
@@ -383,15 +433,15 @@ typedef NS_ENUM(NSInteger, SGRShareTileKind) {
         [stage.topAnchor constraintEqualToAnchor:safe.topAnchor constant:8],
         [stage.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:kSide],
         [stage.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-kSide],
-        [scroll.topAnchor constraintEqualToAnchor:stage.bottomAnchor constant:kGap],
+        [scroll.topAnchor constraintEqualToAnchor:stage.bottomAnchor constant:kGap - kShadowPad],
         [scroll.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor],
         [scroll.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor],
-        [controls.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor],
-        [controls.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor],
+        [controls.topAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.topAnchor constant:kShadowPad],
+        [controls.bottomAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.bottomAnchor constant:-kShadowPad],
         [controls.leadingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.leadingAnchor],
         [controls.trailingAnchor constraintEqualToAnchor:scroll.contentLayoutGuide.trailingAnchor],
         [controls.widthAnchor constraintEqualToAnchor:scroll.frameLayoutGuide.widthAnchor],
-        [targets.topAnchor constraintEqualToAnchor:scroll.bottomAnchor constant:kGap],
+        [targets.topAnchor constraintEqualToAnchor:scroll.bottomAnchor constant:kGap - kShadowPad],
         [targets.leadingAnchor constraintEqualToAnchor:safe.leadingAnchor constant:kSide],
         [targets.trailingAnchor constraintEqualToAnchor:safe.trailingAnchor constant:-kSide],
         [targets.bottomAnchor constraintEqualToAnchor:safe.bottomAnchor constant:-8],
@@ -410,7 +460,7 @@ typedef NS_ENUM(NSInteger, SGRShareTileKind) {
     _frame.clipsToBounds = YES;
     _frame.layer.cornerRadius = 20;
     _frame.layer.cornerCurve = kCACornerCurveContinuous;
-    _frame.layer.borderWidth = 1;   // a black story on the page, which is nearly black
+    _frame.layer.borderWidth = 1;   // a black story on the sheet's dark glass
     _frame.layer.borderColor = [UIColor colorWithWhite:1 alpha:0.14].CGColor;
     _photoView = [UIImageView new];
     _photoView.contentMode = UIViewContentModeScaleAspectFill;
@@ -464,21 +514,13 @@ typedef NS_ENUM(NSInteger, SGRShareTileKind) {
     _part = [[UISegmentedControl alloc] initWithItems:@[SGL(@"Card"), SGL(@"Background")]];
     _part.selectedSegmentIndex = 0;
     [_part addTarget:self action:@selector(offerPart) forControlEvents:UIControlEventValueChanged];
-    [_part.widthAnchor constraintGreaterThanOrEqualToConstant:190].active = YES;
+    [_part.widthAnchor constraintGreaterThanOrEqualToConstant:170].active = YES;
     [_part setContentHuggingPriority:1 forAxis:UILayoutConstraintAxisHorizontal];
 
-    UIButtonConfiguration *look = [UIButtonConfiguration filledButtonConfiguration];
-    look.title = SGL(@"Translation");
-    look.image = [UIImage systemImageNamed:@"character.bubble"];
-    look.imagePadding = 5;
-    look.preferredSymbolConfigurationForImage = [UIImageSymbolConfiguration configurationWithPointSize:13 weight:UIImageSymbolWeightMedium];
-    look.titleLineBreakMode = NSLineBreakByTruncatingTail;
-    look.contentInsets = NSDirectionalEdgeInsetsMake(6, 10, 6, 10);
-    look.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
-    look.titleTextAttributesTransformer = [self titleOfSize:13];
-    _translation = [UIButton buttonWithConfiguration:look primaryAction:nil];
+    // Its look is offerTranslation's.
+    _translation = [UIButton buttonWithType:UIButtonTypeSystem];
     [_translation setContentHuggingPriority:UILayoutPriorityRequired forAxis:UILayoutConstraintAxisHorizontal];
-    [_translation.heightAnchor constraintEqualToConstant:32].active = YES;
+    [_translation.heightAnchor constraintEqualToConstant:36].active = YES;
     [_translation addTarget:self action:@selector(translationTapped) forControlEvents:UIControlEventTouchUpInside];
     return [self row:@[_part, _translation]];
 }
@@ -561,35 +603,32 @@ typedef NS_ENUM(NSInteger, SGRShareTileKind) {
     if (SGRPlayerCanShare()) [places addObject:[self target:@"Spotify" symbol:@"person.2.fill" action:@selector(original)]];
     [places addObject:_more];
     _targets = places;
-    UIStackView *targets = [[UIStackView alloc] initWithArrangedSubviews:places];
+    UIStackView *targets = [UIStackView new];
+    for (UIButton *place in places) {
+        SGRShareTarget *target = [[SGRShareTarget alloc] initWithButton:place];
+        [target.heightAnchor constraintEqualToConstant:kTargetHeight].active = YES;
+        [targets addArrangedSubview:target];
+    }
     targets.distribution = UIStackViewDistributionFillEqually;
     targets.spacing = 8;
     return targets;
 }
 
-- (UIConfigurationTextAttributesTransformer)titleOfSize:(CGFloat)size {
-    return ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attributes) {
-        NSMutableDictionary<NSAttributedStringKey, id> *smaller = [attributes mutableCopy];
-        smaller[NSFontAttributeName] = [UIFont systemFontOfSize:size weight:UIFontWeightMedium];
-        return smaller;
-    };
-}
-
 - (UIButton *)target:(NSString *)title symbol:(NSString *)symbol action:(SEL)action {
-    UIButtonConfiguration *look = [UIButtonConfiguration filledButtonConfiguration];
+    UIButtonConfiguration *look = [UIButtonConfiguration plainButtonConfiguration];
     look.title = title;
     look.image = [UIImage systemImageNamed:symbol];
     look.imagePlacement = NSDirectionalRectEdgeTop;
     look.imagePadding = 5;
     look.titleLineBreakMode = NSLineBreakByTruncatingTail;
     look.contentInsets = NSDirectionalEdgeInsetsMake(6, 4, 6, 4);
-    look.titleTextAttributesTransformer = [self titleOfSize:14];
-    look.background.cornerRadius = 18;
-    look.cornerStyle = UIButtonConfigurationCornerStyleFixed;
-    look.baseBackgroundColor = [UIColor colorWithWhite:1 alpha:0.12];
+    look.titleTextAttributesTransformer = ^NSDictionary<NSAttributedStringKey, id> *(NSDictionary<NSAttributedStringKey, id> *attributes) {
+        NSMutableDictionary<NSAttributedStringKey, id> *smaller = [attributes mutableCopy];
+        smaller[NSFontAttributeName] = [UIFont systemFontOfSize:14 weight:UIFontWeightMedium];
+        return smaller;
+    };
     look.baseForegroundColor = UIColor.whiteColor;
     UIButton *button = [UIButton buttonWithConfiguration:look primaryAction:nil];
-    [button.heightAnchor constraintEqualToConstant:kTargetHeight].active = YES;
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
@@ -751,10 +790,8 @@ typedef NS_ENUM(NSInteger, SGRShareTileKind) {
     _translation.menu = has ? nil : _translators;
     _translation.showsMenuAsPrimaryAction = !has;
     _translation.enabled = !_translating;
-    UIButtonConfiguration *look = _translation.configuration;
+    UIButtonConfiguration *look = chip(SGL(@"Translation"), @"character.bubble", on);
     look.showsActivityIndicator = _translating;
-    look.baseBackgroundColor = on ? UIColor.whiteColor : [UIColor colorWithWhite:1 alpha:0.12];
-    look.baseForegroundColor = on ? UIColor.blackColor : UIColor.whiteColor;
     _translation.configuration = look;
     _translation.accessibilityTraits = UIAccessibilityTraitButton | (on ? UIAccessibilityTraitSelected : 0);
 }

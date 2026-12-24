@@ -17,6 +17,7 @@
 #import "Redesigned/Kit/SGRKit.h"
 #import "Redesigned/Kit/SGRRepaint.h"
 #import "Player.h"
+#import "PlayerMix.h"
 
 static NSInteger sg_cover = -1;   // 0xRRGGBB while a cover gives one, else -1
 static __weak UIView *sg_stack;   // the bottom stack last painted
@@ -312,6 +313,7 @@ void SGRPlayerSetCoverAccent(UIColor *cover) {
     sg_cover = rgb;
     SGLog(@"redesign player: follow the cover %@", rgb < 0 ? @"gives the accent back (a gray cover)" : [NSString stringWithFormat:@"paints #%06lX", (long)rgb]);
     SGRPlayerPaintCover(sg_stack);
+    SGRPlayerMixLitColorChanged();
     sg_barSearched = nil; // a new cover looks again, for a button the last bar state did not have
     paintBar(sgr_nowPlayingRoot);
 }

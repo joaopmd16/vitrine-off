@@ -707,7 +707,14 @@ Shared:
                   rest. The stage took over Spatial voice, whose switch, distance, room, front and width keys it keeps: at
                   launch Sing.x's takeOverSpatialVoice stores what that had on by default for a user who had it on (or
                   switches the stage off where Karaoke was off, as it was not heard then).
-                  The mic is on the redesign's lyrics (Redesigned/Lyrics/SGRSingButton.m). Tested on the Mac
+                  The mic is on the redesign's lyrics (Redesigned/Lyrics/SGRSingButton.m), and another in the redesigned
+                  player's rows (Redesigned/Player/PlayerMix.h). SGSingMix.m shows the vocals, the drums, the bass and the
+                  melody (Sing's other) as four levels from 0 to 1 over Sing's own keys and stores nothing else, so the mix
+                  card, the Karaoke page and both mics always agree: the vocals above As sung count as the other three
+                  lowered. It has the six presets, and says what is missing where the parts cannot be told apart, which
+                  only Instruments does. What Karaoke is doing (SGSingStatusText) is English but for the two texts with a number in
+                  them, as the log and harness/sing/sim read it: whoever shows it asks SGL for it. The longer texts
+                  (SGSingStatusDetail, SGSingMissing) come in the app language. Tested on the Mac
                   against harness/sing/ (the lead, its cap, a slow decoder, a track boundary, the stage and its front without the model: `build/sing spatial`, or `check.sh` for the same checks side by side; who sings when: `parts/run.sh`; the
                   model as both copies with `ane`, as the CPU's alone with `cpu`), the download against its download/
                   (`update` for the old model kept until it, `dev` for the dev folder), the pages in the simulator against harness/stage-page/
@@ -943,7 +950,18 @@ Redesigned:
                   on the footer's queue button and its VoiceOver value say so (PlayerFooter.x). A Free account gets it too: Spotify's Reinvented Free player mode, whose units none of
                   the hooks reach, declines while the redesign runs, so the track falls to Spotify's other Free mode,
                   built from the units the redesign styles (PlayerFree.x, read from the binary, not yet seen on a Free
-                  account). Animated artwork (PlayerMotion.x)
+                  account). A mic after the lyrics button (PlayerMix.h, PlayerMixButton.m; Mix button on the Player page,
+                  spotifyglass.redesign.player.mix, on until switched off and never below iOS 18) turns Karaoke on at a tap
+                  and brings up the vocals' slider over it, from gone through as sung to the vocals alone, which goes at a
+                  second tap or 2.5 s after the last touch. A hold brings up the mix card (PlayerMixSheet.m), a glass sheet with
+                  Karaoke's switch, presets (Original, No vocals, Vocals only, Drums only, Bass only, Melody only), Reset, and a
+                  fader each for the vocals, the drums, the bass and the melody; a double tap on a fader plays that part alone,
+                  and a second brings the others back. Moving anything on the card turns Karaoke on, and turning it off keeps the
+                  mix, which holds from song to song and launch to launch. Without the Instruments model the drums', the bass's
+                  and the melody's faders and presets are locked, and a card says so with a button that chooses or downloads
+                  it; nothing downloads before that button is tapped. The mic is also in the AI DJ's footer (DJPlayer.x) and on the
+                  landscape player (PlayerLandscape.x), and not there for a podcast episode (PlayerFooter.x), as Karaoke runs
+                  on songs only. Animated artwork (PlayerMotion.x)
                   runs the clip edge to edge from the top over the color of its last rows drawn on down, with a blur coming in
                   from the seam under the controls and over the whole clip behind the lyrics. The clip and the cover
                   cross over as one comes and the other goes, the clip from its poster frame before the video has
@@ -2041,6 +2059,8 @@ radius at 1.25 px a step on the 128 px cover), Saturation (0-250 %) and Brightne
 light that the luminance ceiling for the player's text, 0.07 or 0.04 with Increase Contrast, still caps); the
 card and the player follow each step at once through SGRFluidSettingsDidChangeNotification, the last three by
 blurring the cover again off the main thread, and Animated and Visualizer's Fluid with them,
+Mix button (the mic in the player's rows, a tap for the vocals' slider and a hold for the mix, on until switched off,
+applied at once through SGRPlayerMixShownDidChangeNotification; the row is not there below iOS 18, where Karaoke cannot run),
 Streaming quality (off by default, PlayerQuality.x: Low, Normal, High, Very High or Lossless between the two times, from `-[SPTPlaybackQuality bitrateLevelToString:]` of the player state; nothing for other values, on the AI DJ's player, or while Lossless files is on; harness/player-quality/),
 and Mini player: Apple Music style (the tab bar's minimize on scroll), Device button (the now playing bar keeps
 Spotify's device button in that minimized row, off by default), the device button hidden on the full bar, and the

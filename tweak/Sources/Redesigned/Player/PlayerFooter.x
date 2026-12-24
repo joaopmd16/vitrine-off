@@ -1,5 +1,8 @@
 // Player redesign: the footer as the Music app's row of three glyphs, lyrics, devices and queue, spread
-// evenly across the player, and no share button.
+// evenly across the player, and no share button. With the player's mix shown (SGRPlayerMixShown, PlayerMix.h) its mic
+// stands second and the row is one of four, on the places of the AI DJ's (DJPlayer.x). The mic is only placed here: its
+// taps, hold, slider and colors are its own. An episode has no mic, since Karaoke runs on songs only (Sing.x), and
+// the row is then the three.
 //
 // Spotify's footer is Connect with the device's name at the leading edge, share, and the queue at the
 // trailing edge. Connect and the queue stay Spotify's controls (the device sheet, the remote device
@@ -39,6 +42,7 @@
 #import "Redesigned/Kit/SGRKit.h"
 #import "Headers/SPTEncoreIconView.h"
 #import "Player.h"
+#import "PlayerMix.h"
 #import "Redesigned/Theme/PlayerSkin.h"
 #import "Shared/Navigation/TabIcons.h"
 #import "Shared/Navigation/Links.h"
@@ -51,8 +55,10 @@ static const CGFloat kLyricsGlyphSize = 20;
 static const CGFloat kSpotifyQuoteVisualScale = 0.875;
 // Filled and at full strength while the lyrics are up, the way the Music app marks the control that is on.
 static NSString *const kLyricsSymbol = @"quote.bubble", *const kLyricsSymbolOpen = @"quote.bubble.fill";
-// Where the three glyphs sit, as parts of the footer's width.
+// Where the glyphs sit, as parts of the footer's width from its leading edge: Lyrics, Connect and Queue, and with the
+// mic Lyrics, the mic, Connect and Queue.
 static const CGFloat kLeading = 0.2, kMiddle = 0.5, kTrailing = 0.8;
+static const CGFloat kMixMic = 0.4, kMixConnect = 0.6;
 static const CGFloat kGlyphMaxWidth = 30;
 
 // Issue #54: Spotify ends its bottom stack 61pt above the screen's bottom (01.txt:127, 576.67 + 236 of
@@ -75,7 +81,7 @@ static NSString *const kConnectSymbol = @"airplayaudio", *const kQueueSymbol = @
 static NSString *const kSharedAudioSymbol = @"person.2.fill";
 
 static char kEncoreKey, kEncoreNameKey;
-static char kConnectKey, kShareKey, kTrimmerKey, kSharedByKey, kQueueKey, kQueueIconKey, kLyricsGlyphKey, kReachKey, kRowKey;
+static char kConnectKey, kShareKey, kTrimmerKey, kSharedByKey, kQueueKey, kQueueIconKey, kLyricsGlyphKey, kMixKey, kReachKey, kRowKey;
 static __weak SGRGlyphButton *sg_lyricsGlyph;
 
 // The view the footer's stack view arranges around `view`.
@@ -891,6 +897,53 @@ static void keepQueueBadge(SPTPlayerState *state) {
 @end
 static SGRQueueBadgeWatcher *sg_badgeWatcher;
 
+#pragma mark - the mix
+
+static NSHashTable<UIView *> *sg_footers;   // the ordinary player's footers, held weakly
+
+// Whether the row has the mic now. Karaoke stands aside for anything but a song: an episode goes without the mic, and an
+// ad keeps it, or the row would shift for the length of one.
+static BOOL rowHasMix(void) {
+    return SGRPlayerMixShown() && !playingEpisode();
+}
+
+// The mic of `host`, made the first time the row has one and hidden while it has none; nil while it has none.
+static SGRGlyphButton *mixIn(UIView *host) {
+    SGRGlyphButton *mic = objc_getAssociatedObject(host, &kMixKey);
+    if (!rowHasMix()) {
+        if (mic && !mic.hidden) {
+            SGRPlayerMixPutSliderAway();
+            mic.hidden = YES;
+        }
+        return nil;
+    }
+    if (!mic) {
+        mic = SGRPlayerMakeMixButton(kLyricsGlyphSize);
+        objc_setAssociatedObject(host, &kMixKey, mic, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    if (mic.superview != host) [host addSubview:mic];
+    if (mic.hidden) mic.hidden = NO;
+    return mic;
+}
+
+// A song after an episode, or an episode after a song, need not lay the footer out: this asks for it, as does the
+// switch on the Player page.
+static void followMix(void) {
+    for (UIView *host in sg_footers.allObjects) {
+        SGRGlyphButton *mic = objc_getAssociatedObject(host, &kMixKey);
+        if ((mic && !mic.hidden) != rowHasMix()) [host setNeedsLayout];
+    }
+}
+
+@interface SGRFooterMixWatcher : NSObject <SGPlayerStateObserver>
+@end
+@implementation SGRFooterMixWatcher
+- (void)playerStateDidChange:(SPTPlayerState *)state {
+    if (SGRPlayerMixShown()) followMix();
+}
+@end
+static SGRFooterMixWatcher *sg_mixWatcher;
+
 %hook _TtC20NowPlaying_ModesImpl18FooterElementsUnit
 - (void)viewDidLayoutSubviews {
     %orig;
@@ -900,6 +953,11 @@ static SGRQueueBadgeWatcher *sg_badgeWatcher;
     [SGFindRemembered(host, &kRowKey, ^BOOL(UIView *v) { return SGIsRow(v); }) layoutIfNeeded];
     CGFloat width = host.bounds.size.width, middleY = CGRectGetMidY(host.bounds);
     BOOL rtl = host.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    if (!sg_footers) sg_footers = [NSHashTable weakObjectsHashTable];
+    [sg_footers addObject:host];
+    SGRGlyphButton *mic = mixIn(host);
+    CGFloat connectPart = mic ? kMixConnect : kMiddle;
+    CGFloat connectX = round(width * (rtl ? 1 - connectPart : connectPart));
 
     // Share; Spotify's clip button, hidden in every clean tree, which would turn up where the queue moves to; and
     // "From <friend>" on a track a friend shared, which sits in the middle of the row, over Connect, which the row
@@ -918,7 +976,7 @@ static SGRQueueBadgeWatcher *sg_badgeWatcher;
 
     UIView *connect = SGRFindByIdentifier(host, @"Components.ConnectButtonOutputSwitcher", &kConnectKey);
     UIView *glyph = SGRPlayerConnectGlyphIn(host, connect);
-    CGFloat connectFrom = glyph ? SGRPlayerTranslateArranged(arrangedAround(connect, host), glyph, CGPointMake(CGRectGetMidX(glyph.bounds), CGRectGetMidY(glyph.bounds)), host, round(width * kMiddle)) : -1;
+    CGFloat connectFrom = glyph ? SGRPlayerTranslateArranged(arrangedAround(connect, host), glyph, CGPointMake(CGRectGetMidX(glyph.bounds), CGRectGetMidY(glyph.bounds)), host, connectX) : -1;
 
     UIView *queue = SGRFindByIdentifier(host, @"QueueButtonNowPlaying", &kQueueKey);
     standInForQueue((SPTEncoreIconView *)SGRFindByIdentifier(queue, @"Encore.IconView", &kQueueIconKey));
@@ -932,6 +990,10 @@ static SGRQueueBadgeWatcher *sg_badgeWatcher;
     lyrics.bounds = CGRectMake(0, 0, 44, 44);
     lyrics.center = CGPointMake(round(width * (rtl ? kTrailing : kLeading)), rowY);
     SGRPlayerLyricsChanged();
+    // 44pt square like the Lyrics glyph's, and Connect's (SGRPlayerCoverConnect) is as wide: a fifth of the narrowest
+    // iPhone's row (320pt) keeps them 20pt apart.
+    mic.bounds = CGRectMake(0, 0, 44, 44);
+    mic.center = CGPointMake(round(width * (rtl ? 1 - kMixMic : kMixMic)), rowY);
 
     sg_badgedQueue = queue;
     keepQueueBadge(SGPlayerState());
@@ -941,8 +1003,8 @@ static SGRQueueBadgeWatcher *sg_badgeWatcher;
 
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        SGLog(@"redesign player: footer lyrics at %.0f,%.0f (unit middle %.0f), connect %.0f (%@) to %.0f, queue %.0f to %.0f, share %@", lyrics.center.x, lyrics.center.y, middleY,
-              connectFrom, glyph ? @"glyph" : @"button", round(width * kMiddle), queueFrom, round(width * (rtl ? kLeading : kTrailing)), share ? @"gone" : @"not found");
+        SGLog(@"redesign player: footer lyrics at %.0f,%.0f (unit middle %.0f), mic %@, connect %.0f (%@) to %.0f, queue %.0f to %.0f, share %@", lyrics.center.x, lyrics.center.y, middleY,
+              mic ? @"in" : @"out", connectFrom, glyph ? @"glyph" : @"button", connectX, queueFrom, round(width * (rtl ? kLeading : kTrailing)), share ? @"gone" : @"not found");
     });
 }
 %end
@@ -1047,6 +1109,11 @@ static char kGlyphSeenKey;
 %ctor {
     if (!SGRedesignedUI()) return;
     %init;
+    sg_mixWatcher = [SGRFooterMixWatcher new];
+    SGAddPlayerStateObserver(sg_mixWatcher);
+    [NSNotificationCenter.defaultCenter addObserverForName:SGRPlayerMixShownDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        followMix();   // posted on main (PlayerMix.h)
+    }];
     if (SGHidden(SGRKeyPlayerHideShuffle) || SGHidden(SGRKeyPlayerHideRepeat)) {
         sg_badgeWatcher = [SGRQueueBadgeWatcher new];
         SGAddPlayerStateObserver(sg_badgeWatcher);

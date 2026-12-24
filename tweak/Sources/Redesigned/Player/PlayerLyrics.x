@@ -36,6 +36,7 @@
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/LocalFiles/LocalFiles.h"
 #import "Player.h"
+#import "PlayerMix.h"
 
 static const CGFloat kThumbSide = 72;          // the cover once the lyrics are up
 static const CGFloat kThumbGap = 16;           // between the thumbnail and the title beside it
@@ -543,9 +544,9 @@ static BOOL mayCount(void) {
         && UIApplication.sharedApplication.applicationState == UIApplicationStateActive;
 }
 
-// Whether the controls may fade as it runs out: not under a sheet, nor while Sing gets ready.
+// Whether the controls may fade as it runs out: not under a sheet, nor while Sing gets ready or the mic's slider is up.
 static BOOL mayRest(void) {
-    return mayCount() && !SGRPlayerCoveredBySheet() && SGSingCurrentState() != SGSingStatePreparing;
+    return mayCount() && !SGRPlayerCoveredBySheet() && !SGRPlayerMixSliderUp() && SGSingCurrentState() != SGSingStatePreparing;
 }
 
 // The clock starts again at every touch. Run out while something keeps the controls up (a sheet, Sing getting
@@ -659,6 +660,7 @@ static void setAlone(BOOL alone, BOOL animated) {
     if (alone) {
         [sg_rest invalidate];
         sg_rest = nil;
+        SGRPlayerMixPutSliderAway();   // its mic fades with the footer
         CGRect stage = l.stage;
         l.stage = aloneStage(host, l);
         seeksBelow = CGRectGetMinY(stage) - CGRectGetMinY(l.stage);
@@ -902,6 +904,7 @@ static void replace(void) {
 - (void)viewWillDisappear:(BOOL)animated {
     if (!keepsLyricsOnMinimize() && sg_open) setOpen(NO, NO);
     sg_playerVisible = NO;
+    SGRPlayerMixPutSliderAway();
     syncAwake();
     [sg_rest invalidate];
     sg_rest = nil;
