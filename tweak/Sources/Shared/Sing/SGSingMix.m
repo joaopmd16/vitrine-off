@@ -4,7 +4,9 @@
 //
 // Only Instruments, once chosen (downloaded or not yet), tells the drums, the bass and the melody apart. With another model:
 // - they read as heard: 1, less what the vocals have over 1;
-// - setting one, or a preset of one alone, does nothing, and their stored levels are left for when Instruments is back;
+// - the melody stands for all three: setting it sets the vocals' level over 1, so it and the vocals are never both down;
+// - setting the drums or the bass, or a preset of one alone, does nothing, and the stored levels are left for when
+//   Instruments is back;
 // - the vocals and the presets of the vocals set Sing's level alone, so taking the vocals down from above 1 brings the
 //   rest back up: there is no level to keep it down with.
 #import "Core/SGCore.h"
@@ -57,21 +59,33 @@ static void store(const float levels[kSGSingMixParts]) {
 
 #pragma mark - the model
 
-// Instruments' files are on the iPhone, looked up again only once the store says something changed.
-static BOOL instrumentsHere(void) {
-    static BOOL here;
-    static NSUInteger known = NSUIntegerMax;
-    SGModelStore *models = SGSingModels();
-    if (known != models.generation) {
-        known = models.generation;
-        here = [models isComplete:SGSingModelStems];
-    }
-    return here;
+// The model to go back to as Future Beta goes off, an SGSingModelKind.
+static NSString *const kBeforeBeta = @"spotifyglass.sing.beta.before";
+static NSString *const kTwoParts = @"spotifyglass.sing.twoParts";
+
+BOOL SGSingMixBeta(void) {
+    return SGStagePartsApart();
+}
+
+void SGSingMixSetBeta(BOOL on) {
+    if (on == SGSingMixBeta()) return;
+    if (on) SGSetInt(kBeforeBeta, SGSingChosenModel());
+    // Another model's download stops as one is chosen, and keeps what came in.
+    SGSetSingChosenModel(on ? SGSingModelStems : SGInt(kBeforeBeta, SGSingModelFull) == SGSingModelLight ? SGSingModelLight : SGSingModelFull);
+}
+
+void SGSingMixMoveToTwoParts(void) {
+    if (SGFlag(kTwoParts, NO)) return;
+    [NSUserDefaults.standardUserDefaults setBool:YES forKey:kTwoParts];
+    SGPrefsChanged();
+    // The stage places the drums and the bass: who uses it keeps the model that finds them.
+    if (SGInt(SGKeySingModel, SGSingModelFull) != SGSingModelStems || SGStageOn()) return;
+    SGSetInt(SGKeySingModel, SGSingModelFull);
+    SGLog(@"sing: the mix has two parts now, by Best quality; Instruments is under Future Beta");
 }
 
 SGSingMixNeed SGSingMixNeeds(void) {
     if (!SGSingOSSupported()) return SGSingMixNeedsOS;
-    if (SGSingChosenModel() != SGSingModelStems) return instrumentsHere() ? SGSingMixNeedsChoosing : SGSingMixNeedsDownload;
     switch (SGSingModelCurrentState()) {
         case SGSingModelReady: return SGSingMixNeedsNothing;
         // One waiting for the network is still running (SGSingModelWaitingForNetwork).
@@ -80,18 +94,6 @@ SGSingMixNeed SGSingMixNeeds(void) {
         case SGSingModelMissing: return SGSingMixNeedsDownload;
     }
     return SGSingMixNeedsDownload;
-}
-
-void SGSingMixGetInstruments(void) {
-    if (!SGSingOSSupported()) return;
-    // Another model's download stops here, and keeps what came in.
-    SGSetSingChosenModel(SGSingModelStems);
-    // Nothing when it is on the iPhone or already coming in.
-    SGSingDownloadModel();
-}
-
-NSString *SGSingMixInstrumentsSize(void) {
-    return [SGSingModels() sizeTextOf:SGSingModelStems];
 }
 
 #pragma mark - names
@@ -143,9 +145,9 @@ void SGSingMixSetLevel(SGSingMixPart part, float level) {
     // The ends exactly: Sing rests only with every instrument at 1.
     level = level <= 0.001f ? 0 : level >= 0.999f ? 1 : level;
     BOOL apart = SGStagePartsApart();
-    if ((part != SGSingMixVocals && !apart) || level == SGSingMixLevel(part)) return;
+    if ((!apart && (part == SGSingMixDrums || part == SGSingMixBass)) || level == SGSingMixLevel(part)) return;
     if (!apart) {
-        SGSetSingLevel(level);
+        SGSetSingLevel(part == SGSingMixVocals ? level : 2 - level);
         return;
     }
     // The four as heard, so a vocals level above 1 is in the other three from here on, and this one as asked.
@@ -176,4 +178,24 @@ void SGSingMixApply(SGSingMixPreset preset) {
     if (preset > SGSingMixVocalsOnly) return;
     float vocals = kPresets[preset][SGSingMixVocals];
     if (SGSingLevel() != vocals) SGSetSingLevel(vocals);
+}
+
+#pragma mark - the modes
+
+SGSingMixMode SGSingMixModeNow(void) {
+    if (!SGSingOn()) return SGSingMixModeBoth;
+    switch (SGSingMixPresetNow()) {
+        case SGSingMixOriginal: return SGSingMixModeBoth;
+        case SGSingMixVocalsOnly: return SGSingMixModeVocals;
+        case SGSingMixNoVocals: return SGSingMixModeMelody;
+        default: return SGSingMixModeOther;
+    }
+}
+
+void SGSingMixSetMode(SGSingMixMode mode) {
+    if (mode < SGSingMixModeBoth || mode > SGSingMixModeMelody) return;
+    SGSingMixApply(mode == SGSingMixModeVocals ? SGSingMixVocalsOnly : mode == SGSingMixModeMelody ? SGSingMixNoVocals : SGSingMixOriginal);
+    if (mode != SGSingMixModeBoth && !SGSingOn()) SGSetSingOn(YES);
+    // A level alone announces nothing, and this one was not set at a slider: the ones on screen follow it.
+    [NSNotificationCenter.defaultCenter postNotificationName:SGSingChangedNotification object:nil];
 }

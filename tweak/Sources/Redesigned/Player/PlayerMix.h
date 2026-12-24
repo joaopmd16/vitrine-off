@@ -1,4 +1,4 @@
-// The player's mix: a mic in the footer's row, its quick slider, and the card with the song's four parts
+// The player's mix: a mic in the footer's row, its quick slider, and the card with the song's parts, two or, under Future Beta, four
 // (Shared/Sing/SGSingMix.h). A tap turns Karaoke on when it is off and brings up the quick slider, the vocals from gone
 // to alone, over the glyph; a tap while the slider is up puts it away. A hold brings up the card, a Liquid Glass sheet
 // with presets, a fader for each part and the switch that turns it all off. Turning off keeps the mix for the next time.

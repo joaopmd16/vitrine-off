@@ -20,6 +20,7 @@
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/HeadGestures/HeadGestures.h"
 #import "Shared/Sing/Sing.h"
+#import "Shared/Sing/SGSingMix.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
 #import "LiveActivity.h"
 
@@ -46,6 +47,7 @@ typedef NS_ENUM(NSInteger, SGLiveActivityTab) {
     SGLiveActivityTabControls = 0,
     SGLiveActivityTabQueue,
     SGLiveActivityTabTimer,
+    SGLiveActivityTabVoice,
 };
 
 // The longest wait in front, and while the cover is not read yet. Polling the lyrics four times a second
@@ -349,6 +351,22 @@ static void arm(NSInteger changeMs) API_AVAILABLE(ios(17.0)) {
                               (uint64_t)((exact ? 0.05 : wait / 10) * NSEC_PER_SEC));
 }
 
+// The voice modes in SGSingMixMode's order, and what an action calls them (sing:NAME).
+static NSArray<NSString *> *singActions(void) { return @[@"both", @"vocals", @"melody"]; }
+
+// Whether the card has their buttons: on until switched off, never where Karaoke cannot run.
+static BOOL singButtons(void) {
+    return SGEnabled(SGKeyLiveActivityModes) && SGSingOSSupported();
+}
+
+// Why a mode cannot be set, nil where it can. Both is the song as it is, which needs no model.
+static NSString *singRefusal(NSInteger mode) {
+    if (mode == SGSingMixModeBoth) return nil;
+    NSString *missing = SGSingMissing();
+    if (missing) return missing;
+    return SGSingModelCurrentState() == SGSingModelReady ? nil : @"Karaoke needs its voice model. Open Spotify and download it.";
+}
+
 // Answers the song ms until the lyrics' line can next change, -1 for none.
 static NSInteger update(void) API_AVAILABLE(ios(17.0)) {
     NSInteger changeMs = -1;
@@ -380,6 +398,8 @@ static NSInteger update(void) API_AVAILABLE(ios(17.0)) {
     NSInteger colors = SGInt(SGKeyLiveActivityColors, SGLiveActivityColorsSpotify);
     NSString *accent = colors == SGLiveActivityColorsArtwork ? sg_accent : nil;
     BOOL progressBar = SGEnabled(SGKeyLiveActivityProgressBar);
+    NSNumber *singMode = singButtons() ? @(SGSingMixModeNow()) : nil;
+    NSArray<NSString *> *singNames = singMode ? @[SGL(@"Both"), SGL(@"Vocals only"), SGL(@"Melody only")] : @[];
     // The bar runs by itself from where the track started; paused, it holds at the share played.
     double duration = [state respondsToSelector:@selector(duration)] ? state.duration : 0;
     NSInteger position = SGKaraokePositionMs();
@@ -427,7 +447,7 @@ static NSInteger update(void) API_AVAILABLE(ios(17.0)) {
         @((long long)sleepEnd.timeIntervalSince1970), @(sleepMode), tint ?: @"", translation ?: @"",
         paused ? @0 : @((long long)trackStart.timeIntervalSince1970), paused ? @0 : @((long long)trackEnd.timeIntervalSince1970),
         paused ? @(round(pausedAt.doubleValue * 100)) : @0,
-        cover ? sg_artTrack : @"", @(textSize), @(alignment), @(noLyrics), @(withoutLyrics), @(colors), accent ?: @"", @(progressBar),
+        cover ? sg_artTrack : @"", @(textSize), @(alignment), @(noLyrics), @(withoutLyrics), @(colors), accent ?: @"", @(progressBar), (id)singMode ?: @"", singNames,
         titles, artists, uris];
     if ([fields isEqualToArray:sg_shownFields] && -sg_lastSent.timeIntervalSinceNow < kRefresh) return changeMs;
 
@@ -437,7 +457,8 @@ static NSInteger update(void) API_AVAILABLE(ios(17.0)) {
         paused ? @"" : @((long long)trackStart.timeIntervalSince1970).stringValue,
         paused ? @"" : @((long long)trackEnd.timeIntervalSince1970).stringValue, paused ? @(round(pausedAt.doubleValue * 100)).stringValue : @"",
         cover ? sg_artTrack : @"", @(textSize).stringValue, @(alignment).stringValue, noLyrics ? @"1" : @"0",
-        @(withoutLyrics).stringValue, @(colors).stringValue, accent ?: @"", progressBar ? @"1" : @"0", nil];
+        @(withoutLyrics).stringValue, @(colors).stringValue, accent ?: @"", progressBar ? @"1" : @"0",
+        singMode.stringValue ?: @"", [singNames componentsJoinedByString:@"\t"], nil];
     for (NSUInteger i = 0; i < titles.count; i++) [parts addObject:[NSString stringWithFormat:@"%@\t%@\t%@", titles[i], artists[i], uris[i]]];
     send([parts componentsJoinedByString:@"\n"], fields, ^BOOL(NSString *showing) {
         return [SGLiveActivityBridge showWithView:view paused:paused line:line nextLine:next titles:titles artists:artists uris:uris
@@ -446,7 +467,7 @@ static NSInteger update(void) API_AVAILABLE(ios(17.0)) {
                             timerEndOfAlbum:sleepMode == SGSleepTimerEndOfAlbum
                                        tint:tint trackStart:trackStart trackEnd:trackEnd pausedAt:pausedAt translation:translation
                                       cover:cover textSize:textSize alignment:alignment noLyrics:noLyrics
-                              withoutLyrics:withoutLyrics colors:colors accent:accent progressBar:progressBar showing:showing];
+                              withoutLyrics:withoutLyrics colors:colors accent:accent progressBar:progressBar singMode:singMode singNames:singNames showing:showing];
     });
     return changeMs;
 }
@@ -491,7 +512,7 @@ static void runAction(NSString *action) {
     NSString *name = parts.firstObject, *value = parts.count > 1 ? parts[1] : @"";
     id result = nil;
     if ([name isEqualToString:@"tab"]) {
-        sg_tab = MAX(SGLiveActivityTabControls, MIN(SGLiveActivityTabTimer, value.integerValue));
+        sg_tab = MAX(SGLiveActivityTabControls, MIN(SGLiveActivityTabVoice, value.integerValue));
     } else if ([name isEqualToString:@"toggle"]) {
         result = state.isPaused ? [player resume:nil] : [player pause:nil];
     } else if ([name isEqualToString:@"previous"]) {
@@ -515,6 +536,10 @@ static void runAction(NSString *action) {
         else if ([value isEqualToString:@"album"]) SGSetSleepTimer(SGSleepTimerEndOfAlbum, 0);
         else if ([value isEqualToString:@"add"]) SGSleepTimerAdd(15 * 60);
         else if (value.integerValue > 0) SGSetSleepTimer(SGSleepTimerAtTime, value.integerValue * 60);
+    } else if ([name isEqualToString:@"sing"] && [singActions() containsObject:value]) {
+        NSInteger mode = (NSInteger)[singActions() indexOfObject:value];
+        result = singRefusal(mode);
+        if (!result) SGSingMixSetMode((SGSingMixMode)mode);
     } else {
         SGLog(@"live activity: unknown action %@", action);
         return;
@@ -543,6 +568,18 @@ static void runShortcut(NSString *action, NSMutableDictionary *reply) API_AVAILA
     NSString *title = player.state.track.trackTitle;
     if ([action hasPrefix:@"sing:"]) {
         NSString *mode = [action substringFromIndex:5];
+        NSUInteger named = [singActions() indexOfObject:mode];
+        if (named != NSNotFound) {
+            NSString *refusal = singRefusal((NSInteger)named);
+            if (refusal) {
+                reply[@"failed"] = refusal;
+            } else {
+                SGSingMixSetMode((SGSingMixMode)named);
+                reply[@"said"] = @[@"The whole song is back.", @"Only the vocals play.", @"The vocals are out."][named];
+            }
+            SGLog(@"shortcut: %@ -> %@", action, reply);
+            return;
+        }
         BOOL on = [mode isEqualToString:@"toggle"] ? !SGSingOn() : [mode isEqualToString:@"on"];
         NSString *missing = on ? SGSingMissing() : nil;
         if (missing) {
@@ -624,6 +661,15 @@ void SGSetLiveActivityEnabled(BOOL on) {
             watcher = [SGLiveActivityWatcher new];
             SGAddPlayerStateObserver(watcher);
             NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
+            // Karaoke, or a mode of it, was switched: its buttons follow. Posted from any thread, as it may be.
+            [center addObserverForName:SGSingChangedNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    static NSInteger last = NSIntegerMin;
+                    if (!sg_timer || !singButtons() || SGSingMixModeNow() == last) return;
+                    last = SGSingMixModeNow();
+                    tickSoon();
+                });
+            }];
             // A translation comes in between wakes: shown at once. It posts from other threads.
             [center addObserverForName:SGLyricsTranslationsDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
                 dispatch_async(dispatch_get_main_queue(), ^{ tickSoon(); });

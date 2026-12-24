@@ -26,20 +26,33 @@ typedef NS_ENUM(NSInteger, SGSingMixPreset) {
 };
 enum { kSGSingMixPresets = 6 };
 
-// What stands between the user and moving the four parts apart: only the Instruments model tells them apart.
+// Two parts or four. As it comes the mix has two, the vocals and the melody (everything else, the drums and the bass with
+// it), by the model chosen for the vocals. Future Beta has all four, by the Instruments model: it is on exactly while that
+// is the model chosen, so the Karaoke page's Voice model and the card's switch are one setting. Switching it downloads
+// nothing, and off goes back to the model chosen before. The instruments' own levels are kept for when it is on again.
+BOOL SGSingMixBeta(void);
+void SGSingMixSetBeta(BOOL on);
+// Once, at launch: a mix made while four parts were all there was goes to two.
+void SGSingMixMoveToTwoParts(void);
+
+// What stands between the user and moving the parts there are.
 typedef NS_ENUM(NSInteger, SGSingMixNeed) {
     SGSingMixNeedsNothing,
     SGSingMixNeedsOS,          // Sing cannot run here (SGSingMissing says why)
-    SGSingMixNeedsChoosing,    // Instruments is on the iPhone, another model is chosen
-    SGSingMixNeedsDownload,    // Instruments is not on the iPhone
-    SGSingMixNeedsWaiting,     // Instruments is chosen and downloading (SGSingModelProgress)
+    SGSingMixNeedsDownload,    // the chosen model is not on the iPhone
+    SGSingMixNeedsWaiting,     // it is downloading (SGSingModelProgress)
 };
 SGSingMixNeed SGSingMixNeeds(void);
-// Chooses Instruments, and downloads it when it is missing. Called only at the user's tap. SGSingChangedNotification
-// follows it along.
-void SGSingMixGetInstruments(void);
-// The download's size in words ("22 MB"), whichever model is chosen now.
-NSString *SGSingMixInstrumentsSize(void);
+
+// What the Live Activity, Control Center and Siri switch between. Both leaves Karaoke's switch alone, the others turn it on.
+typedef NS_ENUM(NSInteger, SGSingMixMode) {
+    SGSingMixModeOther = -1,    // a mix of the user's own
+    SGSingMixModeBoth,          // the song as it is, or Karaoke off
+    SGSingMixModeVocals,
+    SGSingMixModeMelody,        // everything but the vocals
+};
+SGSingMixMode SGSingMixModeNow(void);
+void SGSingMixSetMode(SGSingMixMode mode);
 
 NSString *SGSingMixPartName(SGSingMixPart part);       // through SGL
 NSString *SGSingMixPartSymbol(SGSingMixPart part);     // an SF Symbol of iOS 16

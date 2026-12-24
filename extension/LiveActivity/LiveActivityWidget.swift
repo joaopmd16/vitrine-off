@@ -37,6 +37,9 @@ struct SGLiveActivityBundle: WidgetBundle {
             SGLyricsWatchLiveActivity()
             SGLikeControl()
             SGSingControl()
+            SGVocalsOnlyControl()
+            SGMelodyOnlyControl()
+            SGBothPartsControl()
             SGSleepTimerControl()
         }
     }
@@ -136,6 +139,7 @@ extension SGLyricsAttributes.Tab {
         case .controls: "slider.horizontal.3"
         case .queue: "list.bullet"
         case .timer: "moon.zzz"
+        case .voice: "music.mic"
         }
     }
 
@@ -144,6 +148,7 @@ extension SGLyricsAttributes.Tab {
         case .controls: "Controls"
         case .queue: "Queue"
         case .timer: "Timer"
+        case .voice: "Voice"
         }
     }
 }
@@ -278,28 +283,36 @@ private struct SmallView: View {
 }
 
 // The lock screen's card, and StandBy's: the cover beside what the view shows, and the bar under both.
-// The control menu uses the whole width, so it goes without the cover.
+// The control menu uses the whole width, so it goes without the cover, and has the voice's buttons on a tab of its own.
 private struct FamilyView: View {
     let state: State
 
+    private var hasModes: Bool { state.view != .panel && state.singMode != nil }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: state.view == .panel ? 6 : 10) {
+        VStack(alignment: .leading, spacing: state.view == .panel ? 6 : hasModes ? 8 : 10) {
             HStack(alignment: .center, spacing: 12) {
                 if state.view != .panel, let image = coverImage(state) {
                     Cover(image: image, side: 52)
                 }
-                ContentView(state: state, upNext: 3)
+                // With the voice's buttons under it the queue has room for two.
+                ContentView(state: state, upNext: hasModes ? 2 : 3)
+            }
+            if hasModes {
+                VoiceModes(state: state, height: 28)
+                    .layoutPriority(1)
             }
             ProgressBar(state: state)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, state.view == .panel ? 12 : 16)
-        .padding(.vertical, state.view == .panel ? 8 : 12)
+        .padding(.vertical, state.view == .panel || hasModes ? 8 : 12)
         // The tallest view, the menu's Queue, comes to 156 of the 160 points: 16 of padding, 32 of tabs, three
         // rows of at least 28 with 4 between, two gaps of 6 and the 4 point bar. Text at the accessibility sizes
         // would grow the rows past the clip, so it stops at the largest size before them, where a footnote
         // line still fits a 28 point row.
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        // The voice's buttons take 36 points, so with them it stops two sizes sooner.
+        .dynamicTypeSize(...(hasModes ? DynamicTypeSize.xLarge : .xxxLarge))
     }
 }
 
@@ -396,7 +409,7 @@ private struct LyricsView: View {
     private var lineFont: Font {
         switch state.textSize {
         case 0: .headline
-        case 2: .title2
+        case 2: state.singMode == nil ? .title2 : .title3   // room for the voice's buttons
         default: .title3
         }
     }
@@ -562,6 +575,8 @@ private struct Summary: View {
                 Text("\(state.title) · \(state.artist)")
             case .queue:
                 Text(state.tracks.first.map { "Next: \($0.title)" } ?? "Nothing up next")
+            case .voice:
+                Text("\(state.title) · \(state.artist)")
             case .timer:
                 if let end = state.timerEnd, end > Date() {
                     Text("Music stops in \(Text(timerInterval: Date()...end, countsDown: true))")
@@ -586,7 +601,7 @@ private struct PanelView: View {
     var body: some View {
         VStack(spacing: 6) {
             HStack(spacing: 6) {
-                ForEach(Tab.allCases, id: \.self) { tab in
+                ForEach(Tab.allCases.filter { $0 != .voice || state.singMode != nil }, id: \.self) { tab in
                     Toggle(isOn: tab == state.tab, intent: SGLiveActivityActionIntent("tab:\(tab.rawValue)")) {
                         Text(tab.title)
                     }
@@ -600,6 +615,7 @@ private struct PanelView: View {
                 case .controls: ControlsPage(state: state)
                 case .queue: QueuePage(state: state)
                 case .timer: TimerPage(state: state)
+                case .voice: VoiceModes(state: state, height: 56)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -712,6 +728,48 @@ private struct ControlsPage: View {
                     .invalidatableContent()
             }
         }
+    }
+}
+
+// The voice's three modes. Toggles, so the one tapped lights at once; the one before goes out with the new state.
+private struct VoiceModes: View {
+    let state: State
+    let height: CGFloat
+
+    private static let actions = ["both", "vocals", "melody"]
+    private static let spoken = ["Vocals and melody", "Vocals only", "Melody only"]
+
+    // Vocals, melody, then both.
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach([1, 2, 0], id: \.self) { mode in
+                let name = state.singNames.flatMap { $0.indices.contains(mode) ? $0[mode] : nil } ?? Self.spoken[mode]
+                Toggle(isOn: state.singMode == mode, intent: SGLiveActivityActionIntent("sing:\(Self.actions[mode])")) {
+                    Text(verbatim: name)
+                }
+                .toggleStyle(ModeStyle(height: height))
+                .accessibilityLabel(name)
+            }
+        }
+        .invalidatableContent()
+    }
+}
+
+private struct ModeStyle: ToggleStyle {
+    let height: CGFloat
+    @Environment(\.accent) private var accent
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.caption.weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .padding(.horizontal, 6)
+            .frame(maxWidth: .infinity)
+            .frame(height: height)
+            .background(RoundedRectangle(cornerRadius: min(height / 2, 16), style: .continuous)
+                .fill(configuration.isOn ? accent.opacity(0.22) : idle))
+            .foregroundStyle(configuration.isOn ? accent : .white)
     }
 }
 

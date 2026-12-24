@@ -13,7 +13,7 @@ struct SGLyricsAttributes: ActivityAttributes {
 
     // The control menu's tabs.
     enum Tab: Int, Codable, Hashable, CaseIterable {
-        case controls, queue, timer
+        case controls, queue, timer, voice
     }
 
     struct Track: Codable, Hashable {
@@ -69,6 +69,10 @@ struct SGLyricsAttributes: ActivityAttributes {
         var accent: String?
         // The track's progress bar; nil or true shows it.
         var progressBar: Bool?
+        // The voice modes' buttons, SGSingMixMode's values: which is lit, 0 both, 1 the vocals, 2 the melody, -1 none of
+        // them. Nil shows no buttons. Their names in the app's language, in that order.
+        var singMode: Int?
+        var singNames: [String]?
     }
 }
 
@@ -105,7 +109,8 @@ struct SGPlayQueuedTrackIntent: LiveActivityIntent {
     }
 }
 
-// A control menu action: tab:N, toggle, previous, next, shuffle, repeat, timer:15|30|60|track|album|add|cancel.
+// A control menu action: tab:N, toggle, previous, next, shuffle, repeat, timer:15|30|60|track|album|add|cancel,
+// sing:both|vocals|melody.
 @available(iOS 17.0, *)
 struct SGLiveActivityActionIntent: LiveActivityIntent {
     static let title: LocalizedStringResource = "Control menu action"
@@ -172,13 +177,16 @@ enum SGSleepTimerLength: String, AppEnum {
 
 @available(iOS 16.0, *)
 enum SGSingMode: String, AppEnum {
-    case toggle, on, off
+    case toggle, on, off, vocals, melody, both
 
     static let typeDisplayRepresentation: TypeDisplayRepresentation = "Karaoke"
     static let caseDisplayRepresentations: [SGSingMode: DisplayRepresentation] = [
         .toggle: "Toggle",
         .on: "Turn On",
         .off: "Turn Off",
+        .vocals: "Vocals Only",
+        .melody: "Melody Only",
+        .both: "Vocals and Melody",
     ]
 }
 

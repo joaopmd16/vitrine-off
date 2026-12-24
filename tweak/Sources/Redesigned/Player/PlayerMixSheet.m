@@ -1,5 +1,5 @@
 // The mix card (PlayerMix.h): a Liquid Glass sheet about half the screen tall with Karaoke's switch, the presets in a
-// strip, and a tall fader for each of the song's four parts, over Shared/Sing/SGSingMix.h.
+// strip, and a tall fader for each of the song's parts, over Shared/Sing/SGSingMix.h.
 //
 // Its look is the app's own. The sheet is presented and glassed as the mod's other sheets are (Lyrics/MeaningSheet.m,
 // Lyrics/LyricsLookSettings.m). On it nothing is a second glass: the capsules are the white 10% the queue's have on their
@@ -9,9 +9,10 @@
 // slider is (PlayerMixButton.m).
 //
 // Moving a fader or picking a preset turns Karaoke on; its switch turns it off and keeps the mix, which stays editable,
-// dimmed. Only the Instruments model tells the drums, the bass and the melody apart: until it is here those three faders
-// and their presets are locked, and a card between the presets and the faders says why and has the button that gets it.
-// Nothing is downloaded but at that button.
+// dimmed. As it comes there are two faders, the vocals and the melody with everything else in it, which move the same level
+// as the mic's quick slider. Future Beta, the switch at the foot, has all four parts, by the Instruments model
+// (SGSingMixBeta). Until the model for the parts shown is here they are locked, and a card between the presets and the
+// faders says why and has the button that gets it. Nothing is downloaded but at that button.
 //
 // A fader takes a touch as it lands (SGRMixFaderDrag), before the sheet's own pan or the scroll view's has moved far
 // enough to begin, so a vertical drag on a fader never pulls the sheet down. The rest of the card still does.
@@ -306,7 +307,7 @@ static UIFont *nameFont(void) {
 // What the button of the card about Instruments does now.
 typedef NS_ENUM(NSInteger, SGRMixAct) {
     SGRMixActNone,
-    SGRMixActGet,        // chooses Instruments, and downloads it or carries on with it
+    SGRMixActGet,        // downloads the chosen model or carries on with it
     SGRMixActCellular,
     SGRMixActPause,
 };
@@ -327,6 +328,10 @@ typedef NS_ENUM(NSInteger, SGRMixAct) {
     UILabel *_needTitle, *_needNote;
     UIProgressView *_progress;
     UIButton *_needButton, *_instead;
+    UIView *_betaCard;               // Future Beta's row at the foot
+    UILabel *_betaTitle, *_betaNote;
+    UISwitch *_betaToggle;
+    BOOL _beta;                      // what is shown is laid out for four parts
     UISelectionFeedbackGenerator *_feedback;
     UINotificationFeedbackGenerator *_warning;
     NSTimer *_listen;
@@ -350,6 +355,7 @@ typedef NS_ENUM(NSInteger, SGRMixAct) {
     // From iOS 26 the system draws a sheet's glass itself; below, the sheet gets legacy glass.
     if (SGBelowiOS26()) SGRGlassPaneIn(self.view, &kGlassKey, SGRSheetCornerRadius());
     _modelBefore = SGSingChosenModel();
+    _beta = SGSingMixBeta();
     _fallback = -1;
     _fallbackKnown = NSUIntegerMax;
     _lit = SGRPlayerLitColor();
@@ -416,6 +422,8 @@ typedef NS_ENUM(NSInteger, SGRMixAct) {
         [faders addObject:fader];
     }
     _faders = faders;
+    [self makeBeta];
+    [self showParts];
     [self setColors];
     [self setFonts];
     [self refresh];
@@ -446,6 +454,40 @@ typedef NS_ENUM(NSInteger, SGRMixAct) {
     _need.layer.cornerCurve = kCACornerCurveContinuous;
     for (UIButton *button in @[_needButton, _instead]) [button.heightAnchor constraintGreaterThanOrEqualToConstant:kTouch].active = YES;
     [_scroll addSubview:_need];
+}
+
+// Future Beta: a row as the lyrics sheet's, its words and a switch.
+- (void)makeBeta {
+    _betaCard = [UIView new];
+    _betaCard.backgroundColor = cardFill();
+    _betaCard.layer.cornerRadius = SGRRadiusCard;
+    _betaCard.layer.cornerCurve = kCACornerCurveContinuous;
+    _betaTitle = [UILabel new];
+    _betaTitle.text = SGL(@"Future Beta");
+    _betaTitle.textColor = SGRPrimary();
+    _betaNote = [UILabel new];
+    _betaNote.text = SGL(@"Drums, bass and melody on their own. Still rough.");
+    _betaNote.textColor = SGRSecondary();
+    for (UILabel *label in @[_betaTitle, _betaNote]) {
+        label.numberOfLines = 0;
+        label.isAccessibilityElement = NO;   // the switch says both
+        [_betaCard addSubview:label];
+    }
+    _betaToggle = [UISwitch new];
+    _betaToggle.accessibilityLabel = _betaTitle.text;
+    _betaToggle.accessibilityHint = _betaNote.text;
+    [_betaToggle addTarget:self action:@selector(betaToggled) forControlEvents:UIControlEventValueChanged];
+    [_betaCard addSubview:_betaToggle];
+    [_scroll addSubview:_betaCard];
+}
+
+// The faders and presets there are: with two parts, no drums, no bass, and no preset of an instrument alone.
+- (void)showParts {
+    for (SGRMixFader *fader in _faders) fader.hidden = !_beta && (fader.part == SGSingMixDrums || fader.part == SGSingMixBass);
+    for (UIButton *chip in _chips) chip.hidden = !_beta && chip.tag > SGSingMixVocalsOnly;
+    _chipsShown = nil;
+    _needShape = nil;
+    [self.view setNeedsLayout];
 }
 
 - (void)dealloc {
@@ -532,7 +574,7 @@ static UIButtonConfiguration *look(NSString *title, UIColor *fill, UIColor *ink,
 }
 
 - (void)setColors {
-    _toggle.onTintColor = _lit;
+    _toggle.onTintColor = _betaToggle.onTintColor = _lit;
     _progress.progressTintColor = _lit;
     for (SGRMixFader *fader in _faders) fader.color = _lit;
     _reset.configuration = look(SGL(@"Reset"), nil, _lit, SGRGrid);
@@ -547,6 +589,8 @@ static UIButtonConfiguration *look(NSString *title, UIColor *fill, UIColor *ink,
     _state.numberOfLines = SGAccessibilityTextSize() ? 2 : 1;
     _needTitle.font = SGRMonospacedDigitsFont(SGRFont(UIFontTextStyleSubheadline, UIFontWeightSemibold, UIContentSizeCategoryAccessibilityMedium));
     _needNote.font = SGRFont(UIFontTextStyleFootnote, UIFontWeightRegular, UIContentSizeCategoryAccessibilityMedium);
+    _betaTitle.font = SGRFont(UIFontTextStyleSubheadline, UIFontWeightSemibold, UIContentSizeCategoryAccessibilityMedium);
+    _betaNote.font = SGRFont(UIFontTextStyleFootnote, UIFontWeightRegular, UIContentSizeCategoryAccessibilityMedium);
     _reset.configuration = look(SGL(@"Reset"), nil, _lit, SGRGrid);
     for (SGRMixFader *fader in _faders) [fader setFonts];
     _chipsShown = nil;
@@ -554,9 +598,24 @@ static UIButtonConfiguration *look(NSString *title, UIColor *fill, UIColor *ink,
     [self.view setNeedsLayout];
 }
 
+// Future Beta's row at `y`, or only its height with `place` NO.
+- (CGFloat)arrangeBetaAt:(CGFloat)x y:(CGFloat)y width:(CGFloat)width place:(BOOL)place {
+    CGSize toggle = _betaToggle.intrinsicContentSize;
+    CGFloat words = MAX(1, width - 2 * SGRSideMargin - toggle.width - kGap);
+    CGSize room = CGSizeMake(words, CGFLOAT_MAX);
+    CGFloat title = ceil([_betaTitle sizeThatFits:room].height), note = ceil([_betaNote sizeThatFits:room].height);
+    CGFloat height = MAX(title + 2 + note, toggle.height) + 2 * kGap;
+    if (!place) return height;
+    _betaCard.frame = CGRectMake(x, y, width, height);
+    _betaTitle.frame = CGRectMake(SGRSideMargin, (height - title - 2 - note) / 2, words, title);
+    _betaNote.frame = CGRectMake(SGRSideMargin, CGRectGetMaxY(_betaTitle.frame) + 2, words, note);
+    _betaToggle.frame = CGRectMake(width - SGRSideMargin - toggle.width, (height - toggle.height) / 2, toggle.width, toggle.height);
+    return height;
+}
+
 // Lays the card out in `room`, or only measures it with `place` NO; the height of all of it. With no height in `room` the
 // faders are as tall as they are meant to be, else they take what is left, within limits. On a phone on its side
-// (`compact`) the faders stand beside the rest, Reset goes under it and the cross comes in at the top.
+// (`compact`) the faders stand beside the rest, Reset and Future Beta go under it and the cross comes in at the top.
 - (CGFloat)arrangeIn:(CGSize)room compact:(BOOL)compact place:(BOOL)place {
     UIEdgeInsets safe = self.view.safeAreaInsets;
     CGFloat side = SGRSideMargin + MAX(safe.left, safe.right);
@@ -599,19 +658,25 @@ static UIButtonConfiguration *look(NSString *title, UIColor *fill, UIColor *ink,
     }
     if (compact) {
         if (place) _reset.frame = CGRectMake(x - SGRGrid, y, resetWidth, kTouch);
-        y += kTouch;
+        y += kTouch + kGap;
+        y += [self arrangeBetaAt:x y:y width:lead place:place];
     }
 
     CGFloat left = compact ? x + lead + kPaneGap : x, top = compact ? kTop : y, width = x + inner - left;
     CGFloat labels = [SGRMixFader labelsHeight], under = 2 * SGRGrid, track = kTrack;
-    if (room.height > 0) track = MAX(kTrackLeast, MIN(room.height - top - labels - under, kTrackMost));
+    // Upright, Future Beta's row under the faders.
+    CGFloat foot = compact ? 0 : kGap + [self arrangeBetaAt:left y:0 width:width place:NO];
+    if (room.height > 0) track = MAX(kTrackLeast, MIN(room.height - top - labels - under - foot, kTrackMost));
     if (place) {
-        CGFloat each = (width - (kSGSingMixParts - 1) * SGRActionSpacing) / kSGSingMixParts;
-        [_faders enumerateObjectsUsingBlock:^(SGRMixFader *fader, NSUInteger i, BOOL *stop) {
-            fader.frame = CGRectMake(left + i * (each + SGRActionSpacing), top, each, labels + track);
-        }];
+        NSInteger count = _beta ? kSGSingMixParts : 2, at = 0;
+        CGFloat each = (width - (count - 1) * SGRActionSpacing) / count;
+        for (SGRMixFader *fader in _faders) {
+            if (fader.hidden) continue;
+            fader.frame = CGRectMake(left + at++ * (each + SGRActionSpacing), top, each, labels + track);
+        }
+        if (!compact) [self arrangeBetaAt:left y:top + labels + track + kGap width:width place:YES];
     }
-    CGFloat bottom = top + labels + track;
+    CGFloat bottom = top + labels + track + foot;
     return ceil((compact ? MAX(bottom, y) : bottom) + under);
 }
 
@@ -619,6 +684,7 @@ static UIButtonConfiguration *look(NSString *title, UIColor *fill, UIColor *ink,
     _strip.frame = frame;
     CGFloat x = 0;
     for (UIButton *chip in _chips) {
+        if (chip.hidden) continue;
         CGFloat wide = ceil([chip sizeThatFits:CGSizeMake(CGFLOAT_MAX, kChipHeight)].width);
         chip.frame = CGRectMake(x, (frame.size.height - kChipHeight) / 2, wide, kChipHeight);
         x += wide + kChipGap;
@@ -664,7 +730,7 @@ static UIButtonConfiguration *look(NSString *title, UIColor *fill, UIColor *ink,
 // SGSingMixNeeds, but for the second a download takes to start again after a tap here, which still reads as downloading.
 - (SGSingMixNeed)needNow {
     SGSingMixNeed need = SGSingMixNeeds();
-    BOOL restarts = need == SGSingMixNeedsDownload && SGSingChosenModel() == SGSingModelStems && !SGSingModelError() && CACurrentMediaTime() < _restartsUntil;
+    BOOL restarts = need == SGSingMixNeedsDownload && !SGSingModelError() && CACurrentMediaTime() < _restartsUntil;
     return restarts ? SGSingMixNeedsWaiting : need;
 }
 
@@ -694,7 +760,13 @@ static BOOL untouched(void) {
         [self setColors];
     }
     SGSingMixNeed need = [self needNow];
-    BOOL on = SGSingOn(), can = need != SGSingMixNeedsOS, model = hasModel(), apart = need == SGSingMixNeedsNothing && model, live = self.view.window != nil;
+    BOOL on = SGSingOn(), can = need != SGSingMixNeedsOS, model = hasModel(), live = self.view.window != nil, beta = SGSingMixBeta();
+    if (beta != _beta) {
+        _beta = beta;
+        [self showParts];
+    }
+    if (_betaToggle.on != beta) [_betaToggle setOn:beta animated:live];
+    if (_betaToggle.enabled != can) _betaToggle.enabled = can;
     [self forgetSolo];
     [self listen:_shown && on && model];
     NSString *state = SGL(SGSingStatusText());
@@ -706,7 +778,7 @@ static BOOL untouched(void) {
 
     [self showNeed:need];
     for (SGRMixFader *fader in _faders) {
-        BOOL locked = fader.part == SGSingMixVocals ? !model : !apart;
+        BOOL locked = !model;
         fader.locked = locked;
         fader.lockedHint = _needTitle.text;
         if (!fader.tracking) [fader setLevel:SGSingMixLevel(fader.part) animated:live];
@@ -724,11 +796,9 @@ static BOOL untouched(void) {
     else view.alpha = alpha;
 }
 
-// Whether a preset can be picked: each needs a model, and the ones of one instrument alone the one that tells them apart.
-static BOOL canPick(SGSingMixPreset preset, SGSingMixNeed need) {
-    if (!hasModel()) return NO;
-    if (need == SGSingMixNeedsNothing) return YES;
-    return need != SGSingMixNeedsOS && preset <= SGSingMixVocalsOnly;
+// Whether the presets shown can be picked: each needs the model.
+static BOOL canPick(SGSingMixNeed need) {
+    return need != SGSingMixNeedsOS && hasModel();
 }
 
 - (void)showChips:(SGSingMixNeed)need {
@@ -739,7 +809,7 @@ static BOOL canPick(SGSingMixPreset preset, SGSingMixNeed need) {
     _chipsShown = shown;
     for (UIButton *chip in _chips) {
         SGSingMixPreset preset = (SGSingMixPreset)chip.tag;
-        BOOL chosen = preset == lit, open = canPick(preset, need);
+        BOOL chosen = preset == lit, open = canPick(need);
         chip.configuration = look(SGSingMixPresetName(preset), chosen ? _lit : capsuleFill(), chosen ? SGRInkOnAccent(_lit) : SGRPrimary(), kChipSide);
         chip.alpha = open ? 1 : kLockedAlpha;
         chip.accessibilityTraits = UIAccessibilityTraitButton | (chosen ? UIAccessibilityTraitSelected : 0) | (open ? 0 : UIAccessibilityTraitNotEnabled);
@@ -764,7 +834,7 @@ static BOOL canPick(SGSingMixPreset preset, SGSingMixNeed need) {
 - (void)showNeed:(SGSingMixNeed)need {
     NSString *title = nil, *note = nil, *button = nil;
     NSString *shape = nil;   // in place of a title whose digits move nothing
-    BOOL chosen = SGSingChosenModel() == SGSingModelStems;
+    BOOL chosen = _beta;
     _act = SGRMixActNone;
     switch (need) {
         case SGSingMixNeedsNothing:
@@ -772,30 +842,23 @@ static BOOL canPick(SGSingMixPreset preset, SGSingMixNeed need) {
         case SGSingMixNeedsOS:
             title = SGL(SGSingMissing()) ?: SGL(@"Unavailable");
             break;
-        case SGSingMixNeedsChoosing:
         case SGSingMixNeedsDownload:
             _act = SGRMixActGet;
-            if (need == SGSingMixNeedsDownload && chosen && SGSingModelError()) {
+            if (SGSingModelError()) {
                 title = SGL(@"The download failed");
                 note = SGL(SGSingModelError());
                 button = SGL(@"Try again");
                 break;
             }
-            if (need == SGSingMixNeedsDownload && chosen && SGSingModelPausedBytes() > 0) {
-                title = [NSString stringWithFormat:SGL(@"Paused · %@ of %@"), SGModelBytes(SGSingModelPausedBytes()), SGSingMixInstrumentsSize()];
-                note = SGL(@"The song plays as it is until Instruments is in.");
+            if (SGSingModelPausedBytes() > 0) {
+                title = [NSString stringWithFormat:SGL(@"Paused · %@ of %@"), SGModelBytes(SGSingModelPausedBytes()), SGSingModelSizeText()];
+                note = chosen ? SGL(@"The song plays as it is until Instruments is in.") : nil;
                 button = SGL(@"Resume");
                 break;
             }
-            title = SGL(@"Drums, bass and melody need the Instruments model.");
-            if (hasModel()) {
-                note = SGL(@"It takes the voice out a little less cleanly than Best quality.");
-            } else {
-                note = title;
-                title = SGL(@"Needs its voice model");
-            }
-            button = need == SGSingMixNeedsChoosing ? SGL(@"Choose Instruments")
-                                                    : [NSString stringWithFormat:SGL(@"Download Instruments (%@)"), SGSingMixInstrumentsSize()];
+            title = SGL(@"Needs its voice model");
+            if (chosen) note = SGL(@"Drums, bass and melody need the Instruments model.");
+            button = [NSString stringWithFormat:chosen ? SGL(@"Download Instruments (%@)") : SGL(@"Download (%@)"), SGSingModelSizeText()];
             break;
         case SGSingMixNeedsWaiting: {
             BOOL held = SGSingModelWaitingForNetwork(), cellular = held && !SGSingModelOverCellular();
@@ -803,7 +866,7 @@ static BOOL canPick(SGSingMixPreset preset, SGSingMixNeed need) {
             else if (held) title = cellular ? SGL(@"Waiting for Wi-Fi") : SGL(@"Waiting for the network");
             else title = [NSString stringWithFormat:@"%@ · %@", SGL(@"Downloading"), percent(SGSingModelProgress())];
             shape = @"downloading";
-            note = SGL(@"The song plays as it is until Instruments is in.");
+            note = chosen ? SGL(@"The song plays as it is until Instruments is in.") : nil;
             button = cellular ? SGL(@"Use cellular") : SGL(@"Pause");
             _act = cellular ? SGRMixActCellular : SGRMixActPause;
             break;
@@ -858,7 +921,7 @@ static void turnOn(void) {
 
 - (void)presetTapped:(UIButton *)chip {
     SGSingMixPreset preset = (SGSingMixPreset)chip.tag;
-    if (!canPick(preset, [self needNow])) {
+    if (!canPick([self needNow])) {
         [self pointAtNeed];
         return;
     }
@@ -889,7 +952,7 @@ static void turnOn(void) {
         case SGSingMixVocals: alone = SGSingMixVocalsOnly; break;
         case SGSingMixDrums: alone = SGSingMixDrumsOnly; break;
         case SGSingMixBass: alone = SGSingMixBassOnly; break;
-        case SGSingMixMelody: alone = SGSingMixMelodyOnly; break;
+        case SGSingMixMelody: alone = SGSingMixBeta() ? SGSingMixMelodyOnly : SGSingMixNoVocals; break;
     }
     [_feedback selectionChanged];
     BOOL apart = SGStagePartsApart();
@@ -948,18 +1011,13 @@ static void turnOn(void) {
         case SGRMixActNone:
             return;
         case SGRMixActGet:
-            // Choosing Instruments stops another model's download.
-            if (SGSingChosenModel() != SGSingModelStems && SGSingModels().downloading) {
-                [self ask:SGL(@"Stop the download?")
-                  message:SGL(@"The voice model coming in stops, and what has come in is kept for when you choose it again.")
-                   action:SGL(@"Switch") then:^{ [weakSelf getInstruments]; }];
-                return;
-            }
-            [self getInstruments];
+            [self restarting];
+            SGSingDownloadModel();
+            [self refresh];
             return;
         case SGRMixActCellular: {   // braces: a block that captures weakly may not be jumped over
             [self ask:SGL(@"Download over cellular?")
-              message:[NSString stringWithFormat:SGL(@"The download waits for Wi-Fi. Over cellular or a Low Data Mode network it uses up to %@ of your plan."), SGSingMixInstrumentsSize()]
+              message:[NSString stringWithFormat:SGL(@"The download waits for Wi-Fi. Over cellular or a Low Data Mode network it uses up to %@ of your plan."), SGSingModelSizeText()]
                action:SGL(@"Use cellular") then:^{ [weakSelf useCellular]; }];
             return;
         }
@@ -979,14 +1037,28 @@ static void turnOn(void) {
     [self refresh];
 }
 
-- (void)getInstruments {
-    NSInteger was = SGSingChosenModel();
-    if (was != SGSingModelStems) {
-        _modelBefore = was;
+- (void)betaToggled {
+    BOOL on = _betaToggle.on;
+    if (!SGSingModels().downloading) {
+        [self setBeta:on];
+        return;
+    }
+    // Choosing another model stops this one's download. Until it is answered, and on Cancel, the switch stays as it was.
+    __weak typeof(self) weakSelf = self;
+    [self refresh];
+    [self ask:SGL(@"Stop the download?")
+      message:SGL(@"The voice model coming in stops, and what has come in is kept for when you choose it again.")
+       action:SGL(@"Switch") then:^{ [weakSelf setBeta:on]; }];
+}
+
+- (void)setBeta:(BOOL)on {
+    if (on && !SGSingMixBeta()) {
+        _modelBefore = SGSingChosenModel();
         _fallbackKnown = NSUIntegerMax;
     }
-    [self restarting];
-    SGSingMixGetInstruments();
+    _soloed = NO;
+    _restartsUntil = 0;
+    SGSingMixSetBeta(on);
     [self refresh];
 }
 

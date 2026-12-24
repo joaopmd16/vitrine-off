@@ -9,7 +9,7 @@
 //     LiveActivityBridge.swift    ActivityKit, which is Swift only
 //     LiveActivityShared.swift    the attributes and the taps' intents, compiled into the extension too, and
 //                                 the shortcuts' intents: Like This Song, Play or Pause, Next and Previous Track,
-//                                 Sing and Sleep Timer, for Siri, the Shortcuts app, the Action button and the
+//                                 Sing (its modes too) and Sleep Timer, for Siri, the Shortcuts app, the Action button and the
 //                                 controls (extension/LiveActivity/Controls.swift), answered by LiveActivity.x
 //                                 with the activity on or off; checked in the simulator (harness/shortcuts)
 //     AppShortcuts.swift          Spotify's App Shortcuts, tweak only
@@ -46,6 +46,8 @@
 #define SGKeyLiveActivityArtwork @"spotifyglass.liveActivity.artwork"
 #define SGKeyLiveActivityColors @"spotifyglass.liveActivity.colors"
 #define SGKeyLiveActivityProgressBar @"spotifyglass.liveActivity.progressBar"
+// The voice modes' buttons under the lyrics and the queue, and the control menu's Voice tab (on until switched off).
+#define SGKeyLiveActivityModes @"spotifyglass.liveActivity.modes"
 // What the keys were called while this was the redesign's alone; LiveActivity.x's %ctor moves them over.
 #define SGKeyLiveActivityWas @"spotifyglass.redesign.liveActivity"
 #define SGKeyLiveActivityViewWas @"spotifyglass.redesign.liveActivity.view"

@@ -71,6 +71,7 @@
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/SpeedPitch.h"
 #import "Sing.h"
+#import "SGSingMix.h"
 #import "SGSingEngine.h"
 #import "SGSingLoader.h"
 #import "SGSingSeparator.h"
@@ -1618,6 +1619,7 @@ static void readHeat(void) {
 %end
 
 %ctor {
+    SGSingMixMoveToTwoParts();
     sg_outputReachable = SGPlayerWatchMusicOutput(musicOutputChanged);
     if (!sg_outputReachable) SGLog(@"sing: Spotify's output cannot be watched, Sing cannot read its format");
     SGPlayerSetStage(stage);

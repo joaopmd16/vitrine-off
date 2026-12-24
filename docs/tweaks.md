@@ -781,7 +781,8 @@ Shared:
                   sent again every 20 s) and a launch ends any left over before it starts a new one. The same folder
                   gives Siri, the Shortcuts app and the Action button Like This Song, Play or Pause, Next and Previous
                   Track, Karaoke and Sleep Timer (AppShortcuts.swift lists them as Spotify's App Shortcuts), and iOS 18
-                  controls for Control Center and the lock screen of Like, Karaoke and the sleep timer
+                  controls for Control Center and the lock screen of Like, Karaoke, its modes (Vocals only, Melody only and Both,
+                  SGSingMixSetMode; the card has them too, under Voice buttons) and the sleep timer
                   (extension/LiveActivity/Controls.swift), buttons, as the extension cannot read Karaoke's state. Each is
                   a LiveActivityIntent or AudioPlaybackIntent, so it runs inside Spotify, launched in the background
                   when needed, and LiveActivity.x answers it with the activity on or off, Like through
@@ -954,12 +955,14 @@ Redesigned:
                   spotifyglass.redesign.player.mix, on until switched off and never below iOS 18) turns Karaoke on at a tap
                   and brings up the vocals' slider over it, from gone through as sung to the vocals alone, which goes at a
                   second tap or 2.5 s after the last touch. A hold brings up the mix card (PlayerMixSheet.m), a glass sheet with
-                  Karaoke's switch, presets (Original, No vocals, Vocals only, Drums only, Bass only, Melody only), Reset, and a
-                  fader each for the vocals, the drums, the bass and the melody; a double tap on a fader plays that part alone,
+                  Karaoke's switch, presets (Original, No vocals, Vocals only, Drums only, Bass only, Melody only), Reset, and two
+                  faders, the vocals and the melody with everything else in it, on the slider's one level. Future Beta at its
+                  foot chooses the Instruments model (SGSingMixBeta) and shows all four parts, with the presets of one
+                  instrument alone, which are there only then; a double tap on a fader plays that part alone,
                   and a second brings the others back. Moving anything on the card turns Karaoke on, and turning it off keeps the
-                  mix, which holds from song to song and launch to launch. Without the Instruments model the drums', the bass's
-                  and the melody's faders and presets are locked, and a card says so with a button that chooses or downloads
-                  it; nothing downloads before that button is tapped. The mic is also in the AI DJ's footer (DJPlayer.x) and on the
+                  mix, which holds from song to song and launch to launch. Without the model for the parts shown
+                  they are locked, and a card says so with a button that downloads it; nothing downloads before that button
+                  is tapped. The mic is also in the AI DJ's footer (DJPlayer.x) and on the
                   landscape player (PlayerLandscape.x), and not there for a podcast episode (PlayerFooter.x), as Karaoke runs
                   on songs only. Animated artwork (PlayerMotion.x)
                   runs the clip edge to edge from the top over the color of its last rows drawn on down, with a blur coming in

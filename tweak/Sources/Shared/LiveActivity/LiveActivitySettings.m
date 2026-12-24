@@ -5,6 +5,7 @@
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/Player/SleepTimer.h"
+#import "Shared/Sing/Sing.h"
 #import "LiveActivity.h"
 #import "SGLiveActivityPreview.h"
 
@@ -92,6 +93,8 @@ UIViewController *SGLiveActivitySettingsPage(void) {
     SGModRow *colors = menuRow(@"Colors", SGKeyLiveActivityColors, @[@"Spotify", @"Artwork", @"Plain"], SGLiveActivityColorsSpotify, refresh);
     SGModRow *progress = SGSwitchRow(@"Progress bar", nil, SGKeyLiveActivityProgressBar);
     progress.changed = ^(BOOL on) { refresh(SGKeyLiveActivityProgressBar); };
+    SGModRow *modes = SGSwitchRow(@"Voice buttons", @"Vocals only, Melody only and Both, under the lyrics or the queue", SGKeyLiveActivityModes);
+    modes.visible = ^BOOL { return SGSingOSSupported(); };
     // The sleep timer's own: the card's Timer tab, the Sleep Timer shortcut and its control all fade by it, card on or
     // off, and so does Spotify's own timer from the player's menu (Shared/Player/SpotifySleepTimer.m).
     NSArray<NSString *> *fades = SGSleepTimerFadeNames();
@@ -99,7 +102,7 @@ UIViewController *SGLiveActivitySettingsPage(void) {
                                ^(NSInteger index) { SGSetInt(SGKeySleepTimerFade, index); });
     SGLiveActivityPage *page = [[SGLiveActivityPage alloc] initWithTitle:@"Live Activity" intro:nil sections:@[
         SGSection(nil, @[missingRow(), on, view, without, alignment, translation, size]),
-        SGNotedSection(@"Card", @[artwork, colors, progress],
+        SGNotedSection(@"Card", @[artwork, colors, progress, modes],
                        @"Colors: Spotify puts the cover's color behind Spotify's green, Artwork takes the green from the cover too, "
                        @"and Plain is white on the lock screen's own background. "
                        @"The card also shows on a paired Apple Watch, in its Smart Stack, from iOS 18, and in CarPlay from iOS 26, "
