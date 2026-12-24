@@ -2012,5 +2012,12 @@ const char *const SGLanguage_de[] = {
     "The file says which songs people put in the same playlists. In a blind test, both files gave equally good sets. The DJ uses the file for radios and for requests such as a mood, a genre or songs like another one. New releases are not in it, so they are not matched. Turning Song match off keeps the file.", "Die Datei sagt, welche Songs Leute in dieselben Playlists legen. In einem Blindtest ergaben beide Dateien gleich gute Sets. Der DJ nutzt die Datei für Radios und für Wünsche wie eine Stimmung, ein Genre oder Songs wie ein anderer. Neuerscheinungen sind nicht enthalten und werden daher nicht abgeglichen. Wenn du den Songabgleich ausschaltest, bleibt die Datei erhalten.",
     "Vitrine DJ's match file", "Abgleichsdatei für Vitrine DJ",
     "Embeat Track2Vec · MIT License", "Embeat Track2Vec · MIT License",
+    "Album cover", "Albumcover",
+    "Artist photo", "Künstlerfoto",
+    "Translate with %@", "Mit %@ übersetzen",
+    "Sends the lyrics to %@", "Sendet den Liedtext an %@",
+    "On this iPhone", "Auf diesem iPhone",
+    "Could not make the video", "Video konnte nicht erstellt werden",
+    "A still picture is used instead.", "Stattdessen wird ein Standbild verwendet.",
     0,
 };

@@ -2012,5 +2012,12 @@ const char *const SGLanguage_vi[] = {
     "The file says which songs people put in the same playlists. In a blind test, both files gave equally good sets. The DJ uses the file for radios and for requests such as a mood, a genre or songs like another one. New releases are not in it, so they are not matched. Turning Song match off keeps the file.", "Tệp cho biết mọi người đặt những bài hát nào vào cùng playlist. Trong một thử nghiệm mù, cả hai tệp cho các set hay như nhau. DJ dùng tệp cho radio và cho các yêu cầu như tâm trạng, thể loại hoặc bài hát giống một bài khác. Bản phát hành mới không có trong tệp nên không được so khớp. Tắt Độ hợp bài hát vẫn giữ lại tệp.",
     "Vitrine DJ's match file", "Tệp độ hợp của Vitrine DJ",
     "Embeat Track2Vec · MIT License", "Embeat Track2Vec · MIT License",
+    "Album cover", "Bìa album",
+    "Artist photo", "Ảnh nghệ sĩ",
+    "Translate with %@", "Dịch bằng %@",
+    "Sends the lyrics to %@", "Gửi lời bài hát đến %@",
+    "On this iPhone", "Trên iPhone này",
+    "Could not make the video", "Không thể tạo video",
+    "A still picture is used instead.", "Ảnh tĩnh được dùng thay thế.",
     0,
 };

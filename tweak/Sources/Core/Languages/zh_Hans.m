@@ -2012,5 +2012,12 @@ const char *const SGLanguage_zh_Hans[] = {
     "The file says which songs people put in the same playlists. In a blind test, both files gave equally good sets. The DJ uses the file for radios and for requests such as a mood, a genre or songs like another one. New releases are not in it, so they are not matched. Turning Song match off keeps the file.", "该文件记录了人们会把哪些歌曲放进同一个播放列表。在盲测中，两个文件给出的歌曲组同样好。DJ 会在电台以及心情、曲风、与某首歌相似的歌曲等请求中使用该文件。新发行的歌曲不在其中，因此不会参与搭配。关闭歌曲搭配后文件仍会保留。",
     "Vitrine DJ's match file", "Vitrine DJ 的搭配文件",
     "Embeat Track2Vec · MIT License", "Embeat Track2Vec · MIT License",
+    "Album cover", "专辑封面",
+    "Artist photo", "艺人照片",
+    "Translate with %@", "用 %@ 翻译",
+    "Sends the lyrics to %@", "将歌词发送给 %@",
+    "On this iPhone", "在此 iPhone 上",
+    "Could not make the video", "无法生成视频",
+    "A still picture is used instead.", "将改用静态图片。",
     0,
 };

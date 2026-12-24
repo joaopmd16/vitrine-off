@@ -2012,5 +2012,12 @@ const char *const SGLanguage_ko[] = {
     "The file says which songs people put in the same playlists. In a blind test, both files gave equally good sets. The DJ uses the file for radios and for requests such as a mood, a genre or songs like another one. New releases are not in it, so they are not matched. Turning Song match off keeps the file.", "이 파일에는 사람들이 같은 플레이리스트에 넣는 곡들이 담겨 있어요. 블라인드 테스트에서 두 파일의 세트는 똑같이 좋았어요. DJ는 라디오와, 분위기, 장르, 어떤 곡과 비슷한 곡 같은 요청에 이 파일을 사용해요. 새로 나온 곡은 들어 있지 않아서 적용되지 않아요. 곡 어울림을 꺼도 파일은 남아 있어요.",
     "Vitrine DJ's match file", "Vitrine DJ의 어울림 파일",
     "Embeat Track2Vec · MIT License", "Embeat Track2Vec · MIT License",
+    "Album cover", "앨범 커버",
+    "Artist photo", "아티스트 사진",
+    "Translate with %@", "%@(으)로 번역",
+    "Sends the lyrics to %@", "가사를 %@(으)로 보냄",
+    "On this iPhone", "이 iPhone에서",
+    "Could not make the video", "동영상을 만들 수 없음",
+    "A still picture is used instead.", "대신 정지 이미지를 사용합니다.",
     0,
 };

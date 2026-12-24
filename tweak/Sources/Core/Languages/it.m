@@ -2012,5 +2012,12 @@ const char *const SGLanguage_it[] = {
     "The file says which songs people put in the same playlists. In a blind test, both files gave equally good sets. The DJ uses the file for radios and for requests such as a mood, a genre or songs like another one. New releases are not in it, so they are not matched. Turning Song match off keeps the file.", "Il file indica quali brani le persone mettono nelle stesse playlist. In un test alla cieca, i due file hanno dato set ugualmente buoni. Il DJ usa il file per le radio e per richieste come uno stato d'animo, un genere o brani simili a un altro. Le nuove uscite non ci sono, quindi non vengono confrontate. Disattivando l'affinità dei brani il file resta.",
     "Vitrine DJ's match file", "File di affinità di Vitrine DJ",
     "Embeat Track2Vec · MIT License", "Embeat Track2Vec · MIT License",
+    "Album cover", "Copertina dell'album",
+    "Artist photo", "Foto dell'artista",
+    "Translate with %@", "Traduci con %@",
+    "Sends the lyrics to %@", "Invia il testo a %@",
+    "On this iPhone", "Su questo iPhone",
+    "Could not make the video", "Impossibile creare il video",
+    "A still picture is used instead.", "Al suo posto viene usata un'immagine fissa.",
     0,
 };

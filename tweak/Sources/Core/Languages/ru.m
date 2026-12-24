@@ -2013,5 +2013,12 @@ const char *const SGLanguage_ru[] = {
     "The file says which songs people put in the same playlists. In a blind test, both files gave equally good sets. The DJ uses the file for radios and for requests such as a mood, a genre or songs like another one. New releases are not in it, so they are not matched. Turning Song match off keeps the file.", "Файл показывает, какие треки люди добавляют в одни и те же плейлисты. В слепом тесте оба файла дали одинаково хорошие сеты. DJ использует файл для радио и для запросов вроде настроения, жанра или треков, похожих на другой. Новых релизов в нём нет, поэтому они не сопоставляются. Если выключить сочетание треков, файл сохранится.",
     "Vitrine DJ's match file", "Файл сочетаний для Vitrine DJ",
     "Embeat Track2Vec · MIT License", "Embeat Track2Vec · Лицензия MIT",
+    "Album cover", "Обложка альбома",
+    "Artist photo", "Фото исполнителя",
+    "Translate with %@", "Перевести с помощью %@",
+    "Sends the lyrics to %@", "Текст отправляется в %@",
+    "On this iPhone", "На этом iPhone",
+    "Could not make the video", "Не удалось создать видео",
+    "A still picture is used instead.", "Вместо него используется неподвижное изображение.",
     0,
 };

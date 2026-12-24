@@ -2012,5 +2012,12 @@ const char *const SGLanguage_nl[] = {
     "The file says which songs people put in the same playlists. In a blind test, both files gave equally good sets. The DJ uses the file for radios and for requests such as a mood, a genre or songs like another one. New releases are not in it, so they are not matched. Turning Song match off keeps the file.", "Het bestand zegt welke nummers mensen in dezelfde playlists zetten. In een blinde test gaven beide bestanden even goede sets. De dj gebruikt het bestand voor radio's en voor verzoeken zoals een stemming, een genre of nummers die op een ander lijken. Nieuwe releases staan er niet in en worden dus niet vergeleken. Als je Nummers combineren uitzet, blijft het bestand bewaard.",
     "Vitrine DJ's match file", "Combinatiebestand van Vitrine DJ",
     "Embeat Track2Vec · MIT License", "Embeat Track2Vec · MIT License",
+    "Album cover", "Albumhoes",
+    "Artist photo", "Artiestenfoto",
+    "Translate with %@", "Vertalen met %@",
+    "Sends the lyrics to %@", "Stuurt de songtekst naar %@",
+    "On this iPhone", "Op deze iPhone",
+    "Could not make the video", "Kan de video niet maken",
+    "A still picture is used instead.", "In plaats daarvan wordt een stilstaand beeld gebruikt.",
     0,
 };

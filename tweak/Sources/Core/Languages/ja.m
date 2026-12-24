@@ -2012,5 +2012,12 @@ const char *const SGLanguage_ja[] = {
     "The file says which songs people put in the same playlists. In a blind test, both files gave equally good sets. The DJ uses the file for radios and for requests such as a mood, a genre or songs like another one. New releases are not in it, so they are not matched. Turning Song match off keeps the file.", "このファイルには、同じプレイリストに入れられることが多い曲の情報が入っています。ブラインドテストでは、どちらのファイルでもセットの良さは同じでした。DJはラジオと、ムード、ジャンル、ある曲に似た曲などのリクエストにこのファイルを使います。新しくリリースされた曲は入っていないため、対象になりません。曲の相性をオフにしてもファイルは残ります。",
     "Vitrine DJ's match file", "Vitrine DJの相性ファイル",
     "Embeat Track2Vec · MIT License", "Embeat Track2Vec · MIT License",
+    "Album cover", "アルバムのカバー",
+    "Artist photo", "アーティストの写真",
+    "Translate with %@", "%@で翻訳",
+    "Sends the lyrics to %@", "歌詞を%@に送信します",
+    "On this iPhone", "このiPhone上で",
+    "Could not make the video", "ビデオを作成できませんでした",
+    "A still picture is used instead.", "代わりに静止画を使います。",
     0,
 };

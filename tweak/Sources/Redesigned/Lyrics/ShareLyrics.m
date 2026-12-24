@@ -3,6 +3,7 @@
 #import <MediaPlayer/MediaPlayer.h>
 #import "Core/SGCore.h"
 #import "Shared/Lyrics/Lyrics.h"
+#import "Shared/LyricsTranslation/LyricsTranslation.h"
 #import "Shared/Player/PlayerState.h"
 #import "Redesigned/Kit/SGRPalette.h"
 #import "ShareCard.h"
@@ -10,9 +11,9 @@
 
 static const CGFloat kCover = 52;
 
-static UIImage *cover(void) {
+static UIImage *cover(CGFloat side) {
     MPMediaItemArtwork *artwork = MPNowPlayingInfoCenter.defaultCenter.nowPlayingInfo[MPMediaItemPropertyArtwork];
-    return [artwork imageWithSize:CGSizeMake(300, 300)];
+    return [artwork imageWithSize:CGSizeMake(side, side)];
 }
 
 // A line as a rounded row, brighter while it is picked.
@@ -61,8 +62,11 @@ static UIImage *cover(void) {
 @interface SGRShareLyricsSheet : UIViewController <UITableViewDataSource, UITableViewDelegate>
 @property (nonatomic, copy) NSString *songTitle, *artist;
 @property (nonatomic, strong) UIImage *artwork;
+@property (nonatomic, strong) UIImage *cover;   // the same, larger
 @property (nonatomic, strong) UIColor *color;   // the cover's, nil until it is read
-@property (nonatomic, copy) NSArray<NSString *> *lines;
+@property (nonatomic, copy) NSArray<SGKaraokeLine *> *lines;
+@property (nonatomic, strong) SPTPlayerTrack *track;
+@property (nonatomic, copy) NSString *trackID;
 @property (nonatomic) NSInteger held;   // the row to open ticked, -1 for none
 @end
 
@@ -165,7 +169,7 @@ static UIImage *cover(void) {
 }
 
 - (void)next {
-    NSMutableArray<NSString *> *lines = [NSMutableArray array];
+    NSMutableArray<SGKaraokeLine *> *lines = [NSMutableArray array];
     for (NSIndexPath *path in [_table.indexPathsForSelectedRows sortedArrayUsingSelector:@selector(compare:)]) [lines addObject:_lines[path.row]];
     if (!lines.count) return;
     SGRShareCard *card = [SGRShareCard new];
@@ -173,7 +177,11 @@ static UIImage *cover(void) {
     card.artist = _artist;
     card.artwork = _artwork;
     card.color = _color;
+    card.cover = _cover;
     card.lines = lines;
+    card.song = _lines;
+    card.track = _track;
+    card.trackID = _trackID;
     [self.navigationController pushViewController:[[SGRShareCardPage alloc] initWithCard:card] animated:YES];
 }
 
@@ -183,7 +191,7 @@ static UIImage *cover(void) {
 
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)path {
     SGRShareLineCell *cell = [table dequeueReusableCellWithIdentifier:@"line" forIndexPath:path];
-    cell.line.text = _lines[path.row];
+    cell.line.text = SGKaraokeLineText(_lines[path.row]);
     [cell setSelected:[table.indexPathsForSelectedRows containsObject:path] animated:NO];
     return cell;
 }
@@ -218,19 +226,25 @@ void SGRShareLyricsPresent(UIView *anchor, NSArray<SGKaraokeLine *> *lines, SGKa
     while (from.presentedViewController && !from.presentedViewController.isBeingDismissed) from = from.presentedViewController;
     if (!lines.count || !from) return;
     SGRShareLyricsSheet *sheet = [SGRShareLyricsSheet new];
-    sheet.songTitle = SGPlayerState().track.trackTitle ?: @"";
-    sheet.artist = SGPlayerState().track.artistName ?: @"";
-    sheet.artwork = cover();
-    NSMutableArray<NSString *> *texts = [NSMutableArray array];
+    sheet.track = SGPlayerState().track;
+    sheet.trackID = SGKaraokePlayingTrack();
+    sheet.songTitle = sheet.track.trackTitle ?: @"";
+    sheet.artist = sheet.track.artistName ?: @"";
+    sheet.artwork = cover(300);
+    sheet.cover = cover(1000) ?: sheet.artwork;
+    // Copies, so a translation asked on the card does not change lines the lyrics page has already measured. The saved
+    // translation goes on them here: the lines kept for the song may never have been synced, nor since the last save.
+    NSArray<SGKaraokeLine *> *copies = [[NSArray alloc] initWithArray:lines copyItems:YES];
+    SGLyricsSyncSavedTranslation(sheet.trackID, SGLyricsTranslationTarget(), copies);
+    sheet.lines = copies;
     sheet.held = -1;
-    for (SGKaraokeLine *line in lines) {
+    [copies enumerateObjectsUsingBlock:^(SGKaraokeLine *line, NSUInteger i, BOOL *stop) {
         // By its time: the view's line can be a copy of the kept one, with a translation on it.
-        if (held && sheet.held < 0 && line.start == held.start && [SGKaraokeLineText(line) isEqualToString:SGKaraokeLineText(held)]) {
-            sheet.held = (NSInteger)texts.count;
+        if (held && line.start == held.start && [SGKaraokeLineText(line) isEqualToString:SGKaraokeLineText(held)]) {
+            sheet.held = (NSInteger)i;
+            *stop = YES;
         }
-        [texts addObject:SGKaraokeLineText(line)];
-    }
-    sheet.lines = texts;
+    }];
     if (sheet.artwork) {
         [SGRPalette paletteForImage:sheet.artwork request:(SGRPaletteRequest){.flow = YES} completion:^(SGRPalette *palette) {
             sheet.color = palette.flowColors.lastObject;
