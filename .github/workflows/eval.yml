@@ -1,0 +1,22 @@
+name: Compare separation models
+on: push
+permissions:
+  contents: read
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v5
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.11'}
+      - run: |
+          sudo apt-get install -y -q ffmpeg >/dev/null
+          pip -q install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+          pip -q install 'numpy<2.3' einops rotary-embedding-torch==0.6.5 beartype omegaconf ml_collections pyyaml librosa soundfile packaging tqdm
+          git clone -q --depth 1 https://github.com/ZFTurbo/Music-Source-Separation-Training msst
+          head -3 msst/LICENSE
+          curl -sL -o m.zip https://zenodo.org/records/3270814/files/MUSDB18-7-STEMS.zip && mkdir mus && unzip -q m.zip -d mus && find mus -path '*test*' -name '*.mp4' | wc -l
+      - run: python -u eval.py
+        env: {GH: '${{ github.token }}'}
