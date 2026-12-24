@@ -40,6 +40,12 @@ void SGSingLoaderSetChanged(void (^changed)(void));
 // without it, any Neural Engine copy is dropped. Another `url` than the last drops the copies of that one (and a
 // Failed) first. Does nothing while Failed. Call it only while Spotify is in the foreground.
 void SGSingLoaderWant(NSURL *url, BOOL neural);
+// Another model to find the vocals for the one wanted (SGSingSeparator's setVoice:), nil for none. It loads once that one
+// has settled, on the Neural Engine where that is asked for, with a deadline and a room of its own; until it is in, and
+// where it cannot be, the model wanted finds the vocals itself. It goes when that one does. Called before the want.
+void SGSingLoaderSetVoice(NSURL *url);
+NSURL *SGSingLoaderVoiceURL(void);
+BOOL SGSingLoaderVoiceReady(void);
 // Compiles the Neural Engine copy of `url` ahead of the mic, with nothing else loaded or loading and the memory for it,
 // then lets it go: Core ML keeps the compiled form. A Neural Engine copy wanted meanwhile takes this load over. `done`
 // runs on the main thread with whether it loaded, unless the copy wanted took it over. NO when it did not start.

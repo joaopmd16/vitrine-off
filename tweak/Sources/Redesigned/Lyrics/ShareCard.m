@@ -1,5 +1,5 @@
 // The page shows the story as it will look: the background, filling a 9:16 frame, and the card in the middle of it.
-// Each has its own choice of a color or a photo, and the story its song's Canvas too; one strip under the frame
+// Each has its own choice of a color, a photo or its song's Canvas, which plays; one strip under the frame
 // changes whichever of the two is picked over it.
 //
 // Stories hands Instagram the card as a sticker over its background, the way Spotify's own lyrics card goes there;
@@ -149,16 +149,17 @@ static void firstFrame(NSURL *file, void (^done)(UIImage *frame)) {
     }];
 }
 
-// `photo`, already veiled, takes the paper's place. `sticker` rounds the corners off to clear; without it the card is
+// `photo`, already veiled, takes the paper's place, and with `overVideo` the veil alone does, for the Canvas playing
+// under it. `sticker` rounds the corners off to clear; without it the card is
 // square and opaque, since an app that flattens the picture would paint clear corners black.
 static UIImage *draw(SGRShareCard *card, UIColor *paper, UIImage *photo, CGFloat size, UIFontWeight weight, NSTextAlignment alignment,
-                     BOOL translated, BOOL sticker, CGFloat scale) {
+                     BOOL translated, BOOL overVideo, BOOL sticker, CGFloat scale) {
     UIImage *artwork = card.artwork;
-    UIColor *ink = photo ? UIColor.whiteColor : inkOn(paper);
+    UIColor *ink = photo || overVideo ? UIColor.whiteColor : inkOn(paper);
     NSMutableParagraphStyle *paragraph = [NSMutableParagraphStyle new];
     paragraph.alignment = alignment;
     NSDictionary *head = @{NSFontAttributeName: [UIFont systemFontOfSize:17 weight:UIFontWeightSemibold], NSForegroundColorAttributeName: ink};
-    NSDictionary *sub = @{NSFontAttributeName: [UIFont systemFontOfSize:15], NSForegroundColorAttributeName: [ink colorWithAlphaComponent:photo ? 0.9 : 0.8]};
+    NSDictionary *sub = @{NSFontAttributeName: [UIFont systemFontOfSize:15], NSForegroundColorAttributeName: [ink colorWithAlphaComponent:photo || overVideo ? 0.9 : 0.8]};
     NSDictionary *body = @{NSFontAttributeName: [UIFont systemFontOfSize:size weight:weight], NSForegroundColorAttributeName: ink,
                            NSParagraphStyleAttributeName: paragraph};
     NSDictionary *under = @{NSFontAttributeName: [UIFont systemFontOfSize:MAX(round(size * kTranslationShare), kTranslationMin)],
@@ -201,7 +202,10 @@ static UIImage *draw(SGRShareCard *card, UIColor *paper, UIImage *photo, CGFloat
         CGRect whole = CGRectMake(0, 0, kCardWidth, total);
         CGContextSaveGState(context.CGContext);
         if (sticker) [[UIBezierPath bezierPathWithRoundedRect:whole cornerRadius:kCardCorner] addClip];
-        if (photo) {
+        if (overVideo) {
+            [[UIColor colorWithWhite:0 alpha:kVeil] setFill];
+            UIRectFillUsingBlendMode(whole, kCGBlendModeNormal);
+        } else if (photo) {
             [photo drawInRect:filling(photo.size, whole)];
         } else {
             [paper setFill];
@@ -250,7 +254,7 @@ typedef NS_ENUM(NSInteger, SGRShareTileKind) {
     SGRShareTileAutomatic = 0,   // the story's: a step off the card's color
     SGRShareTileColor,
     SGRShareTilePick,            // a photo from the library
-    SGRShareTileCanvas,          // the story's
+    SGRShareTileCanvas,          // the song's video
     SGRShareTilePhoto,
 };
 
@@ -361,7 +365,8 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     // The card's background: the photo, or the paper without one.
     UIColor *_paper;
     SGRShareBackground *_cardPhoto;
-    UIImage *_cardVeiled;   // _cardPhoto under its veil
+    UIImage *_cardVeiled;   // _cardPhoto under its veil, or the Canvas's still while the card has the video
+    BOOL _cardMoves;        // the Canvas plays in the card
     // The story's. Color and photo are read for their own kind alone.
     SGRShareTileKind _story;
     UIColor *_storyColor;
@@ -371,7 +376,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
 
     UIView *_frame;
     UIImageView *_photoView, *_preview;
-    SGRShareCanvasView *_canvasView;
+    SGRShareCanvasView *_canvasView, *_cardVideo;   // the story's, and the card's under _preview
     UISegmentedControl *_part, *_weight, *_alignment;
     UIButton *_translation;
     UIMenu *_translators;   // nil when there is none to ask
@@ -676,15 +681,16 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
         SGRShareCardPage *page = weakSelf;
         if (!page || !frame) return;
         page->_canvasStill = frame;
+        if (page->_cardMoves) page->_cardVeiled = veiled(frame);
         [page->_canvasTile showPicture:thumbnail(frame)];
     });
 }
 
-// Automatic and the Canvas are the story's alone. The Canvas's still is offered to the card, and to a story only while
-// the video itself is not.
+// Automatic is the story's alone. The Canvas's still is offered to the card, and to a story only while the video itself
+// is not.
 - (BOOL)hides:(SGRShareTile *)tile {
     if (_part.selectedSegmentIndex == 1) return tile.photo.ofCanvas && _canvas;
-    return tile.kind == SGRShareTileAutomatic || tile.kind == SGRShareTileCanvas;
+    return tile.kind == SGRShareTileAutomatic;
 }
 
 // The strip for the part picked: what only a story can have goes, and the choice made for the part is ringed.
@@ -702,9 +708,9 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
         BOOL chosen = NO;
         switch (tile.kind) {
             case SGRShareTileAutomatic: chosen = _story == SGRShareTileAutomatic; break;
-            case SGRShareTileCanvas: chosen = _story == SGRShareTileCanvas; break;
+            case SGRShareTileCanvas: chosen = story ? _story == SGRShareTileCanvas : _cardMoves; break;
             case SGRShareTileColor:
-                chosen = story ? _story == SGRShareTileColor && tile.color == _storyColor : !_cardPhoto && tile.color == _paper;
+                chosen = story ? _story == SGRShareTileColor && tile.color == _storyColor : !_cardPhoto && !_cardMoves && tile.color == _paper;
                 break;
             case SGRShareTilePhoto: chosen = tile.photo == (story ? (_story == SGRShareTilePhoto ? _storyPhoto : nil) : _cardPhoto); break;
             case SGRShareTilePick: break;
@@ -720,6 +726,10 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
         case SGRShareTilePhoto: [self takePhoto:tile.photo]; return;
         case SGRShareTileAutomatic:
         case SGRShareTileCanvas:
+            if (_part.selectedSegmentIndex == 0) {
+                [self moveCard];
+                return;
+            }
             _story = tile.kind;
             [self showStory];
             [self ring];
@@ -731,6 +741,15 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     if (_well.selectedColor) [self takeColor:_well.selectedColor];
 }
 
+// The Canvas plays in the card, its first frame standing in where only a picture can go.
+- (void)moveCard {
+    if (_cardMoves || !_canvas) return;
+    _cardMoves = YES;
+    _cardPhoto = nil;
+    _cardVeiled = _canvasStill ? veiled(_canvasStill) : nil;
+    [self redraw];
+}
+
 - (void)takeColor:(UIColor *)color {
     if (_part.selectedSegmentIndex == 1) {
         _story = SGRShareTileColor;
@@ -740,6 +759,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
         return;
     }
     _paper = color;
+    _cardMoves = NO;
     _cardPhoto = nil;
     _cardVeiled = nil;
     [self redraw];
@@ -754,6 +774,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
         return;
     }
     if (photo == _cardPhoto) return;
+    _cardMoves = NO;
     _cardPhoto = photo;
     _cardVeiled = veiled(photo.image);
     [self redraw];
@@ -884,7 +905,44 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
 #pragma mark - the look
 
 - (UIImage *)cardAsSticker:(BOOL)sticker scale:(CGFloat)scale {
-    return draw(_card, _paper, _cardVeiled, sg_size, weightAt(sg_weight), alignmentAt(sg_alignment), sg_translated, sticker, scale);
+    return draw(_card, _paper, _cardVeiled, sg_size, weightAt(sg_weight), alignmentAt(sg_alignment), sg_translated, NO, sticker, scale);
+}
+
+// The card with nothing but its veil behind the lyrics, for the video to show through.
+- (UIImage *)cardOverVideo:(CGFloat)scale {
+    return draw(_card, _paper, nil, sg_size, weightAt(sg_weight), alignmentAt(sg_alignment), sg_translated, YES, YES, scale);
+}
+
+// At 2x: the card is about half its size here, so it is still sharper than the screen.
+- (void)showCard {
+    _preview.image = _cardMoves ? [self cardOverVideo:2] : [self cardAsSticker:YES scale:2];
+    if (!_cardMoves) {
+        [_cardVideo removeFromSuperview];
+        _cardVideo = nil;
+        return;
+    }
+    if (!_cardVideo) {
+        _cardVideo = [[SGRShareCanvasView alloc] initWithFile:_canvas];
+        [_frame insertSubview:_cardVideo belowSubview:_preview];
+    }
+    [self placeCardVideo];
+}
+
+// Right under the card, which its own view fits into a box.
+- (void)placeCardVideo {
+    CGSize card = _preview.image.size;
+    if (!_cardVideo || card.width <= 0 || card.height <= 0) return;
+    [_frame layoutIfNeeded];
+    CGRect box = _preview.frame;
+    CGFloat fit = MIN(box.size.width / card.width, box.size.height / card.height);
+    CGFloat width = card.width * fit, height = card.height * fit;
+    _cardVideo.frame = CGRectMake(CGRectGetMidX(box) - width / 2, CGRectGetMidY(box) - height / 2, width, height);
+    _cardVideo.layer.cornerRadius = kCardCorner * fit;
+}
+
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    [self placeCardVideo];
 }
 
 // The story's color: the one picked, or a step off the card's.
@@ -892,9 +950,8 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     return _story == SGRShareTileColor ? _storyColor : fieldUnder(_paper);
 }
 
-// At 2x: the card is about half its size here, so it is still sharper than the screen.
 - (void)redraw {
-    _preview.image = [self cardAsSticker:YES scale:2];
+    [self showCard];
     _automatic.backgroundColor = fieldUnder(_paper);
     _automatic.tintColor = inkOn(_automatic.backgroundColor);
     [self showStory];
@@ -909,7 +966,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
         _canvasView = [[SGRShareCanvasView alloc] initWithFile:_canvas];
         _canvasView.frame = _frame.bounds;
         _canvasView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        [_frame insertSubview:_canvasView belowSubview:_preview];
+        [_frame insertSubview:_canvasView belowSubview:_cardVideo ? (UIView *)_cardVideo : _preview];
     } else {
         [_canvasView removeFromSuperview];
         _canvasView = nil;
@@ -921,13 +978,13 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     CGFloat size = round(_size.value);
     if (size == sg_size) return;
     sg_size = size;
-    _preview.image = [self cardAsSticker:YES scale:2];
+    [self showCard];
 }
 
 - (void)styled {
     sg_weight = _weight.selectedSegmentIndex;
     sg_alignment = _alignment.selectedSegmentIndex;
-    _preview.image = [self cardAsSticker:YES scale:2];
+    [self showCard];
 }
 
 #pragma mark - where it goes
@@ -983,21 +1040,34 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     [self presentViewController:alert animated:YES completion:nil];
 }
 
+// The whole story as a video, with the card in it: the Canvas is the card's background, the story's, or both's.
+- (void)writeWhole:(void (^)(NSURL *video))done {
+    UIImage *photo = _story == SGRShareTilePhoto ? _storyPhoto.image : nil;
+    UIImage *backdrop = _story == SGRShareTileCanvas ? nil : storyPicture([self field], photo, nil);
+    UIImage *card = _cardMoves ? [self cardOverVideo:3] : [self cardAsSticker:YES scale:3];
+    SGRShareCanvasWrite(_canvas, backdrop, card, kCardShare, _cardMoves ? kCardCorner / kCardWidth : -1, done);
+}
+
+// The picture behind the card, where the video could not be made or is not wanted.
+- (UIImage *)storyStill {
+    return _story == SGRShareTilePhoto ? _storyPhoto.image : _story == SGRShareTileCanvas ? _canvasStill : nil;
+}
+
 // The card alone over a background no one picked; else the whole story.
 - (void)share {
-    if (_story == SGRShareTileAutomatic) {
+    if (_story == SGRShareTileAutomatic && !_cardMoves) {
         [self hand:[self cardAsSticker:NO scale:3] file:nil];
         return;
     }
     UIImage *card = [self cardAsSticker:YES scale:3];
     UIColor *field = [self field];
-    if (_story != SGRShareTileCanvas) {
+    if (_story != SGRShareTileCanvas && !_cardMoves) {
         [self hand:storyPicture(field, _story == SGRShareTilePhoto ? _storyPhoto.image : nil, card) file:nil];
         return;
     }
     [self busy:_more];
     __weak SGRShareCardPage *weakSelf = self;
-    SGRShareCanvasWrite(_canvas, card, kCardShare, ^(NSURL *video) {
+    [self writeWhole:^(NSURL *video) {
         SGRShareCardPage *page = weakSelf;
         [page busy:nil];
         if (![page inSight]) {
@@ -1008,9 +1078,9 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
             [page hand:video file:video];
             return;
         }
-        UIImage *still = page->_canvasStill;
+        UIImage *still = [page storyStill];
         [page sayStill:^{ [weakSelf hand:storyPicture(field, still, card) file:nil]; }];
-    });
+    }];
 }
 
 // The system share sheet with `item`; `file`, when it is one, is deleted if the sheet is closed without a pick. Whatever
@@ -1029,14 +1099,14 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
 - (void)story {
     UIImage *card = [self cardAsSticker:YES scale:3];
     UIColor *field = [self field];
-    if (_story != SGRShareTileCanvas) {
+    if (_story != SGRShareTileCanvas && !_cardMoves) {
         [self send:card photo:_story == SGRShareTilePhoto ? _storyPhoto.image : nil video:nil field:field];
         return;
     }
     [self busy:_stories];
     __weak SGRShareCardPage *weakSelf = self;
-    // Bare: Instagram gets the card beside it, as a sticker that can be moved.
-    SGRShareCanvasWrite(_canvas, nil, kCardShare, ^(NSURL *video) {
+    BOOL whole = _cardMoves;
+    void (^written)(NSURL *) = ^(NSURL *video) {
         SGRShareCardPage *page = weakSelf;
         [page busy:nil];
         if (![page inSight]) {
@@ -1044,29 +1114,33 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
             return;
         }
         if (video) {
-            [page send:card photo:nil video:video field:field];
+            [page send:whole ? nil : card photo:nil video:video field:field];
             return;
         }
-        UIImage *still = page->_canvasStill;
+        UIImage *still = [page storyStill];
         [page sayStill:^{ [weakSelf send:card photo:still video:nil field:field]; }];
-    });
+    };
+    // A sticker is a still picture, so a card with a video in it goes as part of the story. Else the Canvas goes bare, and
+    // Instagram gets the card beside it, as a sticker that can be moved.
+    if (whole) [self writeWhole:written];
+    else SGRShareCanvasWrite(_canvas, nil, nil, kCardShare, -1, written);
 }
 
 // Instagram takes the sticker and what is behind it from the pasteboard as its story editor opens: a video, a
-// picture, or two colors. Without Instagram the system sheet comes up instead.
+// picture, or two colors. No sticker with a nil `card`, which the video has in it. Without Instagram the system sheet comes up instead.
 - (void)send:(UIImage *)card photo:(UIImage *)photo video:(NSURL *)video field:(UIColor *)field {
     [self busy:_stories];
     __weak SGRShareCardPage *weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSMutableDictionary<NSString *, id> *item = [NSMutableDictionary dictionary];
-        item[@"com.instagram.sharedSticker.stickerImage"] = UIImagePNGRepresentation(card);
+        if (card) item[@"com.instagram.sharedSticker.stickerImage"] = UIImagePNGRepresentation(card);
         if (video) {
             item[@"com.instagram.sharedSticker.backgroundVideo"] = [NSData dataWithContentsOfURL:video];
             [NSFileManager.defaultManager removeItemAtURL:video error:nil];
         } else if (photo) {
             item[@"com.instagram.sharedSticker.backgroundImage"] = UIImageJPEGRepresentation(storyPicture(field, photo, nil), 0.9);
         }
-        if (item.count < 2) {
+        if (!item[@"com.instagram.sharedSticker.backgroundVideo"] && !item[@"com.instagram.sharedSticker.backgroundImage"]) {
             item[@"com.instagram.sharedSticker.backgroundTopColor"] = hex(field);
             item[@"com.instagram.sharedSticker.backgroundBottomColor"] = hex(field);
         }
@@ -1076,7 +1150,8 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
 
 - (void)openStory:(NSDictionary<NSString *, id> *)item {
     [self busy:nil];
-    if (![self inSight] || !item[@"com.instagram.sharedSticker.stickerImage"]) return;
+    if (![self inSight]) return;
+    if (!item[@"com.instagram.sharedSticker.stickerImage"] && !item[@"com.instagram.sharedSticker.backgroundVideo"]) return;
     NSURL *url = [NSURL URLWithString:[@"instagram-stories://share?source_application=" stringByAppendingString:facebookAppID()]];
     [UIPasteboard.generalPasteboard setItems:@[item] options:@{UIPasteboardOptionExpirationDate: [NSDate dateWithTimeIntervalSinceNow:300]}];
     __weak SGRShareCardPage *weakSelf = self;

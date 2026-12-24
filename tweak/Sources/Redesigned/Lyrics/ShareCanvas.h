@@ -14,9 +14,13 @@ void SGRShareCanvasFor(SPTPlayerTrack *track, void (^done)(NSURL *file));
 - (instancetype)initWithFile:(NSURL *)file;
 @end
 
+extern const NSTimeInterval SGRShareCanvasSeconds;   // 8
 // Writes `file` with `card` over it, still, to a new 1080 x 1920 H.264 mp4 with no sound, looped to about
 // SGRShareCanvasSeconds or more, whole passes only. The card is as wide as `width` of the frame (0 to 1), in the middle, and shrunk to fit when
 // too tall; a nil card leaves the Canvas bare, as Instagram takes it with the card beside it as a sticker. `done` gets
 // the file, or nil, on the main queue. Calls may overlap. Main queue.
-extern const NSTimeInterval SGRShareCanvasSeconds;   // 8
-void SGRShareCanvasWrite(NSURL *file, UIImage *card, CGFloat width, void (^done)(NSURL *video));
+//
+// `backdrop`, a whole story, shows in place of the Canvas, nil for the Canvas filling the frame. With a `corner` of 0 or
+// more (a share of the card's width) the Canvas plays inside the card too, in corners of that size, and `card` is what
+// lies over it there, clear where the video shows; negative, it does not.
+void SGRShareCanvasWrite(NSURL *file, UIImage *backdrop, UIImage *card, CGFloat width, CGFloat corner, void (^done)(NSURL *video));

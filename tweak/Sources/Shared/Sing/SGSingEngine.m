@@ -34,6 +34,12 @@ enum { kHistory = 1024, kAsked = 8 };
 static const uint64_t kReserve = kSGSingRate * 12 / 100;
 static const uint64_t kReturn = kSGSingEngineHop;
 static const uint64_t kBudget = kSGSingRate * 8;
+// While what plays waits for separated sound (SGSingEngineSetHold): the most silence before the song plays as it is, how
+// much faster than it plays the mixer is read, the most of a new song's start kept from before it was reported, and how
+// long the sound takes to go and to come back, so neither clicks.
+static const uint64_t kMostWait = kSGSingRate * 6, kMostKept = kSGSingRate;
+enum { kWaitPace = 4, kHushFrames = 256 };
+static const float kSwellSeconds = 0.02f;
 // The loudness the Sing page draws: per tenth of a second of the song, kept for the last kLevelSlots of them.
 enum { kLevelBlock = kSGSingRate / 10, kLevelSlots = 128 };
 // How often the worker looks for a new window; and after this many looks at a `written` that has not moved (0.5 s,
@@ -60,12 +66,17 @@ struct SGSingEngine {
     atomic_bool budgetHeld;       // a faster copy is on its way: falling behind spends no budget
     _Atomic uint64_t spent;       // the render's `recovering`, for the stats
     _Atomic uint64_t dropped;     // frames of held sound never played: flushes
+    _Atomic uint64_t stalled;     // frames of silence played with the song held where it was, and frames gone back
+    atomic_bool hold;             // SGSingEngineSetHold
+    atomic_bool landed;           // SGSingEngineLanded, with the frames of the new sound handed over by then
+    atomic_uint landedFrames;
     _Atomic uint64_t aheadStops;  // renders whose reading ahead stopped where Spotify's mixer had no sound yet
     // What Spotify's clock had counted past what plays, at each render that changed it (written less played,
     // plus dropped: a flush leaves it as it was), with when; `historyCount` counts the entries made.
-    struct { _Atomic double at; _Atomic uint64_t ahead; } history[kHistory];
+    // Less what was stalled, so it can be negative.
+    struct { _Atomic double at; _Atomic int64_t ahead; } history[kHistory];
     _Atomic uint64_t historyCount;
-    struct { double when; uint64_t ahead; } asked[kAsked];
+    struct { double when; int64_t ahead; } asked[kAsked];
     unsigned askedNext;
     atomic_uint levelBits, targetLead;
     atomic_uint instrumentBits[kInstruments];   // SGSingEngineSetInstruments' gains
@@ -82,7 +93,13 @@ struct SGSingEngine {
     bool wasWorking;              // the last render's: working resumed (after a heat hold, a new model) starts over
     uint64_t recovering, steady;  // frames short of vocals since they were in, and frames in with them since
     float faded[kSGStageFrames];  // `amount` at each frame of a stretch the stage runs
-    uint64_t ahead;               // the last entry made in `history`
+    int64_t ahead;                // the last entry made in `history`
+    bool waiting;                 // silence plays until the sound separated is in (SGSingEngineSetHold)
+    uint64_t waited;              // frames of it, while Spotify had sound to give
+    uint64_t soundFrom;           // where the mixer's sound last began: after a part it marked silent, or the rings' start
+    float last[2];                // the last frame played, which the silence comes down from over `hush` frames more
+    unsigned hush;
+    float swell;                  // the gain what plays comes back with, 1 but for kSwellSeconds after a wait
 
     // The worker's.
     pthread_t worker;
@@ -122,15 +139,17 @@ static void storeFloat(atomic_uint *slot, float value) {
 
 #pragma mark - the render thread
 
-// Starts the rings over where the mixer is now.
-static void startOver(SGSingEngine *engine) {
+// Starts the rings over where the mixer is now, or `kept` frames back.
+static void startOver(SGSingEngine *engine, uint64_t kept) {
     unsigned rate = atomic_load_explicit(&engine->rate, memory_order_relaxed);
+    uint64_t written = atomic_load_explicit(&engine->written, memory_order_relaxed);
+    if (engine->renderRate != rate) engine->soundFrom = written, kept = 0;
     engine->renderRate = rate;
     SGSingStageReset(engine->stage);
-    uint64_t written = atomic_load_explicit(&engine->written, memory_order_relaxed);
     atomic_fetch_add(&engine->dropped, written - atomic_load_explicit(&engine->played, memory_order_relaxed));
-    atomic_store(&engine->played, written);
-    atomic_store(&engine->base, written);
+    atomic_fetch_add(&engine->stalled, kept);
+    atomic_store(&engine->played, written - kept);
+    atomic_store(&engine->base, written - kept);
     atomic_fetch_add(&engine->generation, 1);
     engine->amount = 0;
     engine->established = false;
@@ -173,6 +192,68 @@ static int64_t startsAt(SGSingEngine *engine, uint64_t written, uint64_t played,
     return MIN((int64_t)kReturn, (int64_t)(missing + model) + (int64_t)kReserve * 2 + frames);
 }
 
+// `written` moved on, and the worker woken if it sleeps on it.
+static void setWritten(SGSingEngine *engine, uint64_t written, bool moved) {
+    // Sequentially consistent, with the worker's store of `sleeping` and its re-read of `written`: one of the two
+    // threads sees the other's write, so a worker going to sleep as this moves `written` is never left asleep.
+    atomic_store(&engine->written, written);
+    if (moved && atomic_load(&engine->sleeping) && atomic_exchange(&engine->sleeping, false)) dispatch_semaphore_signal(engine->wake);
+}
+
+// An entry in `history` where what Spotify's clock had counted past what plays changed.
+static void keepHistory(SGSingEngine *engine, uint64_t written, uint64_t played) {
+    int64_t counted = (int64_t)(written - played + atomic_load_explicit(&engine->dropped, memory_order_relaxed)
+                                - atomic_load_explicit(&engine->stalled, memory_order_relaxed));
+    if (counted == engine->ahead) return;
+    engine->ahead = counted;
+    uint64_t n = atomic_load_explicit(&engine->historyCount, memory_order_relaxed);
+    atomic_store_explicit(&engine->history[n % kHistory].at, CFAbsoluteTimeGetCurrent(), memory_order_relaxed);
+    atomic_store_explicit(&engine->history[n % kHistory].ahead, counted, memory_order_relaxed);
+    atomic_store_explicit(&engine->historyCount, n + 1, memory_order_release);
+}
+
+// Silence, down from the last frame played.
+static void hush(SGSingEngine *engine, UInt32 frames, float *left, float *right) {
+    for (UInt32 i = 0; i < frames; i++) {
+        float gain = engine->hush ? (float)--engine->hush / kHushFrames : 0;
+        left[i] = engine->last[0] * gain;
+        right[i] = engine->last[1] * gain;
+    }
+    engine->swell = 0;
+}
+
+// A render while what plays waits. With a seek or a skip on its way (`cap` 0) Spotify's sound is taken at the pace it
+// plays and goes by unheard, kept in the rings for SGSingEngineLanded; else the lead fills, as fast as Spotify has it,
+// with the song held where it is.
+static OSStatus holdStill(SGSingEngine *engine, UInt32 frames, float *left, float *right, int64_t cap, SGSingPull pull, void *context) {
+    uint64_t written = atomic_load_explicit(&engine->written, memory_order_relaxed);
+    uint64_t played = atomic_load_explicit(&engine->played, memory_order_relaxed);
+    uint64_t held = written - played, got = 0, count = frames;
+    if (cap) {
+        int64_t want = (int64_t)atomic_load_explicit(&engine->targetLead, memory_order_relaxed) - (int64_t)held;
+        want = MIN(want, (int64_t)(kRing - kMostWindow) - (int64_t)held);
+        count = (uint64_t)MAX(0, MIN(want, (int64_t)frames * kWaitPace));
+    }
+    OSStatus status = count ? pullInto(engine, written, count, pull, context, &got) : noErr;
+    hush(engine, frames, left, right);
+    if (status != noErr) return status;
+    written += got;
+    if (got < count) engine->soundFrom = written;
+    if (!cap) played += got;
+    atomic_fetch_add(&engine->stalled, cap ? frames : frames - got);
+    atomic_store_explicit(&engine->played, played, memory_order_release);
+    setWritten(engine, written, got);
+    // Time Spotify has nothing to give is Spotify's own, as it buffers.
+    if (got || !count) engine->waited += frames;
+    if (engine->established && !atomic_load_explicit(&engine->budgetHeld, memory_order_relaxed)) {
+        engine->recovering += frames;
+        if (engine->recovering >= kBudget) atomic_store_explicit(&engine->gaveUp, true, memory_order_relaxed);
+    }
+    atomic_store_explicit(&engine->spent, engine->recovering, memory_order_relaxed);
+    keepHistory(engine, written, played);
+    return noErr;
+}
+
 OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, float *right, SGSingPull pull, void *context) {
     // Larger than any slice an output asks for, and more than the rings leave room for: passed as it is.
     if (frames > kSGSingRate / 4) return pull(context, frames, left, right, NULL);
@@ -181,10 +262,26 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
         if (!on) return pull(context, frames, left, right, NULL);
         engine->running = true;
         atomic_store_explicit(&engine->flushAsked, false, memory_order_relaxed);
-        startOver(engine);
+        atomic_store_explicit(&engine->landed, false, memory_order_relaxed);
+        engine->soundFrom = atomic_load_explicit(&engine->written, memory_order_relaxed);
+        engine->waiting = false;
+        engine->swell = 1;
+        startOver(engine, 0);
     }
+    // Before `landed`: Sing.x lifts the cap after it says a seek or a skip landed.
+    int64_t cap = atomic_load(&engine->leadCap);
     // Acquire: a flush SGSingEngineSetRate asked for brings its rate with it to startOver.
-    if (atomic_exchange_explicit(&engine->flushAsked, false, memory_order_acquire)) startOver(engine);
+    if (atomic_exchange_explicit(&engine->flushAsked, false, memory_order_acquire)) {
+        startOver(engine, 0);
+        engine->waiting = true;   // for as long as there is something to wait for, below
+        engine->waited = 0;
+    }
+    if (atomic_exchange(&engine->landed, false) && engine->waiting) {
+        // The new sound's start, handed over before Spotify said it was there.
+        uint64_t since = atomic_load_explicit(&engine->written, memory_order_relaxed) - engine->soundFrom;
+        startOver(engine, MIN(MIN(atomic_load(&engine->landedFrames), kMostKept), since));
+        engine->waited = 0;
+    }
     if (atomic_exchange_explicit(&engine->freshBudget, false, memory_order_relaxed)) engine->recovering = engine->steady = 0;
 
     uint64_t written = atomic_load_explicit(&engine->written, memory_order_relaxed);
@@ -193,13 +290,29 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
     bool working = on && !atomic_load_explicit(&engine->paused, memory_order_relaxed)
                    && atomic_load_explicit(&engine->hasSeparator, memory_order_relaxed)
                    && !atomic_load_explicit(&engine->gaveUp, memory_order_relaxed);
+    int64_t target = atomic_load_explicit(&engine->targetLead, memory_order_relaxed);
+    bool capped = cap < target, holds = working && atomic_load_explicit(&engine->hold, memory_order_relaxed);
+    if (engine->waiting) {
+        int64_t in = (int64_t)atomic_load_explicit(&engine->ready, memory_order_acquire) - (int64_t)played;
+        if (!holds || (capped && cap) || engine->waited >= kMostWait) {
+            // Nothing to wait for, or not in time: the song as it is, and the vocals out once they are in.
+            engine->waiting = engine->established = false;
+            engine->amount = 0;
+        } else if (cap && in >= (engine->established ? (int64_t)kReturn : startsAt(engine, written, played, (uint64_t)((int64_t)played + in), frames))) {
+            engine->waiting = false;
+            engine->established = true;
+            engine->steady = 0;
+            engine->amount = 1;
+            atomic_store_explicit(&engine->mixing, true, memory_order_relaxed);
+        } else {
+            engine->wasWorking = true;
+            return holdStill(engine, frames, left, right, cap, pull, context);
+        }
+    }
     // Separating: up to twice what plays while the lead fills, half while a shorter target is reached. Not separating
     // (off, held, given up, no model), what plays: the lead held plays on as it is, nothing skipped, until a flush
     // (Spotify seeks, skips, stops, or Sing.x seeks it back to what is heard at a pause), and none is built. Either way
     // never more than the cap, which it drains down to at half speed, every frame still played.
-    int64_t cap = atomic_load_explicit(&engine->leadCap, memory_order_relaxed);
-    int64_t target = atomic_load_explicit(&engine->targetLead, memory_order_relaxed);
-    bool capped = cap < target;
     int64_t want = MIN(working ? target : (int64_t)held, cap) - (int64_t)held;
     int64_t count = (int64_t)frames + MAX(-(int64_t)frames / 2, MIN(want, (int64_t)frames));
     count = MAX(count, (int64_t)frames - (int64_t)held);
@@ -212,6 +325,7 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
         OSStatus status = pullInto(engine, written, need, pull, context, NULL);
         if (status == noErr && (uint64_t)count > need) {
             status = pullInto(engine, written + need, (uint64_t)count - need, pull, context, &ahead);
+            if (ahead < (uint64_t)count - need) engine->soundFrom = written + need + ahead;
             if (ahead < (uint64_t)count - need) atomic_fetch_add_explicit(&engine->aheadStops, 1, memory_order_relaxed);
         }
         if (status != noErr) {
@@ -220,10 +334,7 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
             return status;
         }
         written += need + ahead;
-        // Sequentially consistent, with the worker's store of `sleeping` and its re-read of `written`: one of the two
-        // threads sees the other's write, so a worker going to sleep as this moves `written` is never left asleep.
-        atomic_store(&engine->written, written);
-        if (need + ahead && atomic_load(&engine->sleeping) && atomic_exchange(&engine->sleeping, false)) dispatch_semaphore_signal(engine->wake);
+        setWritten(engine, written, need + ahead);
     }
 
     uint64_t ready = atomic_load_explicit(&engine->ready, memory_order_acquire);
@@ -238,6 +349,16 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
     if (mixing && (!working || ahead < (int64_t)(kReserve + frames))) {
         mixing = false;
         engine->steady = 0;
+        if (holds && !capped) {
+            // Out of separated sound (Spotify handed over the next song late, or the model did): the song waits for it.
+            engine->waiting = true;
+            engine->waited = 0;
+            atomic_store_explicit(&engine->mixing, false, memory_order_relaxed);
+            atomic_fetch_add(&engine->stalled, frames);
+            hush(engine, frames, left, right);
+            keepHistory(engine, written, played);
+            return noErr;
+        }
     } else if (!mixing && working && ahead >= (engine->established ? (int64_t)kReturn : startsAt(engine, written, played, ready, frames))) {
         mixing = engine->established = true;
     }
@@ -327,14 +448,15 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
     played += frames;
     atomic_store_explicit(&engine->played, played, memory_order_release);
     if (dry) atomic_fetch_add_explicit(&engine->dryFrames, dry, memory_order_relaxed);
-    uint64_t counted = written - played + atomic_load_explicit(&engine->dropped, memory_order_relaxed);
-    if (counted != engine->ahead) {
-        engine->ahead = counted;
-        uint64_t n = atomic_load_explicit(&engine->historyCount, memory_order_relaxed);
-        atomic_store_explicit(&engine->history[n % kHistory].at, CFAbsoluteTimeGetCurrent(), memory_order_relaxed);
-        atomic_store_explicit(&engine->history[n % kHistory].ahead, counted, memory_order_relaxed);
-        atomic_store_explicit(&engine->historyCount, n + 1, memory_order_release);
+    for (UInt32 i = 0; engine->swell < 1 && i < frames; i++) {
+        engine->swell = fminf(1, engine->swell + 1 / (kSwellSeconds * rate));
+        left[i] *= engine->swell;
+        right[i] *= engine->swell;
     }
+    engine->last[0] = left[frames - 1];
+    engine->last[1] = right[frames - 1];
+    engine->hush = kHushFrames;
+    keepHistory(engine, written, played);
     // The lead given back and the vocals faded out: a straight pull from the next render on.
     if (!on && played == written) engine->running = false;
     return noErr;
@@ -574,7 +696,7 @@ SGSingEngine *SGSingEngineCreate(void) {
     }
     for (int k = 0; k < kInstruments; k++) engine->instrumentGain[k] = 1;
     SGSingEngineSetInstruments(engine, 1, 1, 1);
-    engine->vocalsGain = engine->otherGain = 1;
+    engine->vocalsGain = engine->otherGain = engine->swell = 1;
     storeFloat(&engine->levelBits, 1);
     atomic_store(&engine->rate, kSGSingRate);
     made &= (engine->stage = SGSingStageCreate()) != NULL;
@@ -667,6 +789,20 @@ void SGSingEngineSetPaused(SGSingEngine *engine, bool paused) {
     if (atomic_exchange(&engine->paused, paused) != paused) dispatch_semaphore_signal(engine->wake);
 }
 
+void SGSingEngineSetHold(SGSingEngine *engine, bool hold) {
+    atomic_store(&engine->hold, hold);
+}
+
+bool SGSingEngineHolds(SGSingEngine *engine) {
+    return SGSingEngineSeparating(engine) && atomic_load(&engine->hold);
+}
+
+void SGSingEngineLanded(SGSingEngine *engine, double seconds) {
+    double most = (double)kMostKept / kSGSingRate;
+    atomic_store(&engine->landedFrames, (unsigned)(fmax(0, fmin(seconds, most)) * atomic_load(&engine->rate)));
+    atomic_store(&engine->landed, true);
+}
+
 void SGSingEngineSetLeadCap(SGSingEngine *engine, double seconds) {
     double rate = atomic_load(&engine->rate);
     atomic_store(&engine->leadCap, seconds < (double)kRing / rate ? (unsigned)fmax(0, seconds * rate) : UINT_MAX);
@@ -726,7 +862,7 @@ double SGSingEngineLead(SGSingEngine *engine) {
 double SGSingEngineLeadAt(SGSingEngine *engine, CFAbsoluteTime when) {
     if (!engine) return 0;
     os_unfair_lock_lock(&engine->lock);
-    uint64_t ahead = 0;
+    int64_t ahead = 0;
     bool known = false;
     for (unsigned i = 0; i < kAsked && !known; i++) {
         if (engine->asked[i].when == when) ahead = engine->asked[i].ahead, known = true;
@@ -747,9 +883,9 @@ double SGSingEngineLeadAt(SGSingEngine *engine, CFAbsoluteTime when) {
         engine->asked[engine->askedNext++ % kAsked] = (__typeof__(engine->asked[0])){when, ahead};
     }
     os_unfair_lock_unlock(&engine->lock);
-    // Less what was dropped since, which what plays skipped, a flush asked for with it.
+    // Less what was dropped since, which what plays skipped, a flush asked for with it; and what it was held for since.
     double dropped = (double)atomic_load_explicit(&engine->dropped, memory_order_relaxed) + (double)pendingDrop(engine);
-    return ((double)ahead - dropped) / atomic_load(&engine->rate);
+    return ((double)ahead - dropped + (double)atomic_load_explicit(&engine->stalled, memory_order_relaxed)) / atomic_load(&engine->rate);
 }
 
 SGSingEngineStats SGSingEngineReadStats(SGSingEngine *engine) {

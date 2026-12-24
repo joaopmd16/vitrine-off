@@ -74,6 +74,7 @@ static inline size_t at(const Format *format, int bin, int channel, int frame) {
     os_unfair_lock _lock;        // the faster copy and its name
     MLModel *_fast;
     NSString *_fastName;
+    SGSingSeparator *_voice;     // under the lock too
     SGSingSeparatorStats _stats; // the worker's; read whole under the lock
     MLMultiArray *_input;
     const Format *_format;
@@ -84,6 +85,7 @@ static inline size_t at(const Format *format, int bin, int channel, int frame) {
     float _envelope[kSGSingWindowFrames];   // 1 / the squared window's overlap-add, per output frame
     float _padded[kMostPadded], _sum[kMostPadded];
     float _real[kMostFFT / 2], _imag[kMostFFT / 2], _outReal[kMostFFT / 2], _outImag[kMostFFT / 2];
+    float _restLeft[kSGSingWindowFrames], _restRight[kSGSingWindowFrames];   // the window without the voice model's vocals
     float *_spectrum, *_answer;     // the window's spectrum, and the stems' one after the other
 }
 
@@ -246,6 +248,21 @@ static BOOL readOutput(MLMultiArray *array, const Format *format, float *into) {
     os_unfair_lock_unlock(&_lock);
 }
 
+- (void)setVoice:(SGSingSeparator *)voice {
+    os_unfair_lock_lock(&_lock);
+    SGSingSeparator *old = _voice;
+    _voice = _format->stems > 1 ? voice : nil;
+    os_unfair_lock_unlock(&_lock);
+    (void)old;   // let go outside the lock
+}
+
+- (BOOL)hasVoice {
+    os_unfair_lock_lock(&_lock);
+    BOOL has = _voice != nil;
+    os_unfair_lock_unlock(&_lock);
+    return has;
+}
+
 - (SGSingSeparatorStats)stats {
     os_unfair_lock_lock(&_lock);
     SGSingSeparatorStats stats = _stats;
@@ -303,6 +320,26 @@ static BOOL predict(MLModel *model, const Format *format, MLDictionaryFeaturePro
 - (BOOL)separateLeft:(const float *)left right:(const float *)right vocalsLeft:(float *)vocalsLeft
          vocalsRight:(float *)vocalsRight error:(NSError **)error {
     if (!_model) return NO;
+    os_unfair_lock_lock(&_lock);
+    SGSingSeparator *voice = _voice;
+    os_unfair_lock_unlock(&_lock);
+    NSError *voiceError;
+    BOOL voiced = voice && [voice separateLeft:left right:right vocalsLeft:vocalsLeft vocalsRight:vocalsRight error:&voiceError];
+    if (voice && !voiced) {
+        [self setVoice:nil];
+        SGLog(@"sing: the model for the vocals failed a window (%@), so Instruments finds them too from here on", voiceError.localizedDescription);
+    }
+    if (voiced) {
+        // A value the model got wrong is no vocals there.
+        for (int i = 0; i < kSGSingWindowFrames; i++) {
+            if (!isfinite(vocalsLeft[i])) vocalsLeft[i] = 0;
+            if (!isfinite(vocalsRight[i])) vocalsRight[i] = 0;
+            _restLeft[i] = left[i] - vocalsLeft[i];
+            _restRight[i] = right[i] - vocalsRight[i];
+        }
+        left = _restLeft;
+        right = _restRight;
+    }
     [self analyzeLeft:left right:right into:_spectrum];
     MLDictionaryFeatureProvider *features = [[MLDictionaryFeatureProvider alloc] initWithDictionary:@{kInput: _input} error:error];
     if (!features) return NO;
@@ -315,7 +352,7 @@ static BOOL predict(MLModel *model, const Format *format, MLDictionaryFeaturePro
         NSError *fastError;
         if (predict(fast, _format, features, _answer, &fastError)) {
             [self count:1 took:CFAbsoluteTimeGetCurrent() - began named:fastName];
-            [self readStem:0 left:vocalsLeft right:vocalsRight];
+            if (!voiced) [self readStem:0 left:vocalsLeft right:vocalsRight];
             return YES;
         }
         os_unfair_lock_lock(&_lock);
@@ -328,7 +365,7 @@ static BOOL predict(MLModel *model, const Format *format, MLDictionaryFeaturePro
     CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
     if (!predict(_model, _format, features, _answer, error)) return NO;
     [self count:0 took:CFAbsoluteTimeGetCurrent() - began named:@"CPU"];
-    [self readStem:0 left:vocalsLeft right:vocalsRight];
+    if (!voiced) [self readStem:0 left:vocalsLeft right:vocalsRight];
     return YES;
 }
 

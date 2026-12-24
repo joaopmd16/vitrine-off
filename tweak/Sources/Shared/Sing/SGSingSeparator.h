@@ -58,6 +58,11 @@ typedef struct {
 - (instancetype)initWithModel:(MLModel *)model;
 // The faster copy, already warm, and the name the log gives it; nil takes it away.
 - (void)setFastModel:(MLModel *)model named:(NSString *)name;
+// Another separator, of a voice model, that finds the vocals for this one of Instruments: each window's vocals are then its,
+// and the drums and the bass are looked for in what the vocals leave. Nil takes it away, and so does a window it fails.
+// From any thread; it is then this one's thread that uses it.
+- (void)setVoice:(SGSingSeparator *)voice;
+- (BOOL)hasVoice;
 - (SGSingSeparatorStats)stats;
 // The stems the model gives: 1, the vocals, or kSGSingMostStems.
 - (int)stems;

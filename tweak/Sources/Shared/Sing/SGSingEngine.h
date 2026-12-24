@@ -7,7 +7,8 @@
 // takes the held sound two seconds at a time, every 1.75 s, runs the separator and writes the vocals into a
 // second ring beside it, the quarter second the windows share crossfaded. Each render plays the held sound
 // from the oldest frame on, the vocals turned down by the level once a hop of them is in ahead, and dry once fewer
-// than the reserve are (as the lead fills, or when the model falls behind), with a budget for falling behind. Not
+// than the reserve are (as the lead fills, or when the model falls behind), with a budget for falling behind; with a hold
+// (SGSingEngineSetHold) it is silent and waits there instead. Not
 // separating (switched off, held, given up, without a model), it plays the lead it holds on as it is, dry, and lets it
 // go only with a flush, where nothing heard is lost; once off and let go, it is a straight pull again.
 //
@@ -93,6 +94,16 @@ void SGSingEngineSetPaused(SGSingEngine *engine, bool paused);
 // at half speed, every frame played. Sing.x reads nothing ahead of a seek or a skip Spotify has not carried out yet
 // (0), and on the queue's last track nothing past a second before its end, where Spotify's output may stop.
 void SGSingEngineSetLeadCap(SGSingEngine *engine, double seconds);
+// Whether what plays waits for separated sound rather than going on as the song has it: after a flush (a seek, a skip,
+// another song) and when the separated sound runs out, it is silent, the song held where it is and Spotify's sound read
+// up to four times as fast as it plays, until the first window is in. After 6 s of that the song plays as it is. For a
+// mix that is not the song's own, which would else be heard whole until then.
+void SGSingEngineSetHold(SGSingEngine *engine, bool hold);
+// Separating with the hold on.
+bool SGSingEngineHolds(SGSingEngine *engine);
+// The seek or the skip a flush was for is there, `seconds` of its sound handed over already: with the hold on, what plays
+// starts from the first of them. Say so before the lead's cap is lifted.
+void SGSingEngineLanded(SGSingEngine *engine, double seconds);
 // A stretch with no vocals to take out (nothing sung, or only another singer's part), in seconds ahead of what plays now
 // (`from` may be behind it): windows all inside it go by without the model, their vocals silence. One at a time, the last
 // one set; none with `to` not after `from`, and a flush ends it. Not for a level or a place given to anything but the vocals, which the model alone can tell.

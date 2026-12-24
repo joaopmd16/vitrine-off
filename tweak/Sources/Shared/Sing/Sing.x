@@ -311,7 +311,16 @@ static NSString *neuralCompiled(void) {
     return [NSString stringWithFormat:@"%@ %@ %@", osBuild(), NSBundle.mainBundle.bundlePath, SGSingModelURL().path];
 }
 
+// The Best quality model finds the vocals for Instruments where both are on the iPhone (SGSingLoaderSetVoice). Given up on
+// for the launch where the two together could not keep up.
+static BOOL sg_voiceTooSlow;
+
+static NSURL *voiceURL(void) {
+    return sg_voiceTooSlow ? nil : SGSingVoiceModelURL();
+}
+
 static void wantModel(void) {
+    SGSingLoaderSetVoice(voiceURL());
     SGSingLoaderWant(SGSingModelURL(), neuralWanted());
 }
 
@@ -330,6 +339,7 @@ static BOOL preparingNeural(void) {
            && ![[NSUserDefaults.standardUserDefaults stringForKey:kNeuralReadyOn] isEqualToString:neuralCompiled()];
 }
 
+static void applyHold(SGSingEngine *engine);
 // While the Neural Engine copy loads or warms up, the CPU's falling behind is "not yet", not "cannot": the engine's
 // budget is held, so no song is given up and no strike counted, until the copy is in or has failed.
 static void holdBudget(SGSingEngine *engine) {
@@ -338,6 +348,7 @@ static void holdBudget(SGSingEngine *engine) {
     if (engine) SGSingEngineHoldBudget(engine, hold);
     if (hold == held) return;
     held = hold;
+    applyHold(engine);
     SGLog(@"sing: %@", hold ? @"falling behind spends none of the 8 s while the Neural Engine copy loads" : @"falling behind counts again");
 }
 
@@ -533,6 +544,17 @@ static float instrumentNow(NSString *key) {
 
 static void applyInstruments(SGSingEngine *engine) {
     if (engine) SGSingEngineSetInstruments(engine, instrumentNow(SGKeySingDrums), instrumentNow(SGKeySingBass), instrumentNow(SGKeySingOther));
+    applyHold(engine);
+}
+
+// With the vocals or an instrument away from as sung, the next song (or a seek) waits a moment for its own separated
+// sound instead of starting as it is and changing a few seconds in. Not while the Neural Engine copy loads: the CPU's
+// may be too slow, and the song would stop again and again.
+static void applyHold(SGSingEngine *engine) {
+    if (!engine) return;
+    BOOL mixed = SGSingOn() && (fabsf(SGSingLevel() - 1) > 0.001f || instrumentNow(SGKeySingDrums) != 1 || instrumentNow(SGKeySingBass) != 1
+                                || instrumentNow(SGKeySingOther) != 1);
+    SGSingEngineSetHold(engine, mixed && SGSingLoaderFastState() != SGSingFastLoading);
 }
 
 void SGStageChanged(void) {
@@ -840,6 +862,7 @@ void SGSetSingLevel(float level) {
     if (crosses) updatePart();
     SGSingEngine *engine = atomic_load(&sg_engine);
     if (engine) SGSingEngineSetLevel(engine, levelNow());
+    applyHold(engine);
     updateRest();
 }
 
@@ -855,6 +878,7 @@ void SGSetSingInstrument(NSString *key, float level) {
 void SGSingComputeUnitsChanged(void) {
     // A choice made is a new try, the Neural Engine's included.
     sg_neuralFailed = nil;
+    sg_voiceTooSlow = NO;
     SGLog(@"sing: Runs on is now %@", runsOnName());
     // Somewhere else to run is a fresh try, however often it fell behind before.
     sg_giveUps = 0;
@@ -1241,7 +1265,8 @@ static void logAheadStops(SGSingEngine *engine) {
 static void flush(NSString *why) {
     SGSingEngine *engine = atomic_load(&sg_engine);
     double lead = SGSingHeldLead();
-    if (!engine || lead <= 0) return;
+    // With nothing held it still tells the engine to wait for the new sound's vocals (SGSingEngineSetHold).
+    if (!engine || (lead <= 0 && !SGSingEngineHolds(engine))) return;
     sg_lastFlush = CFAbsoluteTimeGetCurrent();
     SGSingEngineFlush(engine);
     SGLog(@"sing: %@, the %.1f s held ahead are dropped", why, lead);
@@ -1312,6 +1337,9 @@ static void checkLanding(SPTPlayerState *state) {
     double waited = CFAbsoluteTimeGetCurrent() - asked;
     if (!landed && waited < kLandWithin) return;
     atomic_store(&sg_commandAt, 0);
+    // What of the new sound Spotify has handed over since, by its own clock: what plays starts from there, not after it.
+    SGSingEngine *engine = atomic_load(&sg_engine);
+    if (engine) SGSingEngineLanded(engine, landed && sg_commandTarget >= 0 ? rawPosition(state) - sg_commandTarget : 0);
     SGLog(@"sing: %@ %.2f s after it was asked, the lead is read ahead again", landed ? [NSString stringWithFormat:@"Spotify landed at %.2f s", at]
           : [NSString stringWithFormat:@"no landing reported (Spotify at %.2f s, %@)", at, sg_commandTarget < 0 ? @"a relative seek" : [NSString stringWithFormat:@"asked for %.2f s", sg_commandTarget]], waited);
     updateCap();
@@ -1393,6 +1421,14 @@ static void tick(void) {
     // stays: falling behind is the budget's, as on any copy.
     SGSingSeparator *current = SGSingLoaderSeparator();
     if (current && [current stats].fastFailed) neuralFailed(@"failed a window");
+    if (engine && SGSingRuns() && !sg_stopped && SGSingEngineGaveUp(engine) && SGSingLoaderVoiceReady()) {
+        // Two models a window were too much: Instruments goes on alone, its own vocals with it, before Karaoke stops.
+        sg_voiceTooSlow = YES;
+        SGSingLoaderSetVoice(nil);
+        SGLog(@"sing: the vocals fell short for 8 s with two models, so Instruments finds the vocals too for the rest of this launch");
+        SGSingEngineSetOn(engine, false);   // off and on: a fresh budget
+        apply();
+    }
     if (engine && SGSingRuns() && !sg_stopped && SGSingEngineGaveUp(engine)) {
         BOOL forGood = ++sg_giveUps >= kGiveUpsKept;
         sg_stopKind = forGood ? SGSingStopForGood : SGSingStopBehind;
@@ -1420,7 +1456,7 @@ static void tick(void) {
               textOf(state), stats.windows, stats.averageMS, stats.rested, copies.windows[0], copies.averageMS[0], fastPart,
               copies.fallbacks, last, stats.lead, stats.targetLead, player ? SGSingLeadOf(player) : 0, stats.ready,
               stats.dryFrames, stats.dropped, stats.budgetSpent, stats.budgetHeld ? @" (held while the Neural Engine copy loads)" : @"", stats.failures, sg_active ? @"active" : @"not active", SGSingThermalName(),
-              SGSingMemoryText(), runsOnName(),
+              SGSingMemoryText(), [runsOnName() stringByAppendingString:SGSingLoaderVoiceReady() ? @", the vocals by Best quality" : @""],
               sg_headListening ? @", the stage follows the head" : @"");
     }
     // Off, with the lead let go: nothing left to watch.
@@ -1463,6 +1499,7 @@ static void watch(void) {
     double slack = kEndSlack + kWatchEvery + (another && [track isEqualToString:expected] ? kCrossfadeMost : 0);
     if (another && sg_lastRaw >= 0 && sg_lastDuration > 0 && sg_lastDuration - sg_lastRaw > slack && CFAbsoluteTimeGetCurrent() - sg_lastFlush > 1) {
         flush(@"another track was played");
+        if (engine) SGSingEngineLanded(engine, rawPosition(state));
     }
     if (track) sg_lastTrack = track;
     expected = nextTrack(state);
@@ -1664,7 +1701,8 @@ static void readHeat(void) {
             if (SGSingModelCurrentState() != SGSingModelReady) {
                 SGSingLoaderPurge(@"the voice model is gone from the iPhone");
             } else if (SGSingRuns() && sg_active && !sg_resting && !(sg_hot && !SGHidden(SGKeySingIgnoreHeat))
-                       && (SGSingLoaderCurrentState() == SGSingLoaderIdle || ![SGSingLoaderURL() isEqual:SGSingModelURL()])) {
+                       && (SGSingLoaderCurrentState() == SGSingLoaderIdle || ![SGSingLoaderURL() isEqual:SGSingModelURL()]
+                           || (voiceURL() != SGSingLoaderVoiceURL() && ![voiceURL() isEqual:SGSingLoaderVoiceURL()]))) {
                 // A download finishing with the mic already on loads the model, or the update in place of the old one
                 // (whose files are gone; its copies in memory run until the new ones are in).
                 apply();

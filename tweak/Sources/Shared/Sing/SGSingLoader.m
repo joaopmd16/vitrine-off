@@ -154,6 +154,34 @@ static SGSingLoad *startLoad(NSURL *url, BOOL neural, double deadline, void (^do
     return load;
 }
 
+static NSURL *sg_voiceURL;
+static SGSingLoad *sg_voiceLoad;
+static SGSingSeparator *sg_voice;
+static BOOL sg_voiceTried;   // loaded or failed since it was asked for or let go: not tried again until then
+
+static void startVoice(void) {
+    BOOL settled = sg_state == SGSingLoaderReady && (sg_neural ? sg_fastState != SGSingFastNone && sg_fastState != SGSingFastLoading : YES);
+    if (!sg_voiceURL || sg_voiceTried || sg_voiceLoad || !sg_wanted || !sg_foreground || !settled) return;
+    sg_voiceTried = YES;
+    if (!roomFor(neuralRoom(sg_voiceURL))) {
+        SGLog(@"sing: no model for the vocals alone: %@, it wants %.2f GB", memoryText(), neuralRoom(sg_voiceURL) / 1e9);
+        return;
+    }
+    BOOL neural = sg_neural && sg_fastState == SGSingFastReady;
+    sg_voiceLoad = startLoad(sg_voiceURL, neural, SGSingLoaderNeuralDeadline, ^(MLModel *model, NSError *error) {
+        sg_voiceLoad = nil;
+        sg_voice = model ? [[SGSingSeparator alloc] initWithModel:model] : nil;
+        if (sg_voice) {
+            [sg_separator setVoice:sg_voice];
+            SGLog(@"sing: %@ finds the vocals from the next window on, and %@ the drums and the bass in the rest", sg_voiceURL.lastPathComponent, sg_url.lastPathComponent);
+        }
+        changed();
+    }, ^{
+        sg_voiceLoad = nil;
+        changed();
+    });
+}
+
 static SGSingLoad *sg_prepareLoad;   // SGSingLoaderPrepareNeural's, until it comes back or is taken over
 
 static void fastLoaded(MLModel *model) {
@@ -161,12 +189,14 @@ static void fastLoaded(MLModel *model) {
     sg_fastState = model ? SGSingFastReady : SGSingFastFailed;
     if (model) [sg_separator setFastModel:model named:@"Neural Engine"];
     changed();
+    startVoice();
 }
 
 static void fastLate(void) {
     sg_fastLoad = nil;
     sg_fastState = SGSingFastTimedOut;
     changed();
+    startVoice();
 }
 
 static void startFast(void) {
@@ -235,6 +265,7 @@ static void startCPU(void) {
         }
         changed();
         startFast();
+        startVoice();
     }, ^{
         sg_cpuLoad = nil;
         sg_state = SGSingLoaderFailed;
@@ -250,6 +281,28 @@ static void abandon(SGSingLoad *load) {
 
 void SGSingLoaderSetChanged(void (^block)(void)) {
     sg_changed = block;
+}
+
+static void dropVoice(void) {
+    abandon(sg_voiceLoad);
+    sg_voiceLoad = nil;
+    [sg_separator setVoice:nil];
+    sg_voice = nil;
+    sg_voiceTried = NO;
+}
+
+void SGSingLoaderSetVoice(NSURL *url) {
+    if (url == sg_voiceURL || [url isEqual:sg_voiceURL]) return;
+    dropVoice();
+    sg_voiceURL = url;
+}
+
+NSURL *SGSingLoaderVoiceURL(void) {
+    return sg_voiceURL;
+}
+
+BOOL SGSingLoaderVoiceReady(void) {
+    return sg_voice && [sg_separator hasVoice];
 }
 
 void SGSingLoaderDropFast(NSString *why) {
@@ -277,6 +330,7 @@ void SGSingLoaderWant(NSURL *url, BOOL neural) {
     if (!neural) SGSingLoaderDropFast(@"Karaoke runs on the CPU alone now");
     if (sg_state == SGSingLoaderIdle) startCPU();
     else startFast();
+    startVoice();
 }
 
 void SGSingLoaderPurge(NSString *why) {
@@ -286,6 +340,7 @@ void SGSingLoaderPurge(NSString *why) {
     abandon(sg_cpuLoad);
     sg_cpuLoad = nil;
     SGSingLoaderDropFast(nil);
+    dropVoice();
     sg_separator = nil;
     if (!had) return;
     sg_state = SGSingLoaderIdle;
@@ -308,6 +363,7 @@ void SGSingLoaderRelease(void) {
 void SGSingLoaderSetForeground(BOOL foreground) {
     sg_foreground = foreground;
     if (foreground) startFast();
+    if (foreground) startVoice();
 }
 
 BOOL SGSingLoaderHasRoom(void) {

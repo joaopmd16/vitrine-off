@@ -22,7 +22,7 @@ static BOOL untestedChip(void) {
 
 - (NSString *)summaryOf:(NSInteger)model {
     return SGL(model == SGSingModelFull ? @"The full model, for recent iPhones"
-               : model == SGSingModelStems ? _instrumentsLine ?: @"Also separates the drums and the bass, each with its own slider"
+               : model == SGSingModelStems ? _instrumentsLine ?: @"Drums and bass too. Best quality, if downloaded, does the voice"
                : @"A small model for older iPhones. The music dips under the voice");
 }
 
@@ -60,6 +60,10 @@ static BOOL untestedChip(void) {
 - (NSString *)othersName { return SGL(@"Remove the other models"); }
 - (NSString *)othersTitle { return SGL(@"Remove the other models?"); }
 - (NSString *)othersMessage {
+    if (SGSingVoiceModelURL()) {
+        return [NSString stringWithFormat:SGL(@"Best quality does the voice for Instruments, and without it the voice is less clean. Removing the others frees %@."),
+                SGModelBytes(self.store.otherBytes)];
+    }
     return [NSString stringWithFormat:SGL(@"Karaoke uses only the chosen model. Removing the others frees %@, and choosing one again downloads it again."),
             SGModelBytes(self.store.otherBytes)];
 }

@@ -115,6 +115,18 @@ NSURL *SGSingModelURL(void) {
     return old ? oldFolder() : nil;
 }
 
+NSURL *SGSingVoiceModelURL(void) {
+    SGModelStore *store = SGSingModels();
+    if (store.chosen != SGSingModelStems) return nil;
+    static BOOL here;
+    static NSUInteger known = NSUIntegerMax;
+    if (known != store.generation) {
+        known = store.generation;
+        here = [store isComplete:SGSingModelFull];
+    }
+    return here ? [store.folder URLByAppendingPathComponent:kModels[SGSingModelFull].folder isDirectory:YES] : nil;
+}
+
 double SGSingModelProgress(void) { return SGSingModels().progress; }
 BOOL SGSingModelWaitingForNetwork(void) { return SGSingModels().waiting; }
 NSString *SGSingModelError(void) { return SGSingModels().error; }

@@ -183,13 +183,24 @@ static CGImageRef newCard(UIImage *card, CGFloat share, CGRect *place) CF_RETURN
     return drawn;
 }
 
-// From the stored picture, `size` large, to the frame it fills, both counted up from the bottom as Core Graphics does.
+// The backdrop as the frame's own pixels, drawn once.
+static CGImageRef newBackdrop(UIImage *backdrop) CF_RETURNS_RETAINED {
+    CGContextRef context = backdrop.CGImage ? newContext(kWidth, kHeight, NULL, 0) : NULL;
+    if (!context) return NULL;
+    CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
+    CGContextDrawImage(context, CGRectMake(0, 0, kWidth, kHeight), backdrop.CGImage);
+    CGImageRef drawn = CGBitmapContextCreateImage(context);
+    CGContextRelease(context);
+    return drawn;
+}
+
+// From the stored picture, `size` large, to `box` of the frame, which it fills, both counted up from the bottom as Core Graphics does.
 // The track's transform counts down from the top, so it goes between two flips.
-static CGAffineTransform fillFrame(CGSize size, CGAffineTransform turn) {
+static CGAffineTransform fillBox(CGSize size, CGAffineTransform turn, CGRect box) {
     CGRect shown = CGRectApplyAffineTransform((CGRect){CGPointZero, size}, turn);
-    CGFloat scale = MAX(kWidth / shown.size.width, kHeight / shown.size.height);
-    CGAffineTransform place = CGAffineTransformMake(scale, 0, 0, scale, kWidth / 2.0 - CGRectGetMidX(shown) * scale,
-                                                    kHeight / 2.0 - CGRectGetMidY(shown) * scale);
+    CGFloat scale = MAX(box.size.width / shown.size.width, box.size.height / shown.size.height);
+    CGAffineTransform place = CGAffineTransformMake(scale, 0, 0, scale, CGRectGetMidX(box) - CGRectGetMidX(shown) * scale,
+                                                    kHeight - CGRectGetMidY(box) - CGRectGetMidY(shown) * scale);
     CGAffineTransform down = CGAffineTransformMake(1, 0, 0, -1, 0, size.height), up = CGAffineTransformMake(1, 0, 0, -1, 0, kHeight);
     return CGAffineTransformConcat(CGAffineTransformConcat(CGAffineTransformConcat(down, turn), place), up);
 }
@@ -198,8 +209,11 @@ static CGAffineTransform fillFrame(CGSize size, CGAffineTransform turn) {
 typedef struct {
     CGSize size;              // the stored picture's, as the track states it
     CGAffineTransform fill;
+    CGImageRef backdrop;      // NULL for the Canvas filling the frame
     CGImageRef card;          // NULL for none
     CGRect place;
+    CGPathRef inside;         // the card's outline, where the Canvas plays in it; NULL where it does not
+    CGAffineTransform fillCard;
 } Parts;
 
 // `from`, a decoded frame, and the card into `into`, a frame of the video.
@@ -217,11 +231,23 @@ static BOOL drawFrame(CVPixelBufferRef from, CVPixelBufferRef into, Parts parts)
             // The buffer comes from a pool with an earlier frame in it.
             CGContextSetRGBFillColor(context, 0, 0, 0, 1);
             CGContextFillRect(context, CGRectMake(0, 0, kWidth, kHeight));
-            CGContextSaveGState(context);
             CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
-            CGContextConcatCTM(context, parts.fill);
-            CGContextDrawImage(context, (CGRect){CGPointZero, parts.size}, picture);
-            CGContextRestoreGState(context);
+            if (parts.backdrop) {
+                CGContextDrawImage(context, CGRectMake(0, 0, kWidth, kHeight), parts.backdrop);
+            } else {
+                CGContextSaveGState(context);
+                CGContextConcatCTM(context, parts.fill);
+                CGContextDrawImage(context, (CGRect){CGPointZero, parts.size}, picture);
+                CGContextRestoreGState(context);
+            }
+            if (parts.inside) {
+                CGContextSaveGState(context);
+                CGContextAddPath(context, parts.inside);
+                CGContextClip(context);
+                CGContextConcatCTM(context, parts.fillCard);
+                CGContextDrawImage(context, (CGRect){CGPointZero, parts.size}, picture);
+                CGContextRestoreGState(context);
+            }
             if (parts.card) CGContextDrawImage(context, parts.place, parts.card);
             CGContextRelease(context);
             drawn = YES;
@@ -283,7 +309,7 @@ static BOOL writePass(AVAsset *asset, AVAssetTrack *track, Parts parts, double s
 }
 
 // Off the main thread, which it holds for the whole write. `done` runs on any thread.
-static void writeVideo(AVAsset *asset, AVAssetTrack *track, UIImage *card, CGFloat width, NSURL *file, void (^done)(BOOL ok)) {
+static void writeVideo(AVAsset *asset, AVAssetTrack *track, UIImage *backdrop, UIImage *card, CGFloat width, CGFloat corner, NSURL *file, void (^done)(BOOL ok)) {
     AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:file fileType:AVFileTypeMPEG4 error:nil];
     AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
         AVVideoCodecKey: AVVideoCodecTypeH264,
@@ -309,16 +335,24 @@ static void writeVideo(AVAsset *asset, AVAssetTrack *track, UIImage *card, CGFlo
     [writer addInput:input];
     writer.shouldOptimizeForNetworkUse = YES;
     Parts parts = {.size = track.naturalSize};
-    parts.fill = fillFrame(parts.size, track.preferredTransform);
+    parts.fill = fillBox(parts.size, track.preferredTransform, CGRectMake(0, 0, kWidth, kHeight));
+    if (backdrop) parts.backdrop = newBackdrop(backdrop);
     if (card) parts.card = newCard(card, width, &parts.place);
-    // A card that cannot be drawn fails the video, rather than have it go out without its lyrics.
-    BOOL ok = (!card || parts.card) && [writer startWriting];
+    if (parts.card && corner >= 0) {
+        CGFloat radius = MIN(corner * parts.place.size.width, MIN(parts.place.size.width, parts.place.size.height) / 2);
+        parts.inside = CGPathCreateWithRoundedRect(parts.place, radius, radius, NULL);
+        parts.fillCard = fillBox(parts.size, track.preferredTransform, parts.place);
+    }
+    // A card or a backdrop that cannot be drawn fails the video, rather than have it go out without it.
+    BOOL ok = (!card || parts.card) && (!backdrop || parts.backdrop) && [writer startWriting];
     // Whole passes only, so the video ends where it began.
     double length = MIN(CMTimeGetSeconds(track.timeRange.duration), kMostSeconds);
     int passes = MAX((int)ceil((SGRShareCanvasSeconds - kSlack) / length), 1);
     if (ok) [writer startSessionAtSourceTime:kCMTimeZero];
     for (int i = 0; ok && i < passes; i++) ok = writePass(asset, track, parts, i * length, length, writer, input, adaptor);
     CGImageRelease(parts.card);
+    CGImageRelease(parts.backdrop);
+    CGPathRelease(parts.inside);
     if (!ok) {
         SGLog(@"share canvas: not written: %@", writer.error.localizedDescription);
         if (writer.status == AVAssetWriterStatusWriting) [writer cancelWriting];
@@ -334,7 +368,7 @@ static void writeVideo(AVAsset *asset, AVAssetTrack *track, UIImage *card, CGFlo
     }];
 }
 
-void SGRShareCanvasWrite(NSURL *file, UIImage *card, CGFloat width, void (^done)(NSURL *video)) {
+void SGRShareCanvasWrite(NSURL *file, UIImage *backdrop, UIImage *card, CGFloat width, CGFloat corner, void (^done)(NSURL *video)) {
     if (!file) {
         dispatch_async(dispatch_get_main_queue(), ^{ done(nil); });
         return;
@@ -346,7 +380,7 @@ void SGRShareCanvasWrite(NSURL *file, UIImage *card, CGFloat width, void (^done)
                 if (video && !ok) [NSFileManager.defaultManager removeItemAtURL:video error:nil];
                 dispatch_async(dispatch_get_main_queue(), ^{ done(ok ? video : nil); });
             };
-            if (track) writeVideo(asset, track, card, width, video, finish);
+            if (track) writeVideo(asset, track, backdrop, card, width, corner, video, finish);
             else finish(NO);
         });
     });
