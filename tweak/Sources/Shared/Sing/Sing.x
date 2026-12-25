@@ -1486,7 +1486,8 @@ static SGSingState tell(void) {
     return state;
 }
 
-static void goOnTime(void);
+static void tellStems(void);
+static _Atomic NSInteger sg_leaving = SGSingLeaveSkip;   // what the skip on its way was asked for as
 static NSString *sg_picked;   // SGSingMashupPick
 
 static void tick(void) {
@@ -1504,7 +1505,7 @@ static void tick(void) {
     }
     checkLanding(player);
     updateCap();
-    goOnTime();
+    tellStems();
     // Spotify plays and its music output has not rendered for 3 s, outside an interruption: it plays on another device.
     // Its output reached but not taken over is a failure of its own (SGSingCurrentState).
     static CFAbsoluteTime silentSince;
@@ -1651,7 +1652,12 @@ static SPTPlayerTrack *comingTrack(NSString *uri) {
     return nil;
 }
 
-void SGSingMashupGo(id track) {
+void SGKaraokeSeekTo(double seconds) {
+    SGKaraokeSeek((NSInteger)llround(seconds * 1000));
+}
+
+void SGSingMashupGo(id track, SGSingLeave how) {
+    if (how == SGSingLeaveAuto && SGPlayerState().options.repeatingTrack) return;
     SPTPlayerTrack *to = [track isKindOfClass:objc_getClass("SPTPlayerTrack")] ? track : comingTrack(sg_picked);
     if (!to && !nextTrack(SGPlayerState())) {
         SGLog(@"stems: the queue has no next song");
@@ -1659,25 +1665,19 @@ void SGSingMashupGo(id track) {
     }
     id player = SGKaraokePlayer();
     // The hook on Spotify's skip lets this song go on (SGSingMashupLeave).
+    sg_leaving = how;
     if (to && [player respondsToSelector:@selector(skipToNextTrackWithOptions:track:)]) [(id<SPTPlayer>)player skipToNextTrackWithOptions:nil track:to];
     else if ([player respondsToSelector:@selector(skipToNextTrackWithOptions:)]) [(id<SPTPlayer>)player skipToNextTrackWithOptions:nil];
     else SGLog(@"stems: Spotify could not be asked for the next song");
+    sg_leaving = SGSingLeaveSkip;
 }
 
-// At each tick: a song near its end goes over into the next, while there are bars of it left to go over with.
-static void goOnTime(void) {
-    static const double kBeforeEnd = 20, kTooLate = 5;
-    static NSString *gone;
-    if (SGSingMashupNow() != SGSingMashupOn || SGSingMashupPhase() == SGSingStemCrossing || !SGSingMashupCanCross() || !SGEnabled(SGKeyStemAuto)) return;
+// At each tick: where the song is, for its mark and its bar.
+static void tellStems(void) {
+    if (SGSingMashupNow() == SGSingMashupOff || SGSingMashupPhase() == SGSingStemCrossing) return;
     SPTPlayerState *state = SGPlayerState();
-    if (!state.isPlaying || state.isPaused || state.options.repeatingTrack || state.duration < 2 * kBeforeEnd || atomic_load(&sg_commandAt)) return;
-    double left = state.duration - state.position;
-    NSString *track = SGURIString(state.track.URI);
-    if (left > kBeforeEnd) gone = nil;
-    if (left > kBeforeEnd || left < kTooLate || !nextTrack(state) || [track isEqualToString:gone]) return;
-    gone = track;
-    SGLog(@"stems: %.0f s before its end, this song goes over into the next", left);
-    SGSingMashupGo(nil);
+    if (!state.isPlaying || state.isPaused || atomic_load(&sg_commandAt)) return;
+    SGSingMashupClock(state.position, state.duration);
 }
 
 void SGSingMashupTurn(BOOL on) {
@@ -1799,12 +1799,11 @@ static void readHeat(void) {
 }
 // Every skip of Spotify's ends up in one of these two; a skip back early in a track starts it again, at 0.
 - (id)skipToNextTrackWithOptions:(id)options track:(id)track loggingParams:(id)params {
-    SGSingMashupLeave();
+    SGSingMashupLeave(sg_leaving);
     commanded(@"Spotify skips", 0);
     return %orig;
 }
 - (id)skipToPreviousTrackWithOptions:(id)options track:(id)track loggingParams:(id)params {
-    SGSingMashupLeave();
     commanded(@"Spotify skips back", 0);
     return %orig;
 }

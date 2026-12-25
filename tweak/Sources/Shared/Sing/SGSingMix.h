@@ -44,6 +44,11 @@ void SGSingMashupSetFromBase(SGSingMixPart part, BOOL fromBase);
 void SGSingMashupShuffle(void);   // another mix, with something of each
 BOOL SGSingMashupSettled(SGSingMixPart part);
 void SGSingMashupSolo(NSInteger part);
+// One of the two songs whole while a finger is on it: 0 the old one, 1 the one that comes in, -1 the mix again.
+void SGSingMashupHearSong(NSInteger which);
+// The parts of one song alone, on or off; all on again with the next.
+BOOL SGSingMashupPartOn(SGSingMixPart part);
+void SGSingMashupSetPartOn(SGSingMixPart part, BOOL on);
 
 // What stands between the user and moving the parts there are.
 typedef NS_ENUM(NSInteger, SGSingMixNeed) {

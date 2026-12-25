@@ -129,7 +129,8 @@ typedef struct {
 void SGSingEngineSetMash(SGSingEngine *engine, bool on);
 // Which parts come out of the loop, a bit each (1 << part), the others being the song's. A change waits for the song's next bar,
 // or for none while there is no loop to tell it by; SGSingEngineMashNow says what is heard. And one part to be heard alone,
-// at once, from wherever it comes: -1 for all.
+// at once, from wherever it comes: -1 for all. Or one of the two songs whole: the loop's, or the one that plays.
+enum { kSGSingMashOldSong = 8, kSGSingMashNewSong };
 void SGSingEngineSetMashParts(SGSingEngine *engine, unsigned fromLoop);
 unsigned SGSingEngineMashNow(SGSingEngine *engine);
 void SGSingEngineSetMashSolo(SGSingEngine *engine, int part);
@@ -139,13 +140,23 @@ void SGSingEngineSetBase(SGSingEngine *engine, const SGSingBase *base);
 bool SGSingEngineUsesBase(SGSingEngine *engine, const SGSingBase *base);
 // The beats a change of parts waits for: 4 for the next bar, 1 for the next beat, 0 for none.
 void SGSingEngineSetMashSnap(SGSingEngine *engine, unsigned beats);
-// From one song to the next with no silence. With the song's own last bars set as the base (its `beat` where they begin, at
+// From one song to the next with no silence. With the song's own next bars set as the base (its `beat` where they begin, at
 // the song's tempo) and this armed, the next flush lets them go round from the frame that was playing, while the new song
 // loads and waits. SetSteps then hands over loops of the same bars on their way to its tempo, the last of them the base for
 // the new song, which comes in at one of its bars as one of its own begins. A second flush, or 40 s, ends it.
 enum { kSGSingMostSteps = 4 };
 typedef enum { kSGSingTailNone, kSGSingTailPlays, kSGSingTailJoined } SGSingTailState;
-void SGSingEngineArmTail(SGSingEngine *engine);
+// `joins`, a share of the tail from 0 to 1, is where the new song comes in at the soonest. Once in, the tail is played to its end
+// and not again: from there on all is the song's.
+void SGSingEngineArmTail(SGSingEngine *engine, double joins);
+// How far the loop is, 0 to 1, and whether it has ended.
+double SGSingEngineLoopPlace(SGSingEngine *engine);
+bool SGSingEngineLoopOver(SGSingEngine *engine);
+// With the mash on, the seconds separated ahead of what plays: a whole stretch of a song, to play on while Spotify hands over the
+// next. At least what the engine holds anyway, and as much as its rings have room for.
+void SGSingEngineSetMashLead(SGSingEngine *engine, double seconds);
+// Parts heard from neither the song nor the loop, a bit each.
+void SGSingEngineSetMashOff(SGSingEngine *engine, unsigned parts);
 SGSingTailState SGSingEngineTail(SGSingEngine *engine);
 void SGSingEngineSetSteps(SGSingEngine *engine, const SGSingBase *const *steps, unsigned count);
 // The vocals of a tail are heard once, and are silent as it goes round again, until this.

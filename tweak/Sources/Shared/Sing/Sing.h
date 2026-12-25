@@ -207,21 +207,26 @@ typedef NS_ENUM(NSInteger, SGSingStemPhase) {
 };
 // Whether the player offers it at all: its button, the mic and the slider. On until switched off in the player's menu.
 #define SGKeyStemMode @"spotifyglass.sing.stem"
-// How a part changed by hand is taken up: at the next bar (0), at the next beat (1) or at once (2). How long the parts take to go
-// over: medium (0), short (1), long (2). And the old song's key: brought near the new one's by a few semitones (0), to it (1), or
-// left (2).
+// How a part changed by hand is taken up: at the next bar (0), at the next beat (1) or at once (2). How much of each song plays
+// before the next one takes over: balanced, a minute (0); short, half of one (1); nearly all of it (2); or all, with no way over (3).
+// And the old song's key: brought near the new one's by a few semitones (0), to it (1), or left (2).
 #define SGKeyStemSwap @"spotifyglass.sing.stem.swap"
 #define SGKeyStemCross @"spotifyglass.sing.stem.cross"
 #define SGKeyStemKey @"spotifyglass.sing.stem.key"
-// Whether a song goes over into the next by itself, some twenty seconds before its end; on until switched off.
-#define SGKeyStemAuto @"spotifyglass.sing.stem.auto"
+// The song's stretch as the stem mode's player shows it, in seconds: where it is, where the next song comes in (-1 for nowhere) and
+// where that one takes over.
+typedef struct { BOOL known; double at, mark, to; } SGSingStemBar;
+SGSingStemBar SGSingMashupBar(void);
+void SGSingMashupSeek(double seconds);   // within it, with one song alone
 SGSingMashupState SGSingMashupNow(void);
 SGSingStemPhase SGSingMashupPhase(void);
 double SGSingMashupProgress(void);
 BOOL SGSingMashupFailed(void);   // it could not go on, and waits to be stopped
 void SGSingMashupTurn(BOOL on);
-// Goes over now, to `track`, one of the state's tracks to come, or to the next with nil. Before a beat is heard it is a skip.
-void SGSingMashupGo(id track);
+// Goes over to `track`, one of the state's tracks to come, or to the next with nil: by itself at the mark, as a mix of the two the
+// user asked for, or as a skip, sooner over. Before a beat is heard it is a skip like any other.
+typedef NS_ENUM(NSInteger, SGSingLeave) { SGSingLeaveSkip, SGSingLeaveMash, SGSingLeaveAuto };
+void SGSingMashupGo(id track, SGSingLeave how);
 BOOL SGSingMashupCanCross(void);
 // The song to go over to by itself, by its URI; nil for the queue's next.
 void SGSingMashupPick(NSString *uri);
