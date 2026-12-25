@@ -4,7 +4,7 @@ permissions:
   contents: read
 jobs:
   syntax:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -12,7 +12,8 @@ jobs:
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
-          mkdir -p sub && echo '#import <Foundation/Foundation.h>' > /dev/null
+          ls -d /Applications/Xcode_*; sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version
+          mkdir -p theos-headers/CydiaSubstrate; printf '#import <objc/runtime.h>\n#include <stdbool.h>\nvoid MSHookMessageEx(Class c, SEL s, IMP i, IMP *r);\nvoid MSHookFunction(void *a, void *b, void **c);\n' > theos-headers/CydiaSubstrate/CydiaSubstrate.h; cp theos-headers/CydiaSubstrate/CydiaSubstrate.h theos-headers/substrate.h
           cd src/tweak
           SDK=$(xcrun --sdk iphoneos --show-sdk-path); bad=0
           for f in $(find Sources/Redesigned/Player Sources/Redesigned/Lyrics Sources/App/About Sources/Shared/Sing -name '*.m' -o -path 'Sources/Redesigned/Player/PlayerLyrics.x' -o -path 'Sources/Redesigned/Player/PlayerHeader.x' -o -path 'Sources/Shared/Sing/Sing.x'); do
