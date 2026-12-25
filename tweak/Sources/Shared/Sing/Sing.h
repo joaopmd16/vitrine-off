@@ -187,6 +187,22 @@ void SGSingComputeUnitsChanged(void);
 NSString *SGSingSummary(void);
 UIViewController *SGSingSettingsPage(void);
 
+#pragma mark - the mashup (SGSingMashup.m), a beta
+
+// Eight bars of the song that plays, without its vocals, under the vocals of every song after it. Starting it turns Karaoke
+// on and, once the bars are in, goes on to the queue's next song; stopping it puts Karaoke back as it was.
+typedef NS_ENUM(NSInteger, SGSingMashupState) {
+    SGSingMashupOff,
+    SGSingMashupGathering,   // the bars are coming in (SGSingMashupProgress); the song plays as it did
+    SGSingMashupOn,
+};
+SGSingMashupState SGSingMashupNow(void);
+double SGSingMashupProgress(void);
+BOOL SGSingMashupFailed(void);   // it could not go on, and waits to be stopped
+void SGSingMashupTurn(BOOL on);
+// Main thread, at every change of those three.
+extern NSNotificationName const SGSingMashupDidChangeNotification;
+
 #pragma mark - the model (SGSingModel.m)
 
 // Which voice model Karaoke downloads and runs, an SGSingModelKind: the full one until another is chosen. Read live, so

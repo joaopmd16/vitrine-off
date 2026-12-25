@@ -73,6 +73,7 @@
 #import "Sing.h"
 #import "SGSingMix.h"
 #import "SGSingEngine.h"
+#import "SGSingMashup.h"
 #import "SGSingLoader.h"
 #import "SGSingSeparator.h"
 #import "SingParts.h"
@@ -584,8 +585,8 @@ static void applyInstruments(SGSingEngine *engine) {
 // may be too slow, and the song would stop again and again.
 static void applyHold(SGSingEngine *engine) {
     if (!engine) return;
-    BOOL mixed = SGSingOn() && (fabsf(SGSingLevel() - 1) > 0.001f || instrumentNow(SGKeySingDrums) != 1 || instrumentNow(SGKeySingBass) != 1
-                                || instrumentNow(SGKeySingOther) != 1);
+    BOOL mixed = SGSingMashupNow() != SGSingMashupOff || (SGSingOn() && (fabsf(SGSingLevel() - 1) > 0.001f || instrumentNow(SGKeySingDrums) != 1 || instrumentNow(SGKeySingBass) != 1
+                                || instrumentNow(SGKeySingOther) != 1));
     SGSingEngineSetHold(engine, mixed && SGSingLoaderFastState() != SGSingFastLoading);
 }
 
@@ -648,7 +649,7 @@ static BOOL sg_resting;
 // Whether nothing but the vocals' level needs the model: nothing on the stage, no level for an instrument, no page
 // reading the lines or showing the stage.
 static BOOL onlyTheVocals(void) {
-    return !stageActs() && !(sg_stagesShown && SGStageOn()) && instrumentNow(SGKeySingDrums) == 1 && instrumentNow(SGKeySingBass) == 1 && instrumentNow(SGKeySingOther) == 1
+    return SGSingMashupNow() == SGSingMashupOff && !stageActs() && !(sg_stagesShown && SGStageOn()) && instrumentNow(SGKeySingDrums) == 1 && instrumentNow(SGKeySingBass) == 1 && instrumentNow(SGKeySingOther) == 1
            && (!SGSingOn() || CFAbsoluteTimeGetCurrent() - sg_linesReadAt > kLinesGoneAfter);
 }
 
@@ -822,6 +823,7 @@ BOOL SGSingChangesSound(void) {
 
 // Karaoke or the stage switched on or off: a fresh try, whatever stopped it before.
 static void switched(void) {
+    if (!SGSingOn()) SGSingMashupStop();   // before Karaoke is applied, so it may rest
     sg_stopped = nil;
     sg_stopKind = SGSingStopNone;
     sg_giveUps = 0;
@@ -1547,11 +1549,53 @@ static void watch(void) {
         // A track Sing kept up with to its end clears the count of falls behind.
         if (!sg_stopped && sg_sangThisTrack) sg_giveUps = 0;
         sg_sangThisTrack = NO;
+        if (engine) {
+            // Where Spotify's clock says the song began, in what its mixer has handed over.
+            SGSingEnginePlace at = SGSingEngineWhere(engine);
+            double since = fmax(0, rawPosition(state)) * SGSingEngineRate(engine);
+            SGSingMashupSongBegan(at.written > since ? at.written - (uint64_t)since : 0);
+        }
         forget(@"another song plays", NO);
         retry(@"a new track", YES);
     }
 }
 @end
+
+#pragma mark - the mashup
+
+void SGSingMashupTurn(BOOL on) {
+    // What Karaoke was before, put back as the mashup goes, unless it was changed meanwhile.
+    static BOOL lent;
+    static float level;
+    if (!on) {
+        SGSingMashupStop();
+        if (lent && SGSingOn() && SGSingLevel() == 1) {
+            SGSetSingOn(NO);
+            SGSetSingLevel(level);
+        }
+        lent = NO;
+        apply();
+        return;
+    }
+    if (SGSingMashupNow() != SGSingMashupOff || SGSingMissing()) return;
+    if (!SGSingOn()) {
+        // The bars come in under the song as it is, not under the mix left from last time.
+        lent = YES;
+        level = SGSingLevel();
+        SGSetSingLevel(1);
+        SGSetSingOn(YES);
+    }
+    SGSingMashupStart(atomic_load(&sg_engine), ^{
+        if (!nextTrack(SGPlayerState())) {
+            SGLog(@"mashup: the queue has no next song, so it waits for one to be played");
+            return;
+        }
+        id player = SGKaraokePlayer();
+        if ([player respondsToSelector:@selector(skipToNextTrackWithOptions:)]) [(id<SPTPlayer>)player skipToNextTrackWithOptions:nil];
+        else SGLog(@"mashup: Spotify could not be asked for the next song");
+    });
+    apply();
+}
 
 #pragma mark - the heat
 

@@ -2,6 +2,10 @@
 // Russian: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // scripts/check-languages.py reads this file.
 const char *const SGLanguage_ru[] = {
+    "Mashup (beta)", "Мэшап (бета)",
+    "Mashup", "Мэшап",
+    "Could not get enough of this song. Let it play and try again.", "Не удалось взять достаточно этой песни. Дайте ей поиграть и попробуйте снова.",
+    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. Tap again to stop.", "Берёт восемь тактов этой песни без вокала, переходит к следующей в очереди и играет её вокал поверх, в том же ритме. Коснитесь ещё раз, чтобы остановить.",
     "Show the controls", "Показать элементы управления",
     "Sync videos", "Синхронизировать видео",
     "Move in Instagram", "Двигать в Instagram",

@@ -1,6 +1,10 @@
 // Korean: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_ko[] = {
+    "Mashup (beta)", "매시업(베타)",
+    "Mashup", "매시업",
+    "Could not get enough of this song. Let it play and try again.", "이 곡을 충분히 가져오지 못했습니다. 재생한 채로 다시 시도하세요.",
+    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. Tap again to stop.", "이 곡에서 보컬을 뺀 여덟 마디를 가져온 뒤 대기열의 다음 곡으로 넘어가 그 보컬을 같은 박자로 얹습니다. 다시 탭하면 멈춥니다.",
     "Show the controls", "컨트롤 보기",
     "Sync videos", "비디오 동기화",
     "Move in Instagram", "Instagram에서 움직이기",

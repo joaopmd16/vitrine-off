@@ -1,0 +1,223 @@
+// See SGSingBeat.h. The beat: how much louder each of three bands gets, a hundred times a second, compared with itself a beat
+// later, then beats laid over it at every tempo and offset nearby. The notes: how strongly each of four octaves of semitones rings.
+// The loop: short pieces of it, each taken where it best carries on the one before, laid over one another at the new pace.
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include "SGSingBeat.h"
+
+enum { kEnvelopeRate = 200, kBands = 3 };
+static const double kSlowest = 62, kFastest = 190, kUsual = 112, kSpread = 0.55;   // beats a minute, and octaves
+
+static float at(const float *values, int count, double place) {
+    int i = (int)floor(place);
+    if (i < 0 || i + 1 >= count) return 0;
+    float part = (float)(place - i);
+    return values[i] * (1 - part) + values[i + 1] * part;
+}
+
+// How strong the beats every `step` from `offset` are, on average.
+static float comb(const float *values, int count, double step, double offset) {
+    float sum = 0;
+    int beats = 0;
+    for (double place = offset; place < count - 1; place += step, beats++) sum += at(values, count, place);
+    return beats ? sum / beats : 0;
+}
+
+static void hearNotes(const float *mono, uint64_t frames, double rate, float notes[12]) {
+    enum { kEvery = 8, kPiece = 2048, kOctaves = 4 };
+    double slow = rate / kEvery, sums[12] = {0};
+    uint64_t count = frames / kEvery;
+    float *low = malloc((size_t)(count + 1) * sizeof(float));
+    if (!low) return;
+    for (uint64_t i = 0; i < count; i++) {
+        float sum = 0;
+        for (int k = 0; k < kEvery; k++) sum += mono[i * kEvery + (uint64_t)k];
+        low[i] = sum / kEvery;
+    }
+    for (uint64_t start = 0; start + kPiece <= count; start += kPiece) {
+        for (int n = 0; n < 12 * kOctaves; n++) {
+            double w = 2 * M_PI * 130.8128 * pow(2, n / 12.0) / slow, c = 2 * cos(w), a = 0, b = 0;
+            for (int i = 0; i < kPiece; i++) {
+                double hann = 0.5 - 0.5 * cos(2 * M_PI * i / kPiece), next = low[start + (uint64_t)i] * hann + c * a - b;
+                b = a;
+                a = next;
+            }
+            sums[n % 12] += sqrt(fmax(0, a * a + b * b - c * a * b));
+        }
+    }
+    free(low);
+    double mean = 0, length = 0;
+    for (int n = 0; n < 12; n++) mean += sums[n] / 12;
+    for (int n = 0; n < 12; n++) length += (sums[n] - mean) * (sums[n] - mean);
+    length = sqrt(length);
+    for (int n = 0; n < 12; n++) notes[n] = length > 0 ? (float)((sums[n] - mean) / length) : 0;
+}
+
+bool SGSingHearPulse(const float *mono, uint64_t frames, double rate, double near, SGSingPulse *pulse) {
+    memset(pulse, 0, sizeof *pulse);
+    double hop = rate / kEnvelopeRate;
+    int count = (int)(frames / hop);
+    if (count < 3 * kEnvelopeRate) return false;
+    float *rises = calloc((size_t)count * 2, sizeof(float));
+    if (!rises) return false;
+    float *bass = rises + count;
+    // Three bands by two gentle filters: under 150 Hz, up to 2.5 kHz, and over it.
+    float lowBy = (float)(1 - exp(-2 * M_PI * 150 / rate)), midBy = (float)(1 - exp(-2 * M_PI * 2500 / rate));
+    float low = 0, low2 = 0, mid = 0, before[kBands] = {0};
+    double loud = 0;
+    for (int i = 0; i < count; i++) {
+        uint64_t from = (uint64_t)(i * hop), to = (uint64_t)((i + 1) * hop);
+        double power[kBands] = {0};
+        for (uint64_t f = from; f < to; f++) {
+            float x = mono[f];
+            low += (x - low) * lowBy;
+            low2 += (low - low2) * lowBy;
+            mid += (x - mid) * midBy;
+            float parts[kBands] = {low2, mid - low, x - mid};
+            for (int b = 0; b < kBands; b++) power[b] += parts[b] * parts[b];
+            loud += x * x;
+        }
+        for (int b = 0; b < kBands; b++) {
+            float level = log10f((float)(power[b] / (to - from)) + 1e-7f);
+            float rise = i ? fmaxf(0, level - before[b]) : 0;
+            before[b] = level;
+            rises[i] += rise;
+            if (!b) bass[i] = rise;
+        }
+    }
+    if (loud / frames < 1e-7) {
+        free(rises);
+        return false;
+    }
+    // A little smoothing, so a beat a hair early or late still counts, and the mean out.
+    for (int band = 0; band < 2; band++) {
+        float *values = band ? bass : rises, last = 0, mean = 0;
+        for (int i = 0; i < count; i++) {
+            float now = values[i], next = i + 1 < count ? values[i + 1] : 0;
+            values[i] = (last + 2 * now + next) / 4;
+            last = now;
+            mean += values[i] / count;
+        }
+        for (int i = 0; i < count; i++) values[i] -= mean;
+    }
+
+    // The tempo: likeness to itself one, two and four beats on, weighed by how usual the tempo is.
+    double best = -INFINITY, period = kEnvelopeRate * 60 / kUsual;
+    double nearStep = near > 0 ? near / hop : 0;
+    for (double bpm = kSlowest; bpm <= kFastest; bpm *= 1.004) {
+        double step = kEnvelopeRate * 60 / bpm;
+        if (nearStep > 0 && fabs(log2(step / nearStep)) > 0.05) continue;
+        double like = 0;
+        for (int k = 1; k <= 4; k *= 2) {
+            double sum = 0;
+            int lag = (int)(step * k), some = 0;
+            float part = (float)(step * k - lag);
+            for (int i = 0; i + lag + 1 < count; i++, some++) sum += rises[i] * (rises[i + lag] * (1 - part) + rises[i + lag + 1] * part);
+            if (some > kEnvelopeRate / 2) like += sum / some;
+        }
+        double octaves = log2(bpm / kUsual);
+        if (nearStep <= 0) like *= exp(-0.5 * octaves * octaves / (kSpread * kSpread));
+        if (like > best) best = like, period = step;
+    }
+    // Beats laid over it nearby, to a thousandth of the tempo and a frame of the envelope.
+    double coarse = period, offset = 0;
+    float strongest = -INFINITY;
+    for (double step = coarse * 0.985; step <= coarse * 1.015; step += coarse * 0.0005) {
+        for (double from = 0; from < step; from += 1) {
+            float strong = comb(rises, count, step, from);
+            if (strong > strongest) strongest = strong, period = step, offset = from;
+        }
+    }
+    // Which of four begins the bar: where the bass comes in.
+    int first = 0;
+    float heaviest = -INFINITY;
+    for (int k = 0; k < 4; k++) {
+        float heavy = comb(bass, count, period * 4, offset + k * period) + 0.25f * comb(rises, count, period * 4, offset + k * period);
+        if (heavy > heaviest) heaviest = heavy, first = k;
+    }
+    double power = 0;
+    for (int i = 0; i < count; i++) power += rises[i] * rises[i];
+    pulse->sure = (float)fmax(0, fmin(1, strongest / (4 * sqrt(power / count) + 1e-9)));
+    pulse->period = period * hop;
+    pulse->beat = (offset + first * period) * hop;
+    free(rises);
+    hearNotes(mono, frames, rate, pulse->notes);
+    return true;
+}
+
+int SGSingKeyShift(const float base[12], const float song[12]) {
+    int best = 0;
+    float most = -INFINITY;
+    for (int shift = -3; shift <= 3; shift++) {
+        float like = -0.04f * (float)abs(shift);   // each semitone costs a little of the sound
+        for (int n = 0; n < 12; n++) like += base[((n - shift) % 12 + 12) % 12] * song[n];
+        if (like > most) most = like, best = shift;
+    }
+    return best;
+}
+
+double SGSingFoldPeriod(double period, double to) {
+    while (period / to > M_SQRT2) period /= 2;
+    while (period / to < M_SQRT1_2) period *= 2;
+    return period;
+}
+
+// The loop at a fractional frame, going round.
+static float loopAt(const float *loop, uint64_t frames, double place) {
+    place = fmod(place, (double)frames);
+    if (place < 0) place += frames;
+    uint64_t i = (uint64_t)place;
+    if (i >= frames) i = 0;
+    float part = (float)(place - (double)i);
+    return loop[i] * (1 - part) + loop[(i + 1) % frames] * part;
+}
+
+// How alike the loop around `there` is to what would come around `here`, over half a piece either side.
+static float alike(const float *const from[2], uint64_t frames, double here, double there, double half, double up, double step) {
+    float sum = 0, power = 1e-6f;
+    for (double d = -half; d < half; d += step) {
+        float a = loopAt(from[0], frames, here + d * up) + loopAt(from[1], frames, here + d * up);
+        float b = loopAt(from[0], frames, there + d * up) + loopAt(from[1], frames, there + d * up);
+        sum += a * b;
+        power += b * b;
+    }
+    return sum / sqrtf(power);
+}
+
+void SGSingStretchLoop(const float *const from[2], uint64_t frames, float *const to[2], uint64_t outFrames, int semitones, double rate) {
+    for (int c = 0; c < 2; c++) memset(to[c], 0, outFrames * sizeof(float));
+    if (!frames || !outFrames) return;
+    double up = pow(2, semitones / 12.0), pace = (double)frames / (double)outFrames;
+    // Pieces of about 60 ms, each half over the next, a whole number of them to the loop, the last over the first.
+    uint64_t pieces = (uint64_t)fmax(4, round((double)outFrames / (rate * 0.03)));
+    double half = (double)outFrames / (double)pieces, reach = rate * 0.012;
+    bool same = !semitones && fabs(pace - 1) < 1e-6;
+    double place = 0;   // where the last piece's middle was taken
+    for (uint64_t k = 0; k < pieces; k++) {
+        double middle = (double)k * half, wanted = middle * pace;
+        if (!k || same) {
+            place = wanted;
+        } else {
+            double on = place + half * up, best = wanted;
+            float most = -INFINITY;
+            for (double off = -reach; off <= reach; off += 6) {
+                float like = alike(from, frames, on, wanted + off, half, up, 9);
+                if (like > most) most = like, best = wanted + off;
+            }
+            double coarse = best;
+            most = -INFINITY;
+            for (double off = -5; off <= 5; off += 1) {
+                float like = alike(from, frames, on, coarse + off, half, up, 5);
+                if (like > most) most = like, best = coarse + off;
+            }
+            place = best;
+        }
+        for (int64_t out = (int64_t)ceil(middle - half); (double)out < middle + half; out++) {
+            double d = (double)out - middle;
+            float window = (float)(0.5 + 0.5 * cos(M_PI * d / half));
+            uint64_t index = (uint64_t)((out + (int64_t)outFrames) % (int64_t)outFrames);
+            for (int c = 0; c < 2; c++) to[c][index] += window * loopAt(from[c], frames, place + d * up);
+        }
+    }
+}

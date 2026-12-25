@@ -1,6 +1,10 @@
 // French: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_fr[] = {
+    "Mashup (beta)", "Mashup (bêta)",
+    "Mashup", "Mashup",
+    "Could not get enough of this song. Let it play and try again.", "Pas assez de ce titre n'a pu être pris. Laissez-le jouer et réessayez.",
+    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. Tap again to stop.", "Prend huit mesures de ce titre sans la voix, passe au suivant de la file et joue sa voix par-dessus, sur le même tempo. Touchez de nouveau pour arrêter.",
     "Show the controls", "Afficher les commandes",
     "Sync videos", "Synchroniser les vidéos",
     "Move in Instagram", "Déplacer dans Instagram",

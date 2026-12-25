@@ -1,6 +1,10 @@
 // Japanese: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_ja[] = {
+    "Mashup (beta)", "マッシュアップ（ベータ）",
+    "Mashup", "マッシュアップ",
+    "Could not get enough of this song. Let it play and try again.", "この曲を十分に取り込めませんでした。再生を続けてもう一度お試しください。",
+    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. Tap again to stop.", "この曲からボーカルを除いた8小節を取り、キューの次の曲に進んでそのボーカルを同じ拍で重ねます。もう一度タップすると止まります。",
     "Show the controls", "コントロールを表示",
     "Sync videos", "ビデオを同期",
     "Move in Instagram", "Instagramで動かす",

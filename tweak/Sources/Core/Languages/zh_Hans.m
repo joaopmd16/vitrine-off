@@ -1,6 +1,10 @@
 // Simplified Chinese: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_zh_Hans[] = {
+    "Mashup (beta)", "混搭（测试版）",
+    "Mashup", "混搭",
+    "Could not get enough of this song. Let it play and try again.", "未能取得足够的这首歌。让它继续播放，然后重试。",
+    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. Tap again to stop.", "取这首歌去掉人声的八个小节，再转到队列中的下一首，把它的人声按同一节拍叠在上面。再次点按即可停止。",
     "Show the controls", "显示控件",
     "Sync videos", "同步视频",
     "Move in Instagram", "在 Instagram 中移动",

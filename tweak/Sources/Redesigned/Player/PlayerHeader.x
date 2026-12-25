@@ -10,7 +10,8 @@
 // (trees/continuous/1.txt, 2026-09-17: shapes at {-10, -22} and {320, -22}; the close button is at {12, 0}
 // in the unit's view, so its circle belonged at {14, 2}).
 //
-// Between the name and the ⋯ the mod adds a third circle, the eye that clears the player for a screenshot.
+// Beside each of the two the mod adds a circle of its own: the mashup by the down arrow (PlayerMashup.m), and the eye that
+// clears the player for a screenshot by the ⋯.
 //
 // The add button keeps no circle: its glyph is a circle of its own, green and filled once the track is
 // saved, and on glass it read as a disc on a disc (device test, 2026-09-17).
@@ -30,6 +31,7 @@
 #import "Redesigned/Kit/SGRKit.h"
 #import "Redesigned/ContextMenu/ContextMenu.h"
 #import "Player.h"
+#import "PlayerMix.h"
 
 static char kGlassKey, kDimKey, kCloseKey, kMoreKey, kPressKey;
 static const CGFloat kPressScale = 0.92;
@@ -118,28 +120,54 @@ static void glassInside(UIViewController *unit, NSArray<NSArray<NSString *> *> *
 static char kEyeKey, kEyeGlassKey;
 static const CGFloat kEyeGap = 6, kNameFade = 16;
 
-static void clipName(UIView *name, CGFloat width) {
+// The name shown from `from` to `to` of its own width, faded out at an end that is cut.
+static void clipName(UIView *name, CGFloat from, CGFloat to) {
     CGRect bounds = name.bounds;
-    if (width >= bounds.size.width || bounds.size.width < 1) {
+    from = MAX(0, from);
+    to = MIN(bounds.size.width, to);
+    if (bounds.size.width < 1 || (from <= 0 && to >= bounds.size.width) || to - from < 2 * kNameFade) {
         if (name.layer.mask) name.layer.mask = nil;
         return;
     }
-    width = MAX(width, kNameFade);
     CAGradientLayer *mask = [name.layer.mask isKindOfClass:CAGradientLayer.class] ? (CAGradientLayer *)name.layer.mask : nil;
     if (!mask) {
         mask = [CAGradientLayer layer];
-        mask.colors = @[(id)UIColor.whiteColor.CGColor, (id)UIColor.whiteColor.CGColor, (id)UIColor.clearColor.CGColor];
+        mask.colors = @[(id)UIColor.clearColor.CGColor, (id)UIColor.whiteColor.CGColor, (id)UIColor.whiteColor.CGColor, (id)UIColor.clearColor.CGColor];
         mask.startPoint = CGPointMake(0, 0.5);
         mask.endPoint = CGPointMake(1, 0.5);
         name.layer.mask = mask;
     }
-    CGRect frame = CGRectMake(0, 0, width, bounds.size.height);
+    CGRect frame = CGRectMake(from, 0, to - from, bounds.size.height);
     if (CGRectEqualToRect(frame, mask.frame)) return;
+    CGFloat fade = kNameFade / frame.size.width;
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
     mask.frame = frame;
-    mask.locations = @[@0, @((width - kNameFade) / width), @1];
+    mask.locations = @[@0, @(from > 0 ? fade : 0), @(to < bounds.size.width ? 1 - fade : 1), @1];
     [CATransaction commit];
+}
+
+// Beside the down arrow, as the eye is beside the ⋯: the mashup. Its left end of the name's room, or 0 with no button.
+static char kMashupKey;
+static CGFloat placeMashup(UIView *host) {
+    UIView *close = SGRFindByIdentifier(host, @"now-playing-minimize-button", &kCloseKey) ?: SGRFindByIdentifier(host, @"mobile-nowplaying-close-button", &kCloseKey);
+    if (!close || close.bounds.size.width < 1 || !SGRPlayerMixShown()) {
+        ((UIView *)objc_getAssociatedObject(host, &kMashupKey)).hidden = YES;
+        return 0;
+    }
+    SGRGlyphButton *button = objc_getAssociatedObject(host, &kMashupKey);
+    if (!button) {
+        button = SGRPlayerMakeMashupButton();
+        objc_setAssociatedObject(host, &kMashupKey, button, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [host addSubview:button];
+        pressFrom(button, NO);
+    }
+    button.hidden = NO;
+    CGRect frame = CGRectOffset(SGFrameIn(close, host), SGRGlassCircleSize + kEyeGap, 0);
+    if (!CGRectEqualToRect(button.frame, frame)) button.frame = frame;
+    UIView *circle = SGRGlassInside(button, &kGlassKey, SGRGlassCircleSize);
+    SGRDarkenGlass(circle, &kEyeGlassKey, SGRGlassCircleSize / 2, SGRBarDim);
+    return CGRectGetMaxX(frame) - (frame.size.width - SGRGlassCircleSize) / 2 + SGRGrid;
 }
 
 static void placeEye(UIView *host) {
@@ -165,12 +193,15 @@ static void placeEye(UIView *host) {
     UIView *between = nil;
     for (UIView *row = more; row && row != host && !between; row = row.superview) {
         for (UIView *view in row.superview.subviews) {
-            if (view == row || view == eye || view.hidden || view.bounds.size.width < 1) continue;
+            if (view == row || view == eye || view == objc_getAssociatedObject(host, &kMashupKey) || view.hidden || view.bounds.size.width < 1) continue;
             CGRect at = SGFrameIn(view, host);
             if (CGRectContainsPoint(at, CGPointMake(CGRectGetMidX(host.bounds), CGRectGetMidY(beside)))) between = view;
         }
     }
-    if (between && ![more isDescendantOfView:between]) clipName(between, CGRectGetMinX(frame) + (frame.size.width - SGRGlassCircleSize) / 2 - SGRGrid - CGRectGetMinX(SGFrameIn(between, host)));
+    CGFloat from = placeMashup(host);
+    if (!between || [more isDescendantOfView:between]) return;
+    CGFloat left = CGRectGetMinX(SGFrameIn(between, host));
+    clipName(between, from - left, CGRectGetMinX(frame) + (frame.size.width - SGRGlassCircleSize) / 2 - SGRGrid - left);
 }
 
 static void glassHeader(UIViewController *unit, void (*watchMenu)(UIView *)) {

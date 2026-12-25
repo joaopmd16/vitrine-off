@@ -36,6 +36,8 @@ void SGRPlayerMixLitColorChanged(void);
 // The level was moved at one of the sliders or in the card, which announces nothing: the others on screen follow.
 void SGRPlayerMixLevelChanged(void);
 void SGRPlayerMixRefreshSliders(void);   // the horizontal ones alone
+// The mashup's button for the header (PlayerMashup.m), its taps and its ring its own.
+SGRGlyphButton *SGRPlayerMakeMashupButton(void);
 // Whether Karaoke can be on; if not, it says what stands in the way, with the way past it.
 BOOL SGRPlayerMixReady(void);
 
