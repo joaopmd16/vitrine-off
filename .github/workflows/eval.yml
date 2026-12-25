@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 1a1dd7816bad735aad886320f960d736dcc735d9, persist-credentials: false, path: src}
+        with: {ref: ad05ce87a86478fa5d4f409a3e6e4299a4d856f6, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: |
