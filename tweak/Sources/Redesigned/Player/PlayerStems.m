@@ -1268,6 +1268,7 @@ void SGRPlayerStemsToggleParts(void) {
 void SGRPlayerStemsTurn(BOOL on) {
     if (on == (SGSingMashupNow() != SGSingMashupOff)) return;
     SGSingMashupTurn(on);
+    if (!on) SGSingMixSetBeta(NO);
     // The background is the cover's colors, drifting, while the discs are there, and the one chosen before and after.
     SGRPlayerMotionFollowBackground();
     SGRPlayerVisualiserUpdate();

@@ -33,4 +33,4 @@ int SGSingKeyShift(const float base[12], const float song[12]);
 double SGSingFoldPeriod(double period, double to);
 // The loops `from` of `frames` frames, which go round, as ones of `outFrames`, `semitones` higher. `guide` is all of them
 // together in mono: where each piece is taken is told by it, for every channel alike. False without the memory.
-bool SGSingStretchLoop(const float *guide, const int16_t *const *from, int channels, uint64_t frames, int16_t *const *to, uint64_t outFrames, int semitones, double rate);
+bool SGSingStretchLoop(const float *guide, const int16_t *const *from, int channels, uint64_t frames, int16_t *const *to, uint64_t outFrames, double semitones, double rate);

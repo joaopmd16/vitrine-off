@@ -303,13 +303,13 @@ static float packedAt(const int16_t *loop, uint64_t frames, double place) {
     return loop[i] * (1 - part) + loop[i + 1 < frames ? i + 1 : 0] * part;
 }
 
-bool SGSingStretchLoop(const float *guide, const int16_t *const *from, int channels, uint64_t frames, int16_t *const *to, uint64_t outFrames, int semitones, double rate) {
+bool SGSingStretchLoop(const float *guide, const int16_t *const *from, int channels, uint64_t frames, int16_t *const *to, uint64_t outFrames, double semitones, double rate) {
     if (!frames || !outFrames) return false;
     double up = pow(2, semitones / 12.0), pace = (double)frames / (double)outFrames;
     // Pieces of about 60 ms, each half over the next, a whole number of them to the loop, the last over the first.
     uint64_t pieces = (uint64_t)fmax(4, round((double)outFrames / (rate * 0.03)));
     double half = (double)outFrames / (double)pieces, reach = rate * 0.012;
-    bool same = !semitones && fabs(pace - 1) < 1e-6;
+    bool same = fabs(semitones) < 1e-6 && fabs(pace - 1) < 1e-6;
     // Where each piece's middle is taken: the same for every channel, so the parts stay together.
     double *places = malloc((size_t)pieces * sizeof(double));
     float *sum = malloc((size_t)outFrames * sizeof(float));

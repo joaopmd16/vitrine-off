@@ -268,10 +268,11 @@ static uint64_t takeAhead(SGSingEngine *engine, uint64_t at, uint64_t got) {
     return sound;
 }
 
-// The most to read ahead over the `frames` a render plays, `most` times them at the outside; none past them while the song's own
+// The most to read ahead over the `frames` a render plays, `most` times them at the outside; a quarter while the song's own
 // silence comes in. The long lead of the stem mode is in no hurry; a wait, which is silence, and a short lead are.
 static int64_t mostSurplus(SGSingEngine *engine, UInt32 frames, int64_t most) {
-    if (engine->dryStops >= 2) return 0;
+    // Never none at all: with nothing held only what is read past what plays tells that the sound is back.
+    if (engine->dryStops >= 2) return MAX(1, (int64_t)frames / 4);
     bool hurries = most > 3 || most == 1;
     if (hurries && !engine->dried) return (int64_t)frames * most;
     return (int64_t)(frames * fminf(hurries ? fmaxf(engine->surplus, 1) : engine->surplus, (float)most));

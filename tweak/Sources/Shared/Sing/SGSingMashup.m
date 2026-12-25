@@ -541,6 +541,10 @@ static void meet(void) {
     NSInteger keys = setting(SGKeyStemKey);
     if (keys == 0) shift = SGSingKeyShift(sg_tailNotes, sg_song.notes);
     else if (keys == 1) shift = SGSingKeyShiftTo(SGSingKeyOf(sg_tailNotes), SGSingKeyOf(sg_song.notes));
+    // A voice that jumps to another key is heard as a fault. Unless the same key was asked for, a song that goes by itself keeps its
+    // own to the end, and in a mix it moves by one semitone at most. Where it moves, it does so half a semitone at a time.
+    if (keys == 0 && (sg_how != SGSingLeaveMash || abs(shift) > 1)) shift = 0;
+    if (shift) between = MAX(between, MIN(kSGSingMostSteps - 1, 2 * abs(shift) - 1));
     CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
     float *guide = monoOf(&tail->base);
     const SGSingBase *steps[kSGSingMostSteps];
@@ -560,7 +564,7 @@ static void meet(void) {
         for (int p = 0; p < kSGSingMashParts; p++) {
             for (int c = 0; c < 2 && has(p); c++) from[channels] = tail->base.loop[p][c], to[channels++] = loop->base.loop[p][c];
         }
-        if (!SGSingStretchLoop(guide, from, channels, tail->base.frames, to, frames, ends ? shift : 0, sg_rate)) break;
+        if (!SGSingStretchLoop(guide, from, channels, tail->base.frames, to, frames, (double)shift * i / (between + 1), sg_rate)) break;
         loop->base.beats = beats;
         loop->base.period = period;
         loop->base.gain = 1 + (gain - 1) * i / (between + 1);
