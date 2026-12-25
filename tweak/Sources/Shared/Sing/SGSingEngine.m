@@ -102,6 +102,7 @@ struct SGSingEngine {
     const SGSingBase *_Atomic basePlays;
 
     atomic_uint mashWanted, mashNow;     // the parts out of the loop, as asked and as heard
+    atomic_uint mashFades[kSGSingMashParts], mashShares[kSGSingMashParts];   // seconds a part takes to go over, and how much of it is the loop's; floats
     atomic_bool tailArmed;               // SGSingEngineArmTail
     atomic_uint tailSays;                // an SGSingTailState
     atomic_uint tailJoins;               // a share of the tail, a float: the new song comes in no sooner
@@ -124,7 +125,7 @@ struct SGSingEngine {
     const SGSingBase *goes;       // the loop before, on its way out: `goesAt` in it, at `goesAmount`
     double goesAt;
     float goesAmount;
-    float baseAmount, partAmount[kSGSingMashParts];
+    float baseAmount, partAmount[kSGSingMashParts], shares[kSGSingMashParts];
     float joinParts[kSGSingMashParts], joinLoop[kSGSingMashParts];
     bool apart;                   // the drums and the bass are told apart in what plays
     float renderRate;             // `rate` when the rings last started over, which a new rate always makes them do
@@ -444,6 +445,8 @@ static void mashGains(SGSingEngine *engine, UInt32 frames, uint64_t position, fl
     // Once the loop is over, all is the song's.
     bool over = atomic_load_explicit(&engine->loopOver, memory_order_relaxed);
     if (over) now = 0;
+    unsigned heard = now;
+    bool gone = over || !atomic_load_explicit(&engine->basePlays, memory_order_relaxed), whole = false;
     int solo = atomic_load_explicit(&engine->mashSolo, memory_order_relaxed);
     unsigned off = atomic_load_explicit(&engine->mashOff, memory_order_relaxed);
     if (solo >= kSGSingMashOldSong) {
@@ -451,11 +454,17 @@ static void mashGains(SGSingEngine *engine, UInt32 frames, uint64_t position, fl
         now = solo == kSGSingMashOldSong && !over ? (1u << kSGSingMashParts) - 1 : 0;
         solo = -1;
         off = 0;
+        whole = true;
     }
     for (int p = 0; p < kSGSingMashParts; p++) {
         float on = (solo < 0 && !(off >> p & 1)) || solo == p;
-        loop[p] = now >> p & 1 ? on : 0;
-        song[p] = now >> p & 1 ? 0 : on;
+        // From the one to the other over its time, as loud all the way; at once where the loop is gone.
+        float to = heard >> p & 1, by = frames / (fmaxf(gone ? 0.03f : loadFloat(&engine->mashFades[p]), 0.01f) * engine->renderRate);
+        engine->shares[p] += fmaxf(-by, fminf(to - engine->shares[p], by));
+        storeFloat(&engine->mashShares[p], engine->shares[p]);
+        float share = whole ? now >> p & 1 : engine->shares[p];
+        loop[p] = share <= 0 ? 0 : share >= 1 ? on : on * sinf(share * (float)M_PI_2);
+        song[p] = share <= 0 ? on : share >= 1 ? 0 : on * cosf(share * (float)M_PI_2);
     }
 }
 
@@ -598,6 +607,8 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
         engine->steady = 0;
         engine->amount = engine->swell = 1;
         atomic_store_explicit(&engine->mixing, true, memory_order_relaxed);
+        // All of it is the old song's still: what is the new one's from here on comes in over its time.
+        for (int p = 0; p < kSGSingMashParts; p++) engine->shares[p] = 1;
         mashGains(engine, 0, played, engine->joinParts, engine->joinLoop);
         engine->vocalsGain = engine->joinParts[kSGSingMashVocals];
         engine->otherGain = 1;
@@ -1383,6 +1394,14 @@ void SGSingEngineSetPartsNeeded(SGSingEngine *engine, bool needed) {
 void SGSingEngineSetMashLead(SGSingEngine *engine, double seconds) {
     double most = (double)(kRing - kMostWindow) / kSGSingRate - 4;
     atomic_store(&engine->mashLead, (unsigned)(fmax(0, fmin(seconds, most)) * kSGSingRate));
+}
+
+void SGSingEngineSetMashFade(SGSingEngine *engine, int part, double seconds) {
+    storeFloat(&engine->mashFades[part], (float)seconds);
+}
+
+float SGSingEngineMashShare(SGSingEngine *engine, int part) {
+    return loadFloat(&engine->mashShares[part]);
 }
 
 void SGSingEngineSetMashOff(SGSingEngine *engine, unsigned parts) {

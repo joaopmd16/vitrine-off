@@ -46,6 +46,8 @@ BOOL SGSingMashupSettled(SGSingMixPart part);
 void SGSingMashupSolo(NSInteger part);
 // One of the two songs whole while a finger is on it: 0 the old one, 1 the one that comes in, -1 the mix again.
 void SGSingMashupHearSong(NSInteger which);
+// How much of what is heard is the old song's, 1 to 0, as the parts go over.
+double SGSingMashupShare(void);
 // The parts of one song alone, on or off; all on again with the next.
 BOOL SGSingMashupPartOn(SGSingMixPart part);
 void SGSingMashupSetPartOn(SGSingMixPart part, BOOL on);

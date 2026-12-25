@@ -138,8 +138,8 @@ static void clocks(void) {
         SGSingMashupClock(fmax(0, atomic_load(&sg_place) / (double)kRate - (at.written - (double)at.played) / kRate), 180);
     }
     SGSingStemBar bar = SGSingMashupBar();
-    if (++count % 4 == 0) printf("%.1f s: phase %d, bar %.1f of %.1f, mark %.1f, old parts %d%d%d%d\n", now() - sg_began, (int)SGSingMashupPhase(), bar.at, bar.to, bar.mark,
-                                 SGSingMashupFromBase(0), SGSingMashupFromBase(1), SGSingMashupFromBase(2), SGSingMashupFromBase(3));
+    if (++count % 4 == 0) printf("%.1f s: phase %d, bar %.1f of %.1f, mark %.1f, old parts %d%d%d%d, share %.2f\n", now() - sg_began, (int)SGSingMashupPhase(), bar.at, bar.to, bar.mark,
+                                 SGSingMashupFromBase(0), SGSingMashupFromBase(1), SGSingMashupFromBase(2), SGSingMashupFromBase(3), SGSingMashupShare());
     after(0.5, ^{ clocks(); });
 }
 

@@ -155,6 +155,10 @@ bool SGSingEngineLoopOver(SGSingEngine *engine);
 // With the mash on, the seconds separated ahead of what plays: a whole stretch of a song, to play on while Spotify hands over the
 // next. At least what the engine holds anyway, and as much as its rings have room for.
 void SGSingEngineSetMashLead(SGSingEngine *engine, double seconds);
+// The seconds a part takes from the one song to the other once it goes, the loop's going down as the song's comes up; and how much
+// of it is the loop's now, 1 to 0. A new song comes in from nothing in the parts that are its own.
+void SGSingEngineSetMashFade(SGSingEngine *engine, int part, double seconds);
+float SGSingEngineMashShare(SGSingEngine *engine, int part);
 // Parts heard from neither the song nor the loop, a bit each.
 void SGSingEngineSetMashOff(SGSingEngine *engine, unsigned parts);
 SGSingTailState SGSingEngineTail(SGSingEngine *engine);

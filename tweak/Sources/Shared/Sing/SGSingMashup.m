@@ -107,8 +107,20 @@ static double sg_joined;             // how far the tail was as the new song cam
 static struct { double from, lasts, mark, to; } sg_tail;
 static os_unfair_lock sg_barLock = OS_UNFAIR_LOCK_INIT;
 static SGSingStemBar sg_bar;
+static const double kByHand = 0.35;    // seconds a part given by hand takes
 static unsigned sg_mask;             // the parts asked for, here
 static int sg_kept_mix = -1;         // the mix kept for these two, -1 for none
+// How the parts go over by themselves: from how far of the way on each does, and over how much of it. Bars are told apart from those by
+// being 1 and more: that many before the end, and that many long.
+typedef struct { double from[kSGSingMashParts], over[kSGSingMashParts]; } Way;
+static const Way kWays[] = {
+    // In SGSingMixPart's order: the vocals, the drums, the bass, the rest.
+    {{2, 0, 0.55, 0.5}, {2, 0.55, 0.004, 0.2}},        // the drums run into each other, then the bass drops, and the melody goes with it
+    {{2, 0, 0.45, 0.1}, {2, 0.5, 0.2, 0.55}},          // all of it, slowly
+    {{2, 0.45, 0.6, 0}, {2, 0.15, 0.004, 0.5}},        // the melody first, then the drums, and the bass drops on them
+};
+static Way sg_way;
+static double sg_joins;              // where in the tail the new song was to come in
 static BOOL sg_hurry;                // the rest of the way at the next bar
 static NSString *sg_uri, *sg_leftUri;   // the song that plays and the one the loop is of, here
 
@@ -369,6 +381,32 @@ static void setMask(unsigned mask, unsigned snap) {
     SGSingEngineSetMashParts(sg_engine, mask);
 }
 
+// Bars from where the new song comes in to the old one's end.
+static double barsShared(void) {
+    return sg_loop ? fmax(1, (1 - sg_joins) * sg_loop->base.beats / 4) : 1;
+}
+
+static double startOf(int part) {
+    double from = sg_way.from[part];
+    return from >= 1 ? 1 - (from + 0.4) / fmax(from + 0.4, barsShared()) : from;
+}
+
+static void fadeAll(double seconds) {
+    for (int p = 0; p < kSGSingMashParts; p++) SGSingEngineSetMashFade(sg_engine, p, seconds);
+}
+
+// The seconds each part takes, and the parts that are the old song's as the new one comes in.
+static unsigned openWay(void) {
+    double bars = barsShared(), bar = 4 * sg_loop->base.period / sg_rate;
+    unsigned mask = 0;
+    for (int p = 0; p < kSGSingMashParts; p++) {
+        double over = sg_way.over[p];
+        SGSingEngineSetMashFade(sg_engine, p, fmax(0.02, (over >= 1 ? fmin(over, bars / 2) - 0.1 : over * bars) * bar));
+        if (startOf(p) > 0.001) mask |= 1u << p;
+    }
+    return mask;
+}
+
 static void alone(void) {
     sg_now = SGSingStemAlone;
     sg_hand = sg_hurry = NO;
@@ -443,7 +481,7 @@ static SGSingLoop *restOfSong(SGSingEnginePlace at, SGSingLeave how, double *joi
     loop->base.beat = begins;
     loop->base.generation = at.generation;
     double mark = how == SGSingLeaveAuto ? fmin(plan.mark, end - 4 * bar) : 0;
-    *joins = fmax(0, (mark - begins) / (double)frames);
+    *joins = sg_joins = fmax(0, (mark - begins) / (double)frames);
     sg_tail.from = secondsAt(begins) - sg_begins;
     sg_tail.lasts = (double)frames / sg_rate;
     sg_tail.mark = secondsAt(fmax(mark, at.played)) - sg_begins;
@@ -511,9 +549,22 @@ static void meet(void) {
         return;
     }
     sg_kept_mix = sg_how == SGSingLeaveMash ? keptMix(pairOf(sg_leftUri, sg_uri)) : -1;
-    // By itself the drums come first; asked for, all but the voice, as where the drums are not told apart.
-    setMask(sg_how != SGSingLeaveMash && sg_apart ? kV | kB | kR : kV, 4);
     sg_loop = last;
+    if (sg_how == SGSingLeaveMash) {
+        // Asked for: all but the voice within a bar.
+        sg_way = (Way){{2, 0, 0, 0}, {2, 0, 0, 0}};
+        setMask(openWay(), 4);
+        for (int p = kSGSingMashDrums; p < kSGSingMashParts; p++) SGSingEngineSetMashFade(sg_engine, p, p == kSGSingMashBass ? 0.05 : 3 * sg_song.period / sg_rate);
+    } else {
+        // Two melodies are only left to run into each other where they are in keys that go together.
+        BOOL agree = SGSingFactsAgree(SGSingFactsOf(sg_leftUri), SGSingFactsOf(sg_uri)) || shift;
+        int way = agree ? (int)arc4random_uniform(3) : 0;
+        sg_way = kWays[way];
+        // The instruments are one where the model does not tell them apart.
+        if (!sg_apart) for (int p = kSGSingMashDrums; p < kSGSingMashParts; p++) sg_way.from[p] = 0, sg_way.over[p] = 0.6;
+        setMask(openWay(), 4);
+        SGLog(@"stems: goes over the %@ way", way == 0 ? @"bass drops" : way == 1 ? @"slow" : @"melody first");
+    }
     SGSingEngineSetSteps(sg_engine, steps, (unsigned)made);
     SGLog(@"stems: from %.1f beats a minute to %.1f in %d steps, %+d semitones, made in %.0f ms", 60 * sg_rate / own, 60 * sg_rate / sg_song.period, made, shift,
           (CFAbsoluteTimeGetCurrent() - began) * 1000);
@@ -532,6 +583,7 @@ static void cross(SGSingEnginePlace at) {
         if (sg_kept_mix >= 0) {
             sg_hand = YES;
             SGSingEngineLoopSings(sg_engine);
+            fadeAll(kByHand);
             setMask((unsigned)sg_kept_mix, 4);
             onMain(^{ sg_byHand = YES; });
         }
@@ -574,11 +626,19 @@ static void mix(SGSingEnginePlace at) {
     double place = SGSingEngineLoopPlace(sg_engine), way = (place - sg_joined) / fmax(1 - sg_joined, 0.01);
     BOOL over = SGSingEngineLoopOver(sg_engine);
     if (sg_hurry) {
-        if (sg_mask) setMask(0, 4);
-    } else if (!sg_hand && sg_mask != kV && way > 0.33) {
-        setMask(kV, 4);   // its bass and its melody at the next bar; the voice as the old song ends
+        if (sg_mask) fadeAll(4 * sg_song.period / sg_rate), setMask(0, 4);
+    } else {
+        // Each at the bar that follows; by hand, only the end is the way's: whatever is left of the old song goes in its last bars.
+        unsigned mask = sg_mask;
+        for (int p = 0; p < kSGSingMashParts; p++) if (way >= (sg_hand ? startOf(kSGSingMashVocals) : startOf(p))) mask &= ~(1u << p);
+        if (mask != sg_mask) {
+            if (sg_hand) fadeAll(1.8 * 4 * sg_song.period / sg_rate);
+            setMask(mask, 4);
+        }
     }
-    if (!over && (sg_mask || SGSingEngineMashNow(sg_engine))) return;
+    BOOL left = sg_mask || SGSingEngineMashNow(sg_engine);
+    for (int p = 0; p < kSGSingMashParts; p++) left = left || SGSingEngineMashShare(sg_engine, p) > 0.001;
+    if (!over && left) return;
     SGLog(@"stems: the next song is alone");
     alone();
     sg_begins = sg_clock.known && sg_clock.generation == at.generation ? fmax(0, secondsAt((double)at.played)) : 0;
@@ -841,6 +901,13 @@ void SGSingMashupSeek(double seconds) {
     });
 }
 
+double SGSingMashupShare(void) {
+    if (!sg_mixes || sg_phase != SGSingStemMixed) return 1;
+    double sum = 0;
+    for (int p = 0; p < kSGSingMashParts; p++) sum += SGSingEngineMashShare(sg_mixes, p);
+    return sum / kSGSingMashParts;
+}
+
 BOOL SGSingMashupPartOn(SGSingMixPart part) { return !(sg_off >> part & 1); }
 
 void SGSingMashupSetPartOn(SGSingMixPart part, BOOL on) {
@@ -862,7 +929,7 @@ BOOL SGSingMashupHasPart(SGSingMixPart part) { return sg_fourParts || part == SG
 BOOL SGSingMashupFromBase(SGSingMixPart part) { return sg_parts >> part & 1; }
 
 BOOL SGSingMashupSettled(SGSingMixPart part) {
-    return !sg_mixes || sg_phase != SGSingStemMixed || (SGSingEngineMashNow(sg_mixes) >> part & 1) == (sg_parts >> part & 1);
+    return !sg_mixes || sg_phase != SGSingStemMixed || fabs(SGSingEngineMashShare(sg_mixes, part) - (sg_parts >> part & 1)) < 0.05;
 }
 
 // `keeps`, for the next time these two meet.
@@ -880,6 +947,7 @@ static void setParts(unsigned parts, BOOL keeps) {
     dispatch_async(sg_queue, ^{
         if (sg_now != SGSingStemMixed) return;
         sg_hand = YES;
+        for (int p = 0; p < kSGSingMashParts; p++) SGSingEngineSetMashFade(sg_engine, p, p == kSGSingMashBass ? 0.05 : kByHand);
         setMask(parts, snap);
     });
     tell();
