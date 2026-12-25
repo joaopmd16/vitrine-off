@@ -80,3 +80,9 @@ feito à parte:
   pesos não entram neste repositório.
 - **Mashup:** o beta usa só o que já passou pelo motor do Karaokê, na memória. O ícone é nosso: ele pediu a cruz de pontos do
   stem.fm, que é o logo deles. As 4 partes precisam do Feature Beta ligado antes de pegar a base. Ideia para depois: escolher a segunda música sem mexer na fila.
+- **Mashup, o que ele achou no iPhone (25/12/2026, 05:13):** gostou da ideia, mas a sincronia não está boa. Ainda não começou, ele
+  quer mostrar antes, talvez na segunda (28/12):
+  - Não abrir em janela: as duas bolinhas ficam no lugar da capa do player, e as 4 abrem ali mesmo.
+  - Escolher a música do mashup pondo algo na fila.
+  - Batida melhor: ele diz que o StemFM usa uma IA. Avaliar um modelo de batida aberto, no lugar do `SGSingBeat.m`.
+  - Ele quer entrar na conta dele do StemFM no navegador, para ver como os mashups se comportam. A senha é ele quem digita.
