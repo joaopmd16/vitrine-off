@@ -185,18 +185,18 @@ static SGRCustomizePage *customizePage(BOOL popover) {
             return;
         }
         // None picked yet: the picker first, and the background stays as it is when that is canceled.
-        SGRPlayerBackgroundKind before = SGRPlayerBackground();
+        SGRPlayerBackgroundKind before = SGRPlayerBackgroundChosen();
         SGRPlayerPickPhoto(^{
             // A large picture takes a while, and a background chosen meanwhile stands.
-            if (SGRPlayerBackground() == before) picked(index);
+            if (SGRPlayerBackgroundChosen() == before) picked(index);
             [weakPage photoPicked];
         });
     };
     SGModRow *photo = SGActionRow(@"Change Photo…", nil, ^{ SGRPlayerPickPhoto(^{ SGRPlayerLandscapeBackgroundChanged(); }); });
-    photo.visible = ^BOOL { return backgroundUp() && SGRPlayerBackground() == SGRPlayerBackgroundPhoto; };
+    photo.visible = ^BOOL { return backgroundUp() && SGRPlayerBackgroundChosen() == SGRPlayerBackgroundPhoto; };
     SGModRow *animated = SGStatRow(@"A song without a moving cover shows Fluid", nil);
     animated.subtitle = @"While a moving cover plays, it takes the place of the still one";
-    animated.visible = ^BOOL { return backgroundUp() && SGRPlayerBackground() == SGRPlayerBackgroundAnimated; };
+    animated.visible = ^BOOL { return backgroundUp() && SGRPlayerBackgroundChosen() == SGRPlayerBackgroundAnimated; };
 
     NSArray<SGModRow *> *cover = SGRPlayerCoverRows(nil);
     for (SGModRow *row in cover) row.visible = ^BOOL { return !sideways && coverUp(); };

@@ -1009,6 +1009,32 @@ static NSArray<UIView *> *clearedViews(void) {
     return views;
 }
 
+// What the stem mode's own player stands in for: all but the header, the names with it.
+static NSHashTable<UIView *> *sg_stemmed;
+
+CGRect SGRPlayerStemsFade(BOOL faded) {
+    UIView *host = sg_host, *header = sg_header.viewIfLoaded;
+    if (!sg_stemmed) sg_stemmed = [NSHashTable weakObjectsHashTable];
+    if (!faded) {
+        for (UIView *view in sg_stemmed) view.alpha = 1;
+        [sg_stemmed removeAllObjects];
+        sg_floating.viewIfLoaded.alpha = sg_open || sg_clean ? 0 : 1;
+        return CGRectNull;
+    }
+    NSMutableArray<UIView *> *views = [clearedViews() mutableCopy];
+    [views removeObject:header];
+    UIView *stack = SGRFindByIdentifier(host, @"npv.bottomStackView", &kStackKey), *info = sg_info.viewIfLoaded;
+    // The title's row as one, with the ⋯ and the mix's slider that lie on it.
+    if (info && !info.hidden && info.alpha > 0.01) [views addObject:info];
+    for (UIView *view in views) {
+        if (view == stack) continue;
+        view.alpha = 0;
+        [sg_stemmed addObject:view];
+    }
+    sg_floating.viewIfLoaded.alpha = 0;
+    return header.window && !header.hidden ? SGFrameIn(header, host) : CGRectNull;
+}
+
 BOOL SGRPlayerClean(void) {
     return sg_clean;
 }

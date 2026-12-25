@@ -95,7 +95,6 @@ static SGSingStemPhase sg_now;       // sg_phase, here
 static unsigned sg_leaves;           // the generation the tail was of
 static double sg_loudOf;             // of the tail's instruments
 static float sg_tailNotes[12];
-static double sg_entered;            // where the bar of the new song it came in with begins
 static BOOL sg_hand;                 // sg_byHand, here
 static SGSingLeave sg_how;           // what asked for the way to the next song
 static BOOL sg_asked;                // the next song was asked for already, for this one's mark

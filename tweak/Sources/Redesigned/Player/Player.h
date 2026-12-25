@@ -61,7 +61,11 @@ typedef NS_ENUM(NSInteger, SGRPlayerBackgroundKind) {
     SGRPlayerBackgroundPhoto,      // a picture of the user's over black, nothing moving (PlayerPhoto.m)
 };
 // Applies at once (SGRPlayerMenuSetBackground).
+// The stem mode shows Still whatever is chosen (PlayerStems.m).
 SGRPlayerBackgroundKind SGRPlayerBackground(void);
+SGRPlayerBackgroundKind SGRPlayerBackgroundChosen(void);
+// The field shows this cover rather than Spotify's playing one, until nil: the stem mode hears a song on after Spotify has left it.
+void SGRPlayerFieldHoldArtwork(UIImage *image, NSString *identity);
 // The names of the choices, in order.
 NSArray<NSString *> *SGRPlayerBackgroundNames(void);
 // A small drawing of one, filling `size`, into the current context.

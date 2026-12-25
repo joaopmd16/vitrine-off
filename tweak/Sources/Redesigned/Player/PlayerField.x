@@ -19,6 +19,7 @@
 #import "Settings/SGModPage.h"
 #import "Redesigned/Kit/SGRKit.h"
 #import "Player.h"
+#import "Shared/Sing/Sing.h"
 #import "Redesigned/Theme/PlayerSkin.h"
 #import "Shared/AnimatedArtwork/AnimatedArtwork.h"
 
@@ -41,6 +42,10 @@ SGRArtworkField *SGRPlayerField(void) {
 }
 
 SGRPlayerBackgroundKind SGRPlayerBackground(void) {
+    return SGSingMashupNow() != SGSingMashupOff ? SGRPlayerBackgroundStill : SGRPlayerBackgroundChosen();
+}
+
+SGRPlayerBackgroundKind SGRPlayerBackgroundChosen(void) {
     NSInteger kind = SGInt(SGRKeyPlayerBackground, SGEnabled(SGRKeyPlayerMotion) ? SGRPlayerBackgroundColours : SGRPlayerBackgroundStill);
     return kind >= SGRPlayerBackgroundStill && kind <= SGRPlayerBackgroundPhoto ? kind : SGRPlayerBackgroundColours;
 }
@@ -82,9 +87,13 @@ static void followCover(UIImage *image, NSString *identity) {
     }];
 }
 
+static UIImage *sg_heldArtwork;
+static NSString *sg_heldIdentity;
+
 static void showArtwork(SGRArtworkField *field, BOOL animated) {
     NSString *identity = nil;
     UIImage *image = SGRNowPlayingArtwork(NULL, &identity);
+    if (sg_heldArtwork) image = sg_heldArtwork, identity = sg_heldIdentity;
     if (field && image) [field setArtwork:image identity:identity animated:animated];
     followCover(image, identity);
 }
@@ -105,6 +114,13 @@ void SGRPlayerFieldSetBackground(SGRArtworkField *field, SGRPlayerBackgroundKind
     }
     field.photo = background == SGRPlayerBackgroundPhoto ? SGRPlayerPhoto() : nil;
     if (!black) field.solidBlack = NO;
+}
+
+void SGRPlayerFieldHoldArtwork(UIImage *image, NSString *identity) {
+    if (image == sg_heldArtwork) return;
+    sg_heldArtwork = image;
+    sg_heldIdentity = [identity copy];
+    showArtwork(sg_field, YES);
 }
 
 void SGRPlayerFieldApplyBackground(void) {

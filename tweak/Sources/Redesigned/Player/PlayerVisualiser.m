@@ -519,7 +519,7 @@ void SGRPlayerVisualiserUpdate(void) {
 #pragma mark - the ⋯ menu's switch
 
 void SGRPlayerMenuSetBackground(SGRPlayerBackgroundKind kind) {
-    SGRPlayerBackgroundKind current = SGRPlayerBackground();
+    SGRPlayerBackgroundKind current = SGRPlayerBackgroundChosen();
     if (kind < SGRPlayerBackgroundStill || kind > SGRPlayerBackgroundPhoto || kind == current) return;
     SGSetInt(SGRKeyPlayerBackground, kind);
     if (!SGRedesignedUI()) return;   // picked before the restart that brings the redesign: there is no player of its own yet

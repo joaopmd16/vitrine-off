@@ -191,18 +191,18 @@ static const CGFloat kCardPadding = 16, kCoverSide = 64;
 // The card on screen with Animated and no clip in it: one is looked up, and shown once it is in.
 - (void)didMoveToWindow {
     [super didMoveToWindow];
-    if (self.window && !_motion && SGRPlayerBackground() == SGRPlayerBackgroundAnimated) [self reloadBackgroundAnimated:NO];
+    if (self.window && !_motion && SGRPlayerBackgroundChosen() == SGRPlayerBackgroundAnimated) [self reloadBackgroundAnimated:NO];
 }
 
 // The background chosen, read again; a new one crosses over when animated. The clip is the one playing, or
 // looked up, when this is called: a track changed while the page shows keeps the last one until the page
 // appears again. A clip is looked up only while the card is in a window.
 - (void)reloadBackgroundAnimated:(BOOL)animated {
-    SGRPlayerBackgroundKind kind = SGRPlayerBackground();
+    SGRPlayerBackgroundKind kind = SGRPlayerBackgroundChosen();
     __weak SGRPlayerShowcase *weakSelf = self;
     void (^arrived)(void) = !self.window ? nil : ^{
         SGRPlayerShowcase *showcase = weakSelf;
-        if (showcase.window && !showcase->_motion && SGRPlayerBackground() == SGRPlayerBackgroundAnimated) [showcase reloadBackgroundAnimated:YES];
+        if (showcase.window && !showcase->_motion && SGRPlayerBackgroundChosen() == SGRPlayerBackgroundAnimated) [showcase reloadBackgroundAnimated:YES];
     };
     void (^apply)(void) = ^{
         SGRPlayerFieldSetBackground(self->_field, kind);
@@ -227,7 +227,7 @@ static const CGFloat kCardPadding = 16, kCoverSide = 64;
 
 // The page was the first to ask for the picture, which is read off the main thread.
 - (void)photoLoaded {
-    if (SGRPlayerBackground() == SGRPlayerBackgroundPhoto) [self reloadBackgroundAnimated:YES];
+    if (SGRPlayerBackgroundChosen() == SGRPlayerBackgroundPhoto) [self reloadBackgroundAnimated:YES];
 }
 
 // The clip runs from the card's top at its width, as in the player, and its blur comes in from the
@@ -315,7 +315,7 @@ SGModRow *SGRLyricsHideRow(void) {
 
 UIViewController *SGRPlayerSettingsPage(NSArray *beforeControls, id onPlayer, NSArray *more) {
     SGModRow *lowData = SGOptionRow(@"Download in Low Data Mode", @"Up to about 7 MB a song", SGKeyMotionLowData);
-    lowData.visible = ^BOOL { return SGRPlayerBackground() == SGRPlayerBackgroundAnimated; };
+    lowData.visible = ^BOOL { return SGRPlayerBackgroundChosen() == SGRPlayerBackgroundAnimated; };
     SGModRow *sources = SGMotionSourcesRow();
     sources.visible = lowData.visible;
 
@@ -332,18 +332,18 @@ UIViewController *SGRPlayerSettingsPage(NSArray *beforeControls, id onPlayer, NS
     ];
     // Animated and the Visualizer are over the same Fluid, with the same values.
     for (SGModRow *row in fluid) row.visible = ^BOOL {
-        SGRPlayerBackgroundKind kind = SGRPlayerBackground();
+        SGRPlayerBackgroundKind kind = SGRPlayerBackgroundChosen();
         return kind == SGRPlayerBackgroundFluid || kind == SGRPlayerBackgroundAnimated || kind == SGRPlayerBackgroundVisualiser;
     };
     // The Visualizer holds it still.
     fluid.firstObject.visible = ^BOOL {
-        return SGRPlayerBackground() == SGRPlayerBackgroundFluid || SGRPlayerBackground() == SGRPlayerBackgroundAnimated;
+        return SGRPlayerBackgroundChosen() == SGRPlayerBackgroundFluid || SGRPlayerBackgroundChosen() == SGRPlayerBackgroundAnimated;
     };
 
     SGModRow *choosePhoto = SGActionRow(@"Choose photo", @"Shown behind the whole player", ^{
         SGRPlayerPickPhoto(^{ [[(SGRPlayerPage *)weakPage showcase] reloadBackgroundAnimated:YES]; });
     });
-    choosePhoto.visible = ^BOOL { return SGRPlayerBackground() == SGRPlayerBackgroundPhoto; };
+    choosePhoto.visible = ^BOOL { return SGRPlayerBackgroundChosen() == SGRPlayerBackgroundPhoto; };
     SGModRow *choruses = SGSwitchRow(@"Show choruses", nil, SGRKeyPlayerChoruses);
     choruses.info = @"Marks each chorus on the progress bar and adds a button that goes to the next one, only for songs whose lyrics name the chorus.";
     choruses.changed = ^(BOOL on) { SGRChorusRead(); };

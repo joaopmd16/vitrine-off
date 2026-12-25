@@ -7,6 +7,7 @@
 //     PlayerMixSlider.m   the horizontal slider in the title row and beside the lyrics
 // Threading: main thread only.
 #import <UIKit/UIKit.h>
+#import "Shared/Sing/Sing.h"
 
 @class SGRGlyphButton;
 
@@ -39,11 +40,27 @@ void SGRPlayerMixRefreshSliders(void);   // the horizontal ones alone
 // The stem mode's button for the header (PlayerMashup.m), its taps its own.
 SGRGlyphButton *SGRPlayerMakeMashupButton(void);
 UIImage *SGRMashupSign(void);                  // the two circles that cross, a template
+// The stem mode's bar (PlayerStemBar.m): the song's stretch, with the next song's cover where that one comes in. Told where the
+// sound is ten times a second.
+@interface SGRStemBar : UIView <UIGestureRecognizerDelegate>
+@property (nonatomic, strong) UIImage *nextCover;
+@property (nonatomic, copy) NSString *nextName;   // nil with no next song: no mark
+@property (nonatomic, strong) UIColor *nextColor;
+- (void)showBar:(SGSingStemBar)bar paused:(BOOL)paused;
+@end
 // The stem mode in the cover's place (PlayerStems.m): on or off; laid out with the player's view, nil for the one laid out last, and
 // put away while the lyrics are open; and looked at again.
 void SGRPlayerStemsTurn(BOOL on);
 void SGRPlayerStemsLayout(UIView *host);
 void SGRPlayerStemsRefresh(void);
+// The disc of the song that plays, for the cover's stand-in as the player opens and closes (PlayerMorph.x), CGRectNull with none;
+// and out of sight while that flies.
+CGRect SGRPlayerStemsDiscIn(UIView *view);
+void SGRPlayerStemsSetDiscHidden(BOOL hidden);
+void SGRPlayerStemsToggleParts(void);
+// Spotify's controls and title faded under the stem mode's own, on every layout pass, or back; answers the header's row, which
+// stays, in the player's coordinates, CGRectNull with none (PlayerLyrics.x).
+CGRect SGRPlayerStemsFade(BOOL faded);
 // The stem mode offered at all or not, from the player's menu: off, its button, the mic and the sliders are gone and Karaoke
 // with them, until it is on again.
 BOOL SGRPlayerStemMode(void);

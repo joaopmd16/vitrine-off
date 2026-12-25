@@ -29,6 +29,7 @@
 #import "Redesigned/Kit/SGRKit.h"
 #import "Redesigned/NowPlayingBar/NowPlayingBar.h"
 #import "Player.h"
+#import "PlayerMix.h"
 #import "Redesigned/Theme/PlayerSkin.h"
 #import "Core/SGLegacyGlass.h"
 #import "Redesigned/Navbar/Navbar.h"
@@ -295,6 +296,8 @@ static void syncHostLayer(CALayer *dst, CALayer *src) {
 
 // Where the cover lands in Spotify's player. A player style (Theme/PlayerSkin.h) prints, sinks or turns it, so none flies there.
 static CGRect coverTarget(UIView *overlay) {
+    CGRect disc = SGRPlayerStemsDiscIn(overlay);
+    if (!CGRectIsNull(disc)) return disc;
     return SGRPlayerSkinShowing() ? CGRectNull : SGRPlayerCoverFrameIn(overlay);
 }
 
@@ -769,11 +772,11 @@ static CGRect coverTarget(UIView *overlay) {
             CGRect from = CGRectOffset(self->_barArtwork, -self->_card.origin.x, -self->_card.origin.y);
             // Hold whichever cover target is visible hidden while the stand-in flies.
             if (lyricsOpen) {
-                if (self->_coverHidden) { SGRPlayerSetCoverHidden(NO); self->_coverHidden = NO; }
+                if (self->_coverHidden) { SGRPlayerSetCoverHidden(NO); SGRPlayerStemsSetDiscHidden(NO); self->_coverHidden = NO; }
                 if (!self->_lyricsThumbHidden) { SGRPlayerSetLyricsThumbHidden(YES); self->_lyricsThumbHidden = YES; }
             } else {
                 if (self->_lyricsThumbHidden) { SGRPlayerSetLyricsThumbHidden(NO); self->_lyricsThumbHidden = NO; }
-                if (!self->_coverHidden) { SGRPlayerSetCoverHidden(YES); self->_coverHidden = YES; }
+                if (!self->_coverHidden) { SGRPlayerSetCoverHidden(YES); SGRPlayerStemsSetDiscHidden(YES); self->_coverHidden = YES; }
             }
             if (CGRectIsNull(coverInPlayer)) {
                 static dispatch_once_t missingCoverOnce;
@@ -795,7 +798,11 @@ static CGRect coverTarget(UIView *overlay) {
                 // Interpolate from the bar artwork's shape to the active player target (8pt lyrics thumbnail vs the scaled cover).
                 CGFloat barRadius = SGRNowPlayingArtworkCornerRadius(from.size.width);
                 CGFloat targetRadius = (lyricsOpen ? SGRRadiusCover : SGRPlayerCoverRadius() * SGRPlayerCoverScale()) * scale;
+                // Onto the stem mode's disc it lands round.
+                BOOL round = !lyricsOpen && !CGRectIsNull(SGRPlayerStemsDiscIn(self->_overlay));
+                if (round) targetRadius = to.size.width / 2;
                 self->_cover.layer.cornerRadius = lerp(barRadius, targetRadius, t) / coverAvgScale;
+                self->_cover.layer.cornerCurve = round ? kCACornerCurveCircular : kCACornerCurveContinuous;
                 // When lyrics are open, the 72pt thumbnail stays visible even over animated artwork unless controls auto-hid it.
                 BOOL hidesAtTop = lyricsOpen ? !SGRPlayerLyricsThumbShown() : SGRPlayerMotionShowing();
                 self->_cover.alpha = hidesAtTop ? 1 - ramp(0.6, 1, t) : 1;
@@ -845,7 +852,7 @@ static CGRect coverTarget(UIView *overlay) {
     [_cover removeFromSuperview];
     [_coverHost removeFromSuperview];
     [CATransaction commit];
-    if (_coverHidden) SGRPlayerSetCoverHidden(NO);
+    if (_coverHidden) SGRPlayerSetCoverHidden(NO), SGRPlayerStemsSetDiscHidden(NO);
     if (_lyricsThumbHidden) SGRPlayerSetLyricsThumbHidden(NO);
     _coverHidden = NO;
     _lyricsThumbHidden = NO;

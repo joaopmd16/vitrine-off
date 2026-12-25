@@ -139,7 +139,7 @@ static NSArray<NSString *> *backgroundNotes(void) {
 }
 
 SGModRow *SGRPlayerBackgroundRow(void (^picked)(void)) {
-    SGModRow *row = SGPictureRow(@"Background", SGRPlayerBackgroundNames(), ^NSInteger { return SGRPlayerBackground(); },
+    SGModRow *row = SGPictureRow(@"Background", SGRPlayerBackgroundNames(), ^NSInteger { return SGRPlayerBackgroundChosen(); },
                                  ^(NSInteger index) {
                                      SGRPlayerMenuSetBackground((SGRPlayerBackgroundKind)index);
                                      picked();

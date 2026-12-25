@@ -39,7 +39,7 @@ static void fade(CGRect frame, UIColor *top, UIColor *bottom) {
 
 // Over the background picked, which it is the only style to show. A clip hides the cover, as in the player.
 static void standard(CGSize card) {
-    SGRPlayerBackgroundKind background = SGRPlayerBackground();
+    SGRPlayerBackgroundKind background = SGRPlayerBackgroundChosen();
     SGRPlayerBackgroundDraw(background, card);
     if (background != SGRPlayerBackgroundAnimated) fade(at(card, 14, 14, 72, 62), rgb(0x6A55C8), rgb(0xEE7E5C));
     UIColor *white = UIColor.whiteColor;
@@ -156,6 +156,6 @@ SGModRow *SGRPlayerStyleRow(void) {
                                  },
                                  ^UIImage *(NSInteger index, CGSize size) { return SGRPlayerStylePicture((SGRPlayerStyle)index, size); });
     row.subtitle = @"For songs on an upright iPhone. The lyrics page and everything else keep the Standard player";
-    row.pictureState = ^NSString * { return @(SGRPlayerBackground()).stringValue; };
+    row.pictureState = ^NSString * { return @(SGRPlayerBackgroundChosen()).stringValue; };
     return row;
 }

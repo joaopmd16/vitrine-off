@@ -624,8 +624,30 @@ static UIAction *lyricsSwitchItem(void) {
     return item;
 }
 
+// What the stem mode's player has no button for (PlayerStems.m).
+static UIMenu *stemItems(void) {
+    static char kShuffleKey, kRepeatKey;
+    UIView *host = SGRPlayerSpotifyView();
+    UIView *shuffle = SGRFindByIdentifier(host, @"Components.UI.ShuffleButton", &kShuffleKey), *repeat = SGRFindByIdentifier(host, @"Nowplaying-RepeatButton", &kRepeatKey);
+    SPTPlayerOptions *options = SGPlayerState().options;
+    // After the menu has closed: some of these bring up a screen of their own.
+    UIAction *(^item)(NSString *, NSString *, BOOL, void (^)(void)) = ^UIAction *(NSString *title, NSString *glyph, BOOL on, void (^does)(void)) {
+        UIAction *action = [UIAction actionWithTitle:title image:symbol(glyph) identifier:nil handler:^(__unused UIAction *picked) { dispatch_async(dispatch_get_main_queue(), does); }];
+        action.state = on ? UIMenuElementStateOn : UIMenuElementStateOff;
+        return action;
+    };
+    NSMutableArray<UIMenuElement *> *items = [NSMutableArray array];
+    [items addObject:item(SGL(@"Parts"), @"circle.grid.cross", NO, ^{ SGRPlayerStemsToggleParts(); })];
+    if (SGRPlayerLyricsAvailable()) [items addObject:item(SGL(@"Lyrics"), @"quote.bubble", NO, ^{ SGRPlayerToggleLyrics(); })];
+    [items addObject:item(SGL(@"Devices"), @"airplayaudio", NO, ^{ SGRPlayerOpenConnect(); })];
+    if (shuffle) [items addObject:item(SGL(@"Shuffle"), @"shuffle", options.shufflingContext, ^{ SGRActivate(shuffle); })];
+    if (repeat) [items addObject:item(SGL(@"Repeat"), options.repeatingTrack ? @"repeat.1" : @"repeat", options.repeatingContext || options.repeatingTrack, ^{ SGRActivate(repeat); })];
+    return [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:items];
+}
+
 static NSArray<UIMenuElement *> *playerItems(UIView *more) {
     NSMutableArray<UIMenuElement *> *items = [NSMutableArray arrayWithObject:soundMenu(more)];
+    if (SGSingMashupNow() != SGSingMashupOff && !SGRPlayerLyricsOpen()) [items insertObject:stemItems() atIndex:0];
     [items addObject:sleepTimerMenu()];
     [items addObject:SGRPlayerCustomizeItem(more)];
     UIAction *line = lyricsSwitchItem();
