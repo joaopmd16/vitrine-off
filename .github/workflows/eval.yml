@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: {ref: d70c44c05d8c1d4180ed278b5a066085133eb275, persist-credentials: false, path: src}
+        with: {ref: 49dd03977c88e44b4e597673a3b171d5091988de, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -28,7 +28,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: {ref: d70c44c05d8c1d4180ed278b5a066085133eb275, persist-credentials: false, path: src}
+        with: {ref: 49dd03977c88e44b4e597673a3b171d5091988de, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
@@ -41,4 +41,4 @@ jobs:
       - run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
           src/harness/sing/stems/build.sh "$PWD/model"
-          src/harness/sing/build/stems/stems 2>&1 | sed 's/^/STEMS /'
+          src/harness/sing/build/stems/stems 2>&1 | sed "s/^/STEMS /"
