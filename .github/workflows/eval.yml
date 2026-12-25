@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 1cdeea55ec6ae5d9f32391d925e48c4342b554e0, persist-credentials: false, path: src}
+        with: {ref: 457a49ba1d55e18e434145e4138426af902708a3, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -23,21 +23,3 @@ jobs:
             [ ${PIPESTATUS[0]} -eq 0 ] || { echo "BAD $f"; bad=1; }
           done
           exit $bad
-  beat:
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v5
-        with: {ref: 1cdeea55ec6ae5d9f32391d925e48c4342b554e0, persist-credentials: false, path: src}
-      - uses: actions/checkout@v5
-        with: {persist-credentials: false, path: me}
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.11'}
-      - run: |
-          sudo apt-get install -y -q ffmpeg >/dev/null
-          pip -q install 'numpy<2.3' librosa soundfile
-          curl -sL -o m.zip https://zenodo.org/records/3270814/files/MUSDB18-7-STEMS.zip && mkdir mus && unzip -q m.zip -d mus
-          cp src/tweak/Sources/Shared/Sing/SGSingBeat.m b.c; cp src/tweak/Sources/Shared/Sing/SGSingBeat.h .
-          gcc -O2 -shared -fPIC -o b.so b.c -lm
-          cd me; for x in "b8 100" "b8k 1000" "b8l 20"; do set -- $x; gcc -O2 -DLOGK=$2 -shared -fPIC -o ../$1.so b8.c -lm; done; cd ..
-          python me/beat.py
