@@ -1,4 +1,4 @@
-// See SGSingBeat.h. The beat: how much louder each of three bands gets, a hundred times a second, compared with itself a beat
+// See SGSingBeat.h. The beat: how much louder each of eight bands gets, two hundred times a second, compared with itself a beat
 // later, then beats laid over it at every tempo and offset nearby. The notes: how strongly each of four octaves of semitones rings.
 // The loop: short pieces of it, each taken where it best carries on the one before, laid over one another at the new pace.
 #include <math.h>
@@ -6,7 +6,8 @@
 #include <string.h>
 #include "SGSingBeat.h"
 
-enum { kEnvelopeRate = 200, kBands = 3 };
+enum { kEnvelopeRate = 200, kBands = 8 };
+static const float kEar = 20;   // how much the quiet counts: of 5 s of 144 songs less their vocals, 20 told the tempo best
 static const double kSlowest = 62, kFastest = 190, kUsual = 112, kSpread = 0.55;   // beats a minute, and octaves
 
 static float at(const float *values, int count, double place) {
@@ -62,28 +63,34 @@ bool SGSingHearPulse(const float *mono, uint64_t frames, double rate, double nea
     float *rises = calloc((size_t)count * 2, sizeof(float));
     if (!rises) return false;
     float *bass = rises + count;
-    // Three bands by two gentle filters: under 150 Hz, up to 2.5 kHz, and over it.
-    float lowBy = (float)(1 - exp(-2 * M_PI * 150 / rate)), midBy = (float)(1 - exp(-2 * M_PI * 2500 / rate));
-    float low = 0, low2 = 0, mid = 0, before[kBands] = {0};
+    // Eight bands, two octave filters in a row each: how much louder each gets, by ear (a log that lets the quiet be).
+    double c[kBands][3], state[kBands][4] = {{0}};
+    float before[kBands] = {0};
+    for (int b = 0; b < kBands; b++) {
+        double w = 2 * M_PI * 60 * pow(2, b * 0.95) / rate, alpha = sin(w) / 2.0, by = 1 + alpha;
+        c[b][0] = alpha / by, c[b][1] = -2 * cos(w) / by, c[b][2] = (1 - alpha) / by;
+    }
     double loud = 0;
     for (int i = 0; i < count; i++) {
         uint64_t from = (uint64_t)(i * hop), to = (uint64_t)((i + 1) * hop);
         double power[kBands] = {0};
         for (uint64_t f = from; f < to; f++) {
-            float x = mono[f];
-            low += (x - low) * lowBy;
-            low2 += (low - low2) * lowBy;
-            mid += (x - mid) * midBy;
-            float parts[kBands] = {low2, mid - low, x - mid};
-            for (int b = 0; b < kBands; b++) power[b] += parts[b] * parts[b];
+            double x = mono[f];
             loud += x * x;
+            for (int b = 0; b < kBands; b++) {
+                // A band pass: y = a (x - x2) - b1 y1 - b2 y2, kept as two sums.
+                double y = c[b][0] * x + state[b][0];
+                state[b][0] = -c[b][1] * y + state[b][1];
+                state[b][1] = -c[b][0] * x - c[b][2] * y;
+                power[b] += y * y;
+            }
         }
         for (int b = 0; b < kBands; b++) {
-            float level = log10f((float)(power[b] / (to - from)) + 1e-7f);
+            float level = log1pf(kEar * (float)sqrt(power[b] / (to - from)));
             float rise = i ? fmaxf(0, level - before[b]) : 0;
             before[b] = level;
             rises[i] += rise;
-            if (!b) bass[i] = rise;
+            if (b < 2) bass[i] += rise;
         }
     }
     if (loud / frames < 1e-7) {

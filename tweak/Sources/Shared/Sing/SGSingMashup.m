@@ -3,9 +3,10 @@
 //
 //     1. Gathering. What the engine separates is taken as it comes in, and its beat is heard (SGSingBeat.h). Eight bars
 //        from the first beat of one are the base; then Spotify is asked for the next song.
-//     2. On. Each song's beat is heard in the first five seconds, which the engine reads ahead while what plays waits. The base
-//        is stretched to it and shifted by up to three semitones, and goes round under the vocals. The beat is heard again
-//        every few seconds and the base slid to it.
+//     2. On. Each song's beat is heard in its first four seconds without the vocals, which tell the beat worst, separated
+//        ahead while what plays waits. The base is stretched to it and shifted by up to three semitones, and goes round under
+//        the vocals. The beat is heard again every few seconds and the base slid to it; once, ten seconds in, the tempo is
+//        asked afresh, and the base made anew if it was wrong.
 //
 // Everything is in memory and gone with the mashup; nothing is saved.
 //
@@ -18,7 +19,7 @@
 static const double kEvery = 0.1;
 static const double kMostGathered = 31, kFirstHeard = 10;   // seconds of the first song kept, and before its beat is first heard
 static const int kBeats = 32;                               // eight bars
-static const double kHeardIn = 5, kHeardAgain = 3, kHeardOver = 12;   // seconds of a song: for its first beat, between looks, and over
+static const double kHeardIn = 4.2, kHeardAgain = 3, kHeardOver = 12, kHeardAfresh = 10;   // seconds of a song: for its first beat, between looks, over, and for the second
 static const double kGivesUp = 40;                          // seconds with nothing separated
 
 NSNotificationName const SGSingMashupDidChangeNotification = @"SGSingMashupDidChange";
@@ -49,8 +50,8 @@ static SGSingPulse sg_loopPulse;
 static double sg_loopLoud;
 static SGSingBase *sg_base;
 static NSMutableArray<NSDictionary *> *sg_old;   // bases let go of: freed once the engine has
-// The song being sung, from the position `start` on: mono from `from`, `heard` frames of it; `based` once it has its base.
-static struct { unsigned generation; BOOL begun, based; uint64_t start, from, heard, looked; int misses; } sg_song;
+// The song being sung, from the position `start` on: its instruments in mono from `from`, `heard` frames of it; `based` once it has its base.
+static struct { unsigned generation; BOOL begun, based, afresh; uint64_t start, from, heard, looked; int misses; } sg_song;
 static float *sg_mono;
 
 static double loudness(const float *values, uint64_t count) {
@@ -224,11 +225,11 @@ static void follow(SGSingEnginePlace at) {
     }
     if (!sg_song.begun) return;
     uint64_t most = (uint64_t)(kHeardOver * sg_rate);
-    static float room[2][8192];
-    while (at.written > sg_song.from + sg_song.heard) {
-        uint64_t next = sg_song.from + sg_song.heard, count = MIN(at.written - next, 8192);
-        float *song[2] = {room[0], room[1]};
-        if (!SGSingEngineCopy(sg_engine, at.generation, next, count, song, NULL)) {
+    static float room[4][8192];
+    while (at.ready > sg_song.from + sg_song.heard) {
+        uint64_t next = sg_song.from + sg_song.heard, count = MIN(at.ready - next, 8192);
+        float *song[2] = {room[0], room[1]}, *vocals[2] = {room[2], room[3]};
+        if (!SGSingEngineCopy(sg_engine, at.generation, next, count, song, vocals)) {
             // Behind the rings: it hears on from what plays.
             if (SGSingEngineWhere(sg_engine).generation == at.generation) sg_song.from = at.played, sg_song.heard = 0, sg_song.looked = 0;
             return;
@@ -240,7 +241,7 @@ static void follow(SGSingEnginePlace at) {
             sg_song.from += gone;
             sg_song.heard -= gone;
         }
-        for (uint64_t i = 0; i < count; i++) sg_mono[sg_song.heard + i] = (room[0][i] + room[1][i]) / 2;
+        for (uint64_t i = 0; i < count; i++) sg_mono[sg_song.heard + i] = (room[0][i] - room[2][i] + room[1][i] - room[3][i]) / 2;
         sg_song.heard += count;
         sg_song.looked += count;
     }
@@ -248,6 +249,13 @@ static void follow(SGSingEnginePlace at) {
     if (sg_song.heard < kHeardIn * sg_rate || (!first && sg_song.looked < kHeardAgain * sg_rate)) return;
     SGSingPulse pulse;
     sg_song.looked = 0;
+    if (!first && !sg_song.afresh && sg_song.heard >= kHeardAfresh * sg_rate) {
+        sg_song.afresh = YES;
+        if (!SGSingHearPulse(sg_mono, sg_song.heard, sg_rate, 0, &pulse)) return;
+        if (fabs(log2(SGSingFoldPeriod(pulse.period, sg_base->period) / sg_base->period)) > 0.02) firstBase(pulse);
+        else sg_song.looked = (uint64_t)(kHeardAgain * sg_rate);   // right: slid to at the next tick
+        return;
+    }
     if (!SGSingHearPulse(sg_mono, sg_song.heard, sg_rate, first ? 0 : sg_base->period, &pulse)) return;
     if (first) firstBase(pulse);
     else settle(pulse, sg_song.from);
