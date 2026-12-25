@@ -78,7 +78,8 @@ static OSStatus pull(void *context, UInt32 frames, float *left, float *right, UI
     int track = atomic_load(&sg_track);
     unsigned long at = atomic_load(&sg_place);
     UInt32 i = 0;
-    for (; i < frames && (double)at < sg_decoded; i++, at++) left[i] = right[i] = sg_sound[track][at];
+    // A decoded song is hardly ever exactly 0, as these are between two beats: a noise 90 dB down.
+    for (; i < frames && (double)at < sg_decoded; i++, at++) left[i] = right[i] = sg_sound[track][at] + (at & 1 ? 3e-5f : -3e-5f);
     // As Spotify was heard to do on an iPhone (2026-12-25): read faster than it decodes, it hands over zeros and says nothing.
     if (sounding) *sounding = frames;
     for (; i < frames; i++) left[i] = right[i] = 0;
