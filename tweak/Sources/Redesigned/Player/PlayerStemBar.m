@@ -184,11 +184,16 @@ static UIImageView *roundCover(void) {
     _pill.bounds = CGRectMake(0, 0, width, kPillHeight);
     _pill.center = CGPointMake(x + width / 2, kPillTop + kPillHeight / 2);
     SGRGlassCapsuleInside(_pill, &kPillKey, CGSizeMake(width, kPillHeight), NO);
-    _cover.frame = CGRectMake(8, (kPillHeight - kPillCover) / 2, kPillCover, kPillCover);
     CGFloat text = 8 + kPillCover + 9, right = 38;
-    _says.frame = CGRectMake(text, 7, width - text - right, 15);
-    _name.frame = CGRectMake(text, 22, width - text - right, 19);
-    _left.frame = CGRectMake(width - right - 4, 0, right - 10, kPillHeight);
+    BOOL mirrored = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    void (^put)(UIView *, CGFloat, CGFloat, CGFloat, CGFloat) = ^(UIView *view, CGFloat from, CGFloat top, CGFloat wide, CGFloat high) {
+        view.frame = CGRectMake(mirrored ? width - from - wide : from, top, wide, high);
+    };
+    put(_cover, 8, (kPillHeight - kPillCover) / 2, kPillCover, kPillCover);
+    put(_says, text, 7, width - text - right, 15);
+    put(_name, text, 22, width - text - right, 19);
+    put(_left, width - right - 4, 0, right - 10, kPillHeight);
+    _left.textAlignment = mirrored ? NSTextAlignmentLeft : NSTextAlignmentRight;
     for (UIView *view in @[_cover, _says, _name, _left]) [_pill bringSubviewToFront:view];
 }
 

@@ -416,7 +416,7 @@ static const float kHatFrom = 5000, kHatWhole = 7500, kHatWeight = 0.3f;
         if (_fast == fast) _stats.fastFailed = true;
         _stats.fallbacks++;
         os_unfair_lock_unlock(&_lock);
-        SGLog(@"sing: the %@ copy failed a window (%@), and is not used again%@", fastName, fastError.localizedDescription, slow ? @": it is done on the CPU's" : @"");
+        SGLog(@"sing: the %@ copy failed a window (%@), and is not used again%@", fastName, SGErrorCode(fastError), slow ? @": it is done on the CPU's" : @"");
         if (!slow) {
             if (error) *error = fastError;
             return NO;
@@ -443,7 +443,7 @@ static const float kHatFrom = 5000, kHatWhole = 7500, kHatWeight = 0.3f;
     }
     NSError *theirs;
     if ([_partsNow answerLeft:_restLeft right:_restRight error:&theirs]) return YES;
-    SGLog(@"sing: the model for the drums and the bass failed a window (%@), so it is left out from here on", theirs.localizedDescription);
+    SGLog(@"sing: the model for the drums and the bass failed a window (%@), so it is left out from here on", SGErrorCode(theirs));
     _partsNow = nil;
     [self setParts:nil];
     return YES;

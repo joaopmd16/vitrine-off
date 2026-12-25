@@ -17,6 +17,7 @@ static NSDictionary<NSString *, id> *shapes(void) {
         NSDictionary *blocked = @{@"uri": kText, @"name": kText, @"artist": kText, @"isrc": kText};
         NSDictionary *menuRow = @{@"title": kText, @"subtitle": kText, @"identifier": kText, @"enabled": kNumber, @"checked": kNumber};
         shapes = @{
+            @"spotifyglass.sing.stem.pairs": @{@"*": kNumber},
             @"spotifyglass.navbar.layout": @[tab],
             @"spotifyglass.navbar.split": @[kText],
             @"spotifyglass.redesign.navbar.layout": @[tab],

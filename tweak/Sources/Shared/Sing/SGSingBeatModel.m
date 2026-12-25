@@ -25,7 +25,7 @@ static MLModel *model(void) {
     }
     if (!sg_model) {
         sg_missing = YES;
-        SGLog(@"beat: no model (%@), so the beat is heard without it", error.localizedDescription);
+        SGLog(@"beat: no model (%@), so the beat is heard without it", SGErrorCode(error));
     }
     return sg_model;
 }
@@ -171,7 +171,7 @@ BOOL SGSingBeatModelHear(const float *song, uint64_t frames, double rate, SGSing
         told = YES;
         MLMultiArray *beat = [heard featureValueForName:@"beat"].multiArrayValue, *first = [heard featureValueForName:@"downbeat"].multiArrayValue;
         if (!beat || !first || !chances(beat, beats) || !chances(first, firsts)) {
-            SGLog(@"beat: the model failed: %@", error.localizedDescription ?: @"an answer in another shape");
+            SGLog(@"beat: the model failed: %@", SGErrorCode(error) ?: @"an answer in another shape");
             return NO;
         }
     }

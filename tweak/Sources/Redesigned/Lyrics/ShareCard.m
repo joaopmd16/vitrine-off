@@ -157,7 +157,7 @@ static void firstFrame(NSURL *file, void (^done)(UIImage *frame)) {
     generator.maximumSize = CGSizeMake(kStoryWidth, kStoryHeight);
     [generator generateCGImageAsynchronouslyForTime:kCMTimeZero completionHandler:^(CGImageRef image, CMTime actual, NSError *error) {
         UIImage *frame = image ? [UIImage imageWithCGImage:image] : nil;
-        if (!frame) SGLog(@"lyrics: no frame of the Canvas for the card: %@", error.localizedDescription);
+        if (!frame) SGLog(@"lyrics: no frame of the Canvas for the card: %@", SGErrorCode(error));
         dispatch_async(dispatch_get_main_queue(), ^{ done(frame); });
     }];
 }

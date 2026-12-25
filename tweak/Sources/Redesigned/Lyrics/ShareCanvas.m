@@ -44,7 +44,7 @@ static void loadVideo(NSURL *file, void (^done)(AVURLAsset *asset, AVAssetTrack 
         AVAssetTrack *track = tracks.firstObject;
         CGSize size = track ? track.naturalSize : CGSizeZero;
         BOOL usable = size.width >= 1 && size.height >= 1 && CMTimeGetSeconds(track.timeRange.duration) >= kLeastLoop;
-        if (!usable) SGLog(@"share canvas: no video in %@ (%@)", file.lastPathComponent, error.localizedDescription);
+        if (!usable) SGLog(@"share canvas: no video in %@ (%@)", file.lastPathComponent, SGErrorCode(error));
         done(asset, usable ? track : nil);
     }];
 }
@@ -415,7 +415,7 @@ static BOOL writePass(AVAsset *asset, AVAssetTrack *track, Parts parts, SGRShare
         }
     }
     BOOL whole = !more || reader.status == AVAssetReaderStatusCompleted;
-    if (ok && !whole) SGLog(@"share canvas: reading stopped: %@", reader.error.localizedDescription);
+    if (ok && !whole) SGLog(@"share canvas: reading stopped: %@", SGErrorCode(reader.error));
     [reader cancelReading];
     return ok && any && whole;
 }
@@ -467,7 +467,7 @@ static void writeVideo(AVAsset *asset, AVAssetTrack *track, UIImage *backdrop, U
     CGImageRelease(parts.backdrop);
     CGPathRelease(parts.inside);
     if (!ok) {
-        SGLog(@"share canvas: not written: %@", writer.error.localizedDescription);
+        SGLog(@"share canvas: not written: %@", SGErrorCode(writer.error));
         if (writer.status == AVAssetWriterStatusWriting) [writer cancelWriting];
         done(NO);
         return;
@@ -476,7 +476,7 @@ static void writeVideo(AVAsset *asset, AVAssetTrack *track, UIImage *backdrop, U
     [writer endSessionAtSourceTime:CMTimeMakeWithSeconds(passes * length, kScale)];
     [writer finishWritingWithCompletionHandler:^{
         BOOL written = writer.status == AVAssetWriterStatusCompleted;
-        if (!written) SGLog(@"share canvas: not finished: %@", writer.error.localizedDescription);
+        if (!written) SGLog(@"share canvas: not finished: %@", SGErrorCode(writer.error));
         done(written);
     }];
 }

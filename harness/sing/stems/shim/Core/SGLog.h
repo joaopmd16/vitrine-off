@@ -3,3 +3,7 @@
 #import <Foundation/Foundation.h>
 
 #define SGLog(fmt, ...) fprintf(stderr, "  log   %s\n", [NSString stringWithFormat:(fmt), ##__VA_ARGS__].UTF8String)
+
+static inline NSString *SGErrorCode(NSError *error) {
+    return error ? [NSString stringWithFormat:@"%@ %ld", error.domain, (long)error.code] : nil;
+}
