@@ -491,7 +491,8 @@ BOOL SGStageSystemSpatial(void) {
 // place itself; otherwise the stage goes back ahead (HeadGestures hands a listener taken out nil).
 static void updateHead(void) {
     SPTPlayerState *player = SGPlayerState();
-    BOOL follows = SGStageOn() && !SGSingMissing() && SGStageHead(), wanted = follows && player.isPlaying && !player.isPaused;
+    BOOL follows = SGStageOn() && !SGSingMissing() && SGStageHead();
+    BOOL wanted = follows && !sg_refused && !sg_stopped && player.isPlaying && !player.isPaused;
     BOOL listen = wanted && !SGStageSystemSpatial();
     // A pause stops the listening and keeps the rest, so the song plays on with the stage as it was.
     if (!listen && (wanted || !follows)) turnsNow(NO);
@@ -849,6 +850,8 @@ static void switched(void) {
     sg_stopped = nil;
     sg_stopKind = SGSingStopNone;
     sg_giveUps = 0;
+    // A failed load too, which stays failed while the other of the two keeps the loader wanted.
+    if (SGSingLoaderCurrentState() == SGSingLoaderFailed) SGSingLoaderRelease();
     // Read only while on: what it was when last on may be gone.
     readRefusal();
     apply();
@@ -907,7 +910,7 @@ BOOL SGStageReadLoudness(float loudness[SGStageParts]) {
 
 float SGSingLevel(void) {
     NSNumber *stored = [NSUserDefaults.standardUserDefaults objectForKey:SGKeySingLevel];
-    return stored ? fmaxf(0, fminf(stored.floatValue, 2)) : kDefaultLevel;
+    return [stored isKindOfClass:NSNumber.class] ? fmaxf(0, fminf(stored.floatValue, 2)) : kDefaultLevel;
 }
 
 void SGSetSingLevel(float level) {
@@ -970,6 +973,13 @@ NSString *SGSingWhereText(void) {
     if (!SGStagePartsApart() || !SGSingVoiceModelURL()) return vocals;
     NSString *parts = sg_partsOut ? SGL(@"off, too much for this iPhone now") : whereText(SGSingLoaderPartsState(), SGSingLoaderPartsFastState());
     return [NSString stringWithFormat:@"%@\n%@", vocals, [NSString stringWithFormat:SGL(@"Drums and bass: %@"), parts]];
+}
+
+// Off and on reads what stands in the way again (AirPlay, another device, a podcast, Spotify's output), and a window that
+// failed is tried again without it: only a stop and a load are begun afresh.
+BOOL SGSingCanRestart(void) {
+    if (SGSingCurrentState() != SGSingStateFailed) return NO;
+    return sg_stopped || (!sg_refused && (SGSingLoaderError() || !atomic_load(&sg_engine)));
 }
 
 BOOL SGSingCanRetry(void) {
@@ -1043,31 +1053,31 @@ BOOL SGStageSounds(void) {
 // harness/sing/sim compares it.
 static NSString *textOf(SGSingState state) {
     switch (state) {
-        case SGSingStateUnavailable: return @"Unavailable";
-        case SGSingStateNoModel: return @"Needs its voice model";
+        case SGSingStateUnavailable: return SGL(@"Unavailable");
+        case SGSingStateNoModel: return SGL(@"Needs its voice model");
         case SGSingStateDownloading:
-            if (SGSingModelChecking()) return @"Checking the download";
-            if (SGSingModelWaitingForNetwork()) return SGSingModelOverCellular() ? @"Waiting for the network" : @"Waiting for Wi-Fi";
+            if (SGSingModelChecking()) return SGL(@"Checking the download");
+            if (SGSingModelWaitingForNetwork()) return SGSingModelOverCellular() ? SGL(@"Waiting for the network") : SGL(@"Waiting for Wi-Fi");
             return [NSString stringWithFormat:SGL(@"Downloading %.0f%%"), SGSingModelProgress() * 100];
-        case SGSingStateOff: return SGSingLoaderPreparingSeconds() >= 0 ? @"Off · preparing for the Neural Engine" : @"Off";
+        case SGSingStateOff: return SGSingLoaderPreparingSeconds() >= 0 ? SGL(@"Off · preparing for the Neural Engine") : SGL(@"Off");
         case SGSingStatePreparing: {
             NSTimeInterval seconds = SGSingLoaderSeconds();
-            if (SGSingLoaderFastState() == SGSingFastLoading) return @"Preparing for the Neural Engine";
-            return seconds >= 1 ? [NSString stringWithFormat:SGL(@"Loading the voice model, %.0f s"), seconds] : @"Loading the voice model";
+            if (SGSingLoaderFastState() == SGSingFastLoading) return SGL(@"Preparing for the Neural Engine");
+            return seconds >= 1 ? [NSString stringWithFormat:SGL(@"Loading the voice model, %.0f s"), seconds] : SGL(@"Loading the voice model");
         }
-        case SGSingStateWaiting: return !sg_resting ? @"Ready" : SGSingOn() ? @"As sung" : @"As recorded";
-        case SGSingStateBuffering: return @"Listening ahead";
+        case SGSingStateWaiting: return !sg_resting ? SGL(@"Ready") : SGSingOn() ? SGL(@"As sung") : SGL(@"As recorded");
+        case SGSingStateBuffering: return SGL(@"Listening ahead");
         case SGSingStateSinging: {
             SGSingSeparator *separator = SGSingLoaderSeparator();
-            return separator && [separator stats].fast ? @"On, Neural Engine" : @"On, CPU";
+            return separator && [separator stats].fast ? SGL(@"On, Neural Engine") : SGL(@"On, CPU");
         }
         // The Neural Engine copy on its way: the budget is held (holdBudget), so this is not yet Too slow.
         case SGSingStateBehind:
-            return SGSingLoaderFastState() == SGSingFastLoading ? @"Preparing for the Neural Engine" : @"Too slow";
-        case SGSingStateHot: return @"Held, too hot";
+            return SGSingLoaderFastState() == SGSingFastLoading ? SGL(@"Preparing for the Neural Engine") : SGL(@"Too slow");
+        case SGSingStateHot: return SGL(@"Held, too hot");
         case SGSingStateFailed:
-            if (!sg_stopped && sg_refused) return sg_refused == kOverAirPlay ? @"Off over AirPlay" : sg_refused == kElsewhere ? @"Not on this iPhone" : @"Songs only";
-            return sg_stopped ? @"Stopped" : @"Failed";
+            if (!sg_stopped && sg_refused) return sg_refused == kOverAirPlay ? SGL(@"Off over AirPlay") : sg_refused == kElsewhere ? SGL(@"Not on this iPhone") : SGL(@"Songs only");
+            return sg_stopped ? SGL(@"Stopped") : SGL(@"Failed");
     }
     return @"";
 }
@@ -1392,6 +1402,9 @@ static void dropLead(NSString *why, SPTPlayerState *state) {
 // track watcher clear it on main.
 static const NSTimeInterval kLandWithin = 5;
 static const double kLandedNear = 0.3;
+// The two below with sg_commandAt are one record: Spotify may ask for a seek or a skip on any thread, the main one looks for
+// where it lands.
+static os_unfair_lock sg_commandLock = OS_UNFAIR_LOCK_INIT;
 static double sg_commandTarget;               // -1 where it is not known (a relative seek)
 static NSString *sg_commandTrack;
 // On the queue's last track the lead is let play out a second before Spotify's decoder reaches the end, where Spotify
@@ -1407,12 +1420,16 @@ static NSString *nextTrack(SPTPlayerState *state) {
 }
 
 static void commanded(NSString *why, double target) {
-    flush(why);
+    NSString *track = SGURIString(SGPlayerState().track.URI);
+    os_unfair_lock_lock(&sg_commandLock);
     sg_commandTarget = target;
-    sg_commandTrack = SGURIString(SGPlayerState().track.URI);
+    sg_commandTrack = track;
     atomic_store(&sg_commandAt, CFAbsoluteTimeGetCurrent());
+    os_unfair_lock_unlock(&sg_commandLock);
     SGSingEngine *engine = atomic_load(&sg_engine);
     if (engine) SGSingEngineSetLeadCap(engine, 0);
+    // Last: flushed before the cap, the worker could read ahead again what comes before the jump.
+    flush(why);
 }
 
 static void updateCap(void) {
@@ -1431,21 +1448,28 @@ static void updateCap(void) {
 
 // The seek or skip on its way landed, or is given up on: the lead is read ahead again.
 static void checkLanding(SPTPlayerState *state) {
+    if (!atomic_load(&sg_commandAt)) return;
+    os_unfair_lock_lock(&sg_commandLock);
     CFAbsoluteTime asked = atomic_load(&sg_commandAt);
-    if (!asked) return;
+    double target = sg_commandTarget;
+    NSString *from = sg_commandTrack;
+    os_unfair_lock_unlock(&sg_commandLock);
     NSString *track = SGURIString(state.track.URI);
     NSDate *stamp = [state respondsToSelector:@selector(timestamp)] ? state.timestamp : nil;
     double at = state ? rawAsOf(state) : -1;
     BOOL after = [stamp isKindOfClass:NSDate.class] && stamp.timeIntervalSinceReferenceDate >= asked;
-    BOOL landed = state && (sg_commandTarget < 0 ? after : (track && sg_commandTrack && ![track isEqualToString:sg_commandTrack]) || fabs(at - sg_commandTarget) < kLandedNear);
+    // The report from before the command can be near the target too: the start of a song asked for again at its start.
+    BOOL there = after && (target < 0 || fabs(at - target) < kLandedNear);
+    BOOL landed = state && (there || (target >= 0 && track && from && ![track isEqualToString:from]));
     double waited = CFAbsoluteTimeGetCurrent() - asked;
     if (!landed && waited < kLandWithin) return;
-    atomic_store(&sg_commandAt, 0);
+    // Another asked for meanwhile is still on its way.
+    if (!atomic_compare_exchange_strong(&sg_commandAt, &asked, 0)) return;
     // What of the new sound Spotify has handed over since, by its own clock: what plays starts from there, not after it.
     SGSingEngine *engine = atomic_load(&sg_engine);
-    if (engine) SGSingEngineLanded(engine, landed && sg_commandTarget >= 0 ? rawPosition(state) - sg_commandTarget : 0);
+    if (engine) SGSingEngineLanded(engine, landed && target >= 0 ? rawPosition(state) - target : 0);
     SGLog(@"sing: %@ %.2f s after it was asked, the lead is read ahead again", landed ? [NSString stringWithFormat:@"Spotify landed at %.2f s", at]
-          : [NSString stringWithFormat:@"no landing reported (Spotify at %.2f s, %@)", at, sg_commandTarget < 0 ? @"a relative seek" : [NSString stringWithFormat:@"asked for %.2f s", sg_commandTarget]], waited);
+          : [NSString stringWithFormat:@"no landing reported (Spotify at %.2f s, %@)", at, target < 0 ? @"a relative seek" : [NSString stringWithFormat:@"asked for %.2f s", target]], waited);
     updateCap();
 }
 
@@ -1891,6 +1915,7 @@ static void readHeat(void) {
                 return;
             }
             SGSingLoaderPurge(@"iOS warned that memory is low");
+            SGSingLoaderStopPreparing();
             // Over a stop for falling behind, which would load the model again with the next track whatever the memory.
             if (!SGSingRuns() || (sg_stopped && sg_stopKind != SGSingStopBehind)) return;
             sg_stopKind = SGSingStopMemory;

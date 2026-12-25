@@ -25,7 +25,8 @@
 // the same repo's separator-light.mlmodelc: the vocals of HiDolen's Mini-BS-RoFormer-18M (MIT), exported in float16
 // by harness/sing/export_light.py with the same input and output, smaller and less clean. Or Instruments,
 // separator-stems.mlmodelc: SCNet (starrytong, MIT), exported by harness/sing/export_stems.py, which gives the drums and
-// the bass besides the vocals, so the page has a level for each of them and for the rest.
+// the bass besides the vocals, so the page has a level for each of them and for the rest. With both on the
+// iPhone the full one takes the vocals out and Instruments splits what is left (SGSingLoader.h).
 //
 // Threading: main thread, but for what Sing.x's render side and the engine say.
 #import <UIKit/UIKit.h>
@@ -107,6 +108,8 @@ SGSingState SGSingCurrentState(void);
 // more to say (what is missing, why it failed), nil otherwise.
 NSString *SGSingStatusText(void);
 NSString *SGSingStatusDetail(void);
+// Whether Karaoke has failed in a way that switching it off and on can change.
+BOOL SGSingCanRestart(void);
 // Which of the OS, the voice model or the iPhone Sing was built for is missing; nil when none is.
 NSString *SGSingMissing(void);
 // Where each model runs now and why, a line each, nil with none in use; Runs on's choice by name; and whether something did not
@@ -121,7 +124,7 @@ void SGSetSingOn(BOOL on);
 BOOL SGSingRuns(void);
 float SGSingLevel(void);
 void SGSetSingLevel(float level);
-// An instrument's level by its key, 1 unless the Instruments model is chosen; and stored and heard at once.
+// An instrument's level by its key, 1 unless the chosen model gives the instruments; and stored and heard at once.
 float SGSingInstrument(NSString *key);
 void SGSetSingInstrument(NSString *key, float level);
 // The loudness (RMS) of the vocals and of the rest of the song as heard, per tenth of a second, for the `count`
@@ -253,7 +256,7 @@ BOOL SGSingFactsAgree(SGSingSongFacts one, SGSingSongFacts other);
 #define SGKeySingModel @"spotifyglass.sing.model"
 typedef NS_ENUM(NSInteger, SGSingModelKind) {
     SGSingModelFull,    // separator-ane.mlmodelc, 210 MB: the cleanest separation
-    SGSingModelLight,   // separator-light.mlmodelc, 31 MB: Mini-BS-RoFormer-18M's vocals, for older iPhones
+    SGSingModelLight,   // separator-light.mlmodelc, 31 MB: Mini-BS-RoFormer-18M's vocals, for chips before the A14
     SGSingModelStems,   // separator-stems.mlmodelc, 22 MB: SCNet's vocals, drums and bass
 };
 // The store under everything below (Shared/ModelDownload/SGModelStore.h).

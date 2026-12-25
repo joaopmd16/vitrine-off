@@ -8,11 +8,15 @@
 #import "Shared/Sing/Sing.h"
 
 UIColor *SGRAccentColor(void) { return nil; }
+BOOL SGRAccentSwap(CGFloat *r, CGFloat *g, CGFloat *b) { return NO; }
 
+// The lyrics harness links the real PlayerEvents.x, for its check of a close that is let go of; ../lyrics-page has no player.
+#ifndef SG_REAL_PLAYER_EVENTS
 NSString *const SGPlayerTransitionNotification = @"spotifyglass.playerTransition";
 NSString *const SGPlayerTransitionEndedNotification = @"spotifyglass.playerTransitionEnded";
 CFTimeInterval SGPlayerTransitionEnds(void) { return 0; }
 BOOL SGPlayerIsOpen(void) { return YES; }
+#endif
 double SGPlayerSpeed(void) { return 1; }
 NSNotificationName const SGRCoveringWindowDidChangeNotification = @"spotifyglass.coveringWindow";
 BOOL SGRCoveredByWindow(UIView *view) { return NO; }
@@ -24,7 +28,6 @@ void SGPlayFeedback(NSInteger feedback) {}
 // required, so it shows either way, and links to two people, as SpicyLyrics.m's community syncs do.
 NSString *SGLyricsCreditFor(NSString *trackID) { return [NSUserDefaults.standardUserDefaults stringForKey:@"credit"] ?: @"the harness"; }
 NSNotificationName const SGLyricsSourceChosenNotification = @"spotifyglass.lyricsSourceChosen";
-NSString *SGLyricsLeadArtist(NSString *artist) { return artist; }
 // LyricsSources.h's, declared here: that header's SPTPlayerTrack clashes with the track stub below.
 @interface SGLyricsLink : NSObject
 @property (nonatomic, copy) NSString *title;
@@ -115,7 +118,8 @@ void SGLyricsTranslateWithAI(NSString *trackID, NSArray<SGKaraokeLine *> *lines,
 // Nothing is kept between runs of the harness.
 SGTranslationSource *SGLyricsSyncSavedTranslation(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines) { return nil; }
 NSNotificationName const SGLyricsTranslationsDidChangeNotification = @"spotifyglass.lyricsTranslationsDidChange";
-SGTranslationSource *SGLyricsSaveTranslation(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines, SGTranslationSource *source) {
+SGTranslationSource *SGLyricsSaveTranslation(NSString *track, NSString *language, NSArray<SGKaraokeLine *> *lines, SGTranslationSource *source, void (^saved)(BOOL written)) {
+    if (saved) dispatch_async(dispatch_get_main_queue(), ^{ saved(YES); });
     return [SGTranslationSource by:source.by model:source.model made:[NSDate date]];
 }
 void SGLyricsDeleteSavedTranslation(NSString *track, NSString *language) {
@@ -141,7 +145,7 @@ NSString *SGURIString(id uri) { return nil; }
 UIImage *SGRNowPlayingArtwork(NSString **trackURI, NSString **identity) { return nil; }
 // lyrics-page links the real Settings/ framework, which has these.
 #ifndef SG_HARNESS_SETTINGS
-id SGChoiceRow(NSString *title, NSString *subtitle, NSString *key, NSArray *choices, NSInteger fallback) { return nil; }
+id SGPickRow(NSString *title, NSString *subtitle, NSString *key, NSArray *choices, NSInteger fallback) { return nil; }
 UIViewController *SGTopController(void) {
     UIWindowScene *scene = (UIWindowScene *)UIApplication.sharedApplication.connectedScenes.anyObject;
     UIViewController *top = scene.windows.firstObject.rootViewController;

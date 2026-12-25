@@ -8,7 +8,7 @@
 // in a view of the redesign's own, flown from where Spotify's cover is drawn to where the thumbnail
 // belongs, while Spotify's list of covers goes to alpha 0 underneath: one view to move instead of a
 // paging list of them, and the two pictures are the same one, so the swap is not seen. The title row
-// is Spotify's own unit translated, the way PlayerFooter.x moves the footer's controls -- a transform
+// is Spotify's own unit translated, its two lines smaller (PlayerTitle.x), the way PlayerFooter.x moves the footer's controls -- a transform
 // survives the stack view laying its arranged views out again -- with a mask over it where the controls
 // it moved toward begin, so a long title fades out before them instead of running under them. The row
 // of chips over it (Switch to video) goes while the lines are up, since they take the room it sits in.
@@ -24,6 +24,13 @@
 // The geometry is re-applied on every layout pass of the units, since a new track rebuilds the
 // elements inside them, and it is undone before the player closes: the bar morphs back into a full
 // size cover, which a thumbnail would not match.
+//
+// A music video has the cover's band to itself, and the cover stands small before the title. The lyrics are the same
+// screen there: that cover grows into the thumbnail and the video fades out where it is. It plays on unseen, since the
+// sound is its own, and is back as they close.
+//
+// Under a player style (Theme/PlayerSkin.h) none of it flies: the style has a cover and a title of its own, elsewhere,
+// so the thumbnail, the title and the lines are where they belong from the start and fade as the style does.
 #import <UIKit/UIGestureRecognizerSubclass.h>
 #import "Core/SGCore.h"
 #import "Redesigned/Kit/SGRKit.h"
@@ -34,38 +41,46 @@
 #import "Shared/Sing/Sing.h"
 #import "Shared/Lyrics/KaraokeLines.h"
 #import "Shared/Lyrics/Lyrics.h"
+#import "Shared/LyricsSources/LyricsSources.h"
 #import "Shared/LocalFiles/LocalFiles.h"
+#import "Shared/Player/PlayerVoice.h"
+#import "Redesigned/Theme/PlayerSkin.h"
 #import "Player.h"
 #import "PlayerMix.h"
 
 static const CGFloat kThumbSide = 72;          // the cover once the lyrics are up
-static const CGFloat kThumbGap = 16;           // between the thumbnail and the title beside it
+static const CGFloat kThumbGap = 11;           // between the thumbnail and the title beside it
 static const CGFloat kTitleGap = 12;           // between the title and the controls at the trailing edge
-static const CGFloat kTitleFade = 20;          // over how much of its end a title too long to fit fades out
 static const CGFloat kThumbTop = 8;            // below the top of the artwork band
+static const CGFloat kSmallRadius = 4;         // Spotify's corners on a music video's small cover
 static const CGFloat kLyricsTop = 20;          // between the title row and the first line
 static const CGFloat kLyricsBottom = 8;        // above the progress bar
 // The lines are a surface arriving, not something moving: they come up from just under full size as the
 // room for them opens, and go at once when it closes. An exit the eye waits through reads as a stall.
 static const CGFloat kLyricsEnterScale = 0.96;
 static const NSTimeInterval kLyricsIn = 0.3, kLyricsInDelay = 0.12, kLyricsOut = 0.16;
+// A video is gone before the title arrives over it, and comes back once the lines have left.
+static const NSTimeInterval kVideoOut = 0.2, kVideoIn = 0.35, kVideoInDelay = 0.1;
 // A track that changes while the lines are up has this long to bring its own before they are put away. A
-// look for them still running then is waited out, since a local file's sources are asked one after another,
-// up to 6 s each, with a Musixmatch token fetched first the first time.
+// look for them still running then is waited out: on a slow connection the sources can take up to 20 s
+// (LyricsSources.m), with a Musixmatch token fetched first the first time.
 static const NSTimeInterval kLyricsGrace = 3;
 // Below this the player has not laid out yet and nothing can be measured from it.
 static const CGFloat kLivingHeight = 200;
 // The lines on their own: the controls under them fade after this long without a touch.
 static const NSTimeInterval kRest = 4;
 
-static char kOverlayKey, kPlateKey, kTitleKey, kStackKey;
+static char kOverlayKey, kPlateKey, kTitleKey, kStackKey, kVideoKey;
 static BOOL sg_open;
 static NSUInteger sg_lyricsTransition;
 static BOOL sg_clean;                       // the eye: only the picture, the names and the lines show
 static UIView *sg_shield;                   // over the player while clean: a tap on it brings the rest back
 static BOOL sg_moving;                      // the transition is in flight, so no layout pass may re-place it
 static __weak UIView *sg_host;              // SPTNowPlayingView
-static __weak UIViewController *sg_info, *sg_duration, *sg_floating, *sg_header;
+static __weak UIViewController *sg_info;
+static __weak UIViewController *sg_duration;
+static __weak UIViewController *sg_floating;
+static __weak UIViewController *sg_header;
 static __weak UIView *sg_titleElement;      // the arranged element view holding the title and the artist
 static __weak UIViewController *sg_player;  // NowPlayingViewController, whose units the controls are
 static BOOL sg_alone;                       // the lines have the player to themselves
@@ -74,6 +89,8 @@ static NSTimer *sg_rest;
 static __weak UIGestureRecognizer *sg_wake; // on the player, on while alone: the tap that brings the controls back
 static BOOL sg_thumbKeptHidden;             // hidden by PlayerMorph while a stand-in cover flies to/from it
 static BOOL sg_playerVisible;               // YES while the player view controller is presented on screen
+static BOOL sg_closedLeaving;               // the lines were put away as the player began to leave
+static BOOL sg_returns;                     // the DJ's words put the lines away: they come back with the song (bringBack)
 
 SGRLyricsHide SGRLyricsHideMode(void) {
     NSInteger stored = SGInt(SGRKeyLyricsAutoHide, -1);
@@ -100,7 +117,8 @@ static BOOL keepsLyricsOnMinimize(void) {
 @property (nonatomic, readonly) UIView *stage;       // holds the lines' view alone
 @property (nonatomic, readonly) SGRKaraokeView *lyrics;
 - (void)hideCoverList:(UIView *)list;
-- (void)restoreCoverList;
+- (void)hideSmallCover:(UIView *)cover;
+- (void)restoreCovers;
 @end
 
 @implementation SGRPlayerLyricsOverlay {
@@ -108,6 +126,7 @@ static BOOL keepsLyricsOnMinimize(void) {
     UIImageView *_cover;
     SGRKaraokeView *_lyrics;
     __weak UIView *_hiddenCoverList;
+    __weak UIView *_hiddenSmallCover;
     CGFloat _coverListAlpha;
 }
 
@@ -117,7 +136,6 @@ static BOOL keepsLyricsOnMinimize(void) {
     // A tap on the cover beside the lines brings the full player back.
     [_thumb addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(sgr_thumbTapped)]];
     _thumb.isAccessibilityElement = YES;
-    _thumb.accessibilityLabel = @"Show the player";
     _thumb.accessibilityTraits = UIAccessibilityTraitButton;
     _cover = [[UIImageView alloc] initWithFrame:CGRectZero];
     _cover.contentMode = UIViewContentModeScaleAspectFill;
@@ -137,21 +155,36 @@ static BOOL keepsLyricsOnMinimize(void) {
 - (void)hideCoverList:(UIView *)list {
     if (!list) return;
     if (_hiddenCoverList != list) {
-        [self restoreCoverList];
+        [self restoreList];
         _hiddenCoverList = list;
         _coverListAlpha = list.alpha;
     }
     list.alpha = 0;
 }
 
-- (void)restoreCoverList {
+- (void)restoreList {
     if (_hiddenCoverList && _hiddenCoverList.alpha == 0) _hiddenCoverList.alpha = _coverListAlpha;
     _hiddenCoverList = nil;
 }
 
+// None, with a song that has no video: the one hidden before comes back.
+- (void)hideSmallCover:(UIView *)cover {
+    if (_hiddenSmallCover != cover) _hiddenSmallCover.alpha = 1;
+    _hiddenSmallCover = cover;
+    cover.alpha = 0;
+}
+
+- (void)restoreCovers {
+    [self restoreList];
+    [self hideSmallCover:nil];
+}
+
 - (void)sgr_thumbTapped {
     // Left on screen while the lines are alone (keepsTitle), a tap on it only wakes the controls (SGRPlayerWake).
-    if (SGRPlayerLyricsOpen() && !sg_moving && !sg_alone) SGRPlayerToggleLyrics();
+    if (!SGRPlayerLyricsOpen() || sg_moving || sg_alone) return;
+    SGRPlayerToggleLyrics();
+    // VoiceOver was on the thumbnail, which goes.
+    UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, SGRPlayerLyricsGlyph());
 }
 
 - (UIView *)thumb { return _thumb; }
@@ -225,7 +258,8 @@ typedef struct {
     CGRect stage;     // where the lines go
     CGFloat anchor;   // where the sung line rests, in the player: the same with the lines alone and not
     CGFloat lift;     // how far the title row rises
-    CGFloat shift;    // how far the title slides right to clear the thumbnail, 0 when it sits under it
+    CGFloat shift;    // how far the title slides right to clear the thumbnail (left, right to left), 0 when it sits under it
+    __unsafe_unretained UIView *small;   // a music video's cover, before the title; none with a song's
 } SGRLyricsLayout;
 
 // What a view's frame would be with the translation this file put on it left out.
@@ -235,15 +269,50 @@ static CGRect untransformed(UIView *view, UIView *host) {
     return CGRectOffset(frame, -t.tx, -t.ty);
 }
 
+static BOOL mirrored(UIView *title) {
+    return title.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+}
+
+// The cover before the title. A song's row has it too, with no size.
+static UIView *smallCover(void) {
+    static Class tilt;
+    if (!tilt) tilt = NSClassFromString(@"_TtC35CreativeWorkCommons_CoverArtTiltKit16CoverArtTiltView");
+    for (UIView *view in sg_titleElement.superview.subviews) {
+        UIView *cover = view.subviews.firstObject;
+        if ([cover isKindOfClass:tilt] && !view.hidden && cover.bounds.size.width >= 1) return view;
+    }
+    return nil;
+}
+
+// A video's own artwork is a still of it, so the small cover, which shows the song's, gives its picture.
+static UIImage *thumbPicture(UIView *small) {
+    if (!small) return SGRNowPlayingArtwork(NULL, NULL);
+    return ((UIImageView *)SGFirstView(small, ^BOOL(UIView *view) {
+        return [view isKindOfClass:UIImageView.class] && ((UIImageView *)view).image;
+    })).image;
+}
+
+// The list of covers, which draws the video in their place.
+static UIView *coverList(UIView *host, SGRLyricsLayout l) {
+    return l.small ? SGRFindByIdentifier(host, @"nowplaying-contentlayer-collectionview", &kVideoKey) : SGRPlayerCoverList();
+}
+
 static SGRLyricsLayout layoutIn(UIView *host) {
     SGRLyricsLayout l = {0};
     UIView *info = sg_info.viewIfLoaded, *duration = sg_duration.viewIfLoaded, *title = sg_titleElement;
     if (!host || host.bounds.size.height < kLivingHeight || !info || !duration) return l;
-    CGRect area = SGRPlayerArtworkAreaIn(host), cover = SGRPlayerCoverFrameIn(host);
+    l.small = smallCover();
+    UIView *video = l.small ? coverList(host, l) : nil;
+    CGRect area = video ? SGFrameIn(video, host) : SGRPlayerArtworkAreaIn(host);
+    // Without the lift of the title row it is in.
+    CGRect cover = video ? CGRectOffset(SGFrameIn(l.small, host), -info.transform.tx, -info.transform.ty) : SGRPlayerCoverFrameIn(host);
     if (CGRectIsNull(area) || area.size.width < 100.0 || CGRectIsNull(cover)) return l;
     CGRect row = untransformed(info, host), bar = untransformed(duration, host);
     // The thumbnail takes the title's own leading edge, so the two line up down the page.
     CGFloat leading = title ? CGRectGetMinX(untransformed(title, host)) : CGRectGetMinX(area) + SGRSideMargin;
+    if (mirrored(title)) leading = CGRectGetMaxX(untransformed(title, host)) - kThumbSide;
+    // The small cover has that edge already.
+    if (video) leading = mirrored(title) ? CGRectGetMaxX(cover) - kThumbSide : CGRectGetMinX(cover);
     l.cover = cover;
     // Never over the header row: in an iPad's player column the nearest view as wide as the player is the whole
     // column, so the band began at its top and the thumbnail and title covered the header's buttons.
@@ -254,59 +323,38 @@ static SGRLyricsLayout layoutIn(UIView *host) {
     // Beside the thumbnail when the title can be moved clear of it, under it when it cannot be found.
     CGFloat top = title ? CGRectGetMidY(l.thumb) - row.size.height / 2 : CGRectGetMaxY(l.thumb) + SGRGrid;
     l.lift = top - CGRectGetMinY(row);
-    l.shift = title ? kThumbSide + kThumbGap : 0;
+    if (title) l.shift = mirrored(title) ? CGRectGetMinX(l.thumb) - kThumbGap - CGRectGetMaxX(untransformed(title, host))
+                                         : CGRectGetMaxX(l.thumb) + kThumbGap - CGRectGetMinX(untransformed(title, host));
     CGFloat lines = MAX(CGRectGetMaxY(l.thumb), top + row.size.height) + kLyricsTop;
     // The title row's width: all of a phone's, and the column in the middle of an iPad's full screen player.
     l.stage = CGRectMake(CGRectGetMinX(row), lines, row.size.width, CGRectGetMinY(bar) - kLyricsBottom - lines);
-    l.anchor = lines + l.stage.size.height * SGKaraokeAnchor;
+    l.anchor = lines + SGKaraokeAnchorIn(l.stage.size.height);
     l.ok = l.stage.size.height > kLivingHeight / 2 && l.lift < 0;
     return l;
 }
 
 #pragma mark - the title row
 
-// Where the row's trailing controls start, in the unit's coordinates: the nearest arranged view on the
-// trailing side of the title that is still there to be seen. The title may not reach it.
-static CGFloat trailingEdgeIn(UIView *info) {
+// How wide the title may be, slid by `shift`: up to the row's trailing controls, the nearest arranged view on the
+// trailing side of the title that is still there to be seen.
+static CGFloat roomIn(UIView *info, CGFloat shift) {
     UIView *title = sg_titleElement, *row = title.superview;
     if (!title || !row) return CGFLOAT_MAX;
-    CGFloat titleLeft = CGRectGetMinX(untransformed(title, info));
-    CGFloat limit = CGRectGetMaxX(SGFrameIn(row, info));
+    BOOL left = mirrored(title);
+    CGRect at = untransformed(title, info), all = SGFrameIn(row, info);
+    CGFloat start = left ? CGRectGetMaxX(at) : CGRectGetMinX(at), limit = left ? CGRectGetMinX(all) : CGRectGetMaxX(all);
+    // The ⋯ is there (PlayerHeader.x).
+    if (((UIStackView *)row).layoutMarginsRelativeArrangement) limit += left ? row.layoutMargins.left : -row.layoutMargins.right;
     for (UIView *view in row.subviews) {
         if (view == title || view.hidden || view.alpha < 0.01 || view.bounds.size.width < 1) continue;
-        CGFloat x = CGRectGetMinX(SGFrameIn(view, info));
-        if (x > titleLeft && x < limit) limit = x;
+        CGRect frame = SGFrameIn(view, info);
+        CGFloat x = left ? CGRectGetMaxX(frame) : CGRectGetMinX(frame);
+        if (left ? x < start && x > limit : x > start && x < limit) limit = x;
     }
-    return limit;
-}
-
-// The title moved right by the thumbnail would run into the add button beside it, and it cannot simply
-// be narrowed: Spotify lays its marquee labels out with constraints, which put the width back the next
-// time anything in the row lays out -- and a long title, being a marquee, lays out often. A mask on the
-// element takes no part in that, so it holds between passes, and it fades the title out where Spotify's
-// own fade would have been rather than cutting it.
-static void clipTitle(UIView *element, CGFloat width) {
-    CGRect bounds = element.bounds;
-    if (width >= bounds.size.width - 0.5 || bounds.size.height < 1) {
-        if (element.layer.mask) element.layer.mask = nil;
-        return;
-    }
-    CAGradientLayer *mask = [element.layer.mask isKindOfClass:CAGradientLayer.class] ? (CAGradientLayer *)element.layer.mask : nil;
-    if (!mask) {
-        mask = [CAGradientLayer layer];
-        mask.colors = @[(id)UIColor.whiteColor.CGColor, (id)UIColor.whiteColor.CGColor, (id)UIColor.clearColor.CGColor];
-        mask.startPoint = CGPointMake(0, 0.5);
-        mask.endPoint = CGPointMake(1, 0.5);
-        element.layer.mask = mask;
-    }
-    CGFloat fade = MIN(kTitleFade, width);
-    CGRect frame = CGRectMake(0, 0, MAX(0, width), bounds.size.height);
-    if (CGRectEqualToRect(frame, mask.frame)) return;
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    mask.frame = frame;
-    mask.locations = @[@0, @(width > 0 ? (width - fade) / width : 0), @1];
-    [CATransaction commit];
+    // The DJ's X is in a spacing after the title (PlayerHeader.x).
+    CGFloat own = [(UIStackView *)row customSpacingAfterView:title];
+    if (own != UIStackViewSpacingUseDefault) limit += left ? own : -own;
+    return (left ? start + shift - limit : limit - start - shift) - kTitleGap;
 }
 
 // The mix's slider in the title row, between the title and the buttons after it, while the lyrics are away: beside them it
@@ -319,11 +367,11 @@ static CGFloat placeMix(UIView *info) {
     SGRMixSlider *mix = objc_getAssociatedObject(info, &kMixKey);
     UIView *title = sg_titleElement;
     // In the stem mode the discs say what is heard.
-    BOOL wanted = !sg_open && !sg_clean && title && SGRPlayerMixShown() && SGSingMashupNow() == SGSingMashupOff && [SGURIString(SGPlayerState().track.URI) hasPrefix:@"spotify:track:"];
+    BOOL wanted = !sg_open && !sg_clean && title && !mirrored(title) && SGRPlayerMixShown() && SGSingMashupNow() == SGSingMashupOff && [SGURIString(SGPlayerState().track.URI) hasPrefix:@"spotify:track:"];
     CGFloat titleLeft = 0, trailing = 0, width = 0;
     if (wanted) {
         titleLeft = CGRectGetMinX(untransformed(title, info));
-        trailing = trailingEdgeIn(info) - kMixGap;
+        trailing = titleLeft + roomIn(info, 0);
         width = MIN(kMixMost, round((trailing - titleLeft) * kMixShare));
         wanted = trailing - titleLeft - width >= kTitleLeast && width >= 80;
     }
@@ -361,20 +409,25 @@ static void placeTitleRow(SGRLyricsLayout l) {
     UIView *title = sg_titleElement;
     CGFloat mix = placeMix(info);
     if (!title) return;
+    UIView *name = SGRFindByIdentifier(info, @"now-playing-title-label", &kTitleKey);
+    SGRPlayerPlaceTitle(name, sg_open);
     CGAffineTransform slide = CGAffineTransformMakeTranslation(round(shift), 0);
     if (!CGAffineTransformEqualToTransform(title.transform, slide)) title.transform = slide;
-    // Closed it reaches as far as Spotify meant it to; moved, only as far as the controls it moved toward.
+    // Closed it reaches as far as Spotify meant it to, or to the mix's slider; moved, only as far as the controls it moved
+    // toward, which Spotify's constraints would not keep it to.
     CGFloat room = CGFLOAT_MAX;
-    if (!sg_open && mix < CGFLOAT_MAX) room = mix - kMixGap - CGRectGetMinX(untransformed(title, info));
-    if (sg_open) room = trailingEdgeIn(info) - kTitleGap - (CGRectGetMinX(untransformed(title, info)) + shift);
-    clipTitle(title, room);
+    if (sg_open) room = roomIn(info, shift);
+    else if (mix < CGFLOAT_MAX) room = mix - kMixGap - CGRectGetMinX(untransformed(title, info));
+    SGRPlayerTitleRoom(name, room);
 }
 
 #pragma mark - opening and closing
 
 BOOL SGRPlayerLyricsAvailable(void) {
-    if ([SGURIString(SGPlayerState().track.URI) hasPrefix:@"spotify:media:"]) return NO;
-    NSString *track = SGKaraokePlayingTrack();
+    // The song just reported: the player itself still names the one before as a song begins.
+    SPTPlayerState *state = SGPlayerState();
+    if ([SGURIString(state.track.URI) hasPrefix:@"spotify:media:"]) return NO;
+    NSString *track = SGKaraokeTrackIn(state);
     return track != nil && SGKaraokeLinesForTrack(track) != nil;
 }
 
@@ -453,6 +506,9 @@ static void place(SGRPlayerLyricsOverlay *overlay, UIView *host, SGRLyricsLayout
     SGRShadowPlate *plate = SGRShadowPlateIn(overlay.thumb, &kPlateKey);
     plate.bounds = overlay.thumb.bounds;
     plate.center = CGPointMake(CGRectGetMidX(overlay.thumb.bounds), CGRectGetMidY(overlay.thumb.bounds));
+    SGRPlayerShadeCover(plate);
+    plate.hidden = l.small != nil;   // Spotify's small cover has no shadow
+    overlay.thumb.accessibilityLabel = l.small ? SGL(@"Show the video") : SGL(@"Show the player");
     overlay.stage.bounds = (CGRect){CGPointZero, stage.size};
     overlay.stage.center = CGPointMake(CGRectGetMidX(stage), CGRectGetMidY(stage));
     overlay.lyrics.anchor = l.anchor - CGRectGetMinY(l.stage);
@@ -468,9 +524,10 @@ static CGAffineTransform thumbTransform(SGRLyricsLayout l) {
 }
 
 // The corners as they will be drawn: a radius under a scale is drawn scaled, so the thumbnail asks for
-// the radius it wants divided by the shrink, and the two ends of the animation are 12pt and 8pt corners.
+// the radius it wants divided by the shrink, and the two ends of the animation are the cover's corners, as large as they
+// are drawn, and 8pt ones.
 static CGFloat thumbRadius(SGRLyricsLayout l, BOOL open) {
-    if (!open) return SGRRadiusArtwork;
+    if (!open) return l.small ? kSmallRadius : SGRPlayerCoverRadius() * SGRPlayerCoverScale();
     CGFloat scale = l.cover.size.width > 0 ? l.thumb.size.width / l.cover.size.width : 1;
     return scale > 0 ? SGRRadiusCover / scale : SGRRadiusArtwork;
 }
@@ -560,6 +617,8 @@ static void fadeControls(BOOL faded) {
             view.alpha = 1;
         }
         [sg_faded removeAllObjects];
+        // A pass of the rows that came meanwhile (a chip with the next song) found no controls to place.
+        [SGRFindByIdentifier(sg_host, @"npv.bottomStackView", &kStackKey) setNeedsLayout];
     }
 }
 
@@ -643,6 +702,7 @@ static void restartRest(void) {
 }
 - (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
     sg_touching = YES;
+    SGRPlayerLyricsStayAway();
     [sg_rest invalidate];
     sg_rest = nil;
 }
@@ -770,23 +830,27 @@ static void setOpen(BOOL open, BOOL animated) {
         SGLog(@"redesign player: the lyrics have nowhere to go (stage %.0fx%.0f, lift %.0f)", l.stage.size.width, l.stage.size.height, l.lift);
         return;
     }
+    sg_returns = NO;
     NSUInteger transition = ++sg_lyricsTransition;
     if (!open) setAlone(NO, NO);
     else if (host.window) sg_playerVisible = YES;
+    BOOL styled = SGRPlayerSkinShowing();   // it goes with this change as the lyrics open, and comes with it as they close
     sg_open = open;
     syncAwake();
     SGRPlayerLyricsChanged();
     // The discs go before the lyrics take the cover, and come back once it is there again.
     if (open) SGRPlayerStemsLayout(host);
+    styled = styled || SGRPlayerSkinShowing();
 
     if (!open && (!animated || !l.ok)) {
         // There is no cover geometry to animate to during a DJ voice.
         SGRPlayerLyricsOverlay *overlay = objc_getAssociatedObject(host, &kOverlayKey);
         [UIView performWithoutAnimation:^{
-            [overlay restoreCoverList];
+            [overlay restoreCovers];
             [overlay removeFromSuperview];
             [overlay.thumb.layer removeAllAnimations];
             [overlay.stage.layer removeAllAnimations];
+            overlay.stage.alpha = 0;   // where the next opening's fade starts from, which reads the layer as it was last drawn
             placeTitleRow((SGRLyricsLayout){0});
             sg_floating.viewIfLoaded.alpha = 1;
         }];
@@ -801,17 +865,17 @@ static void setOpen(BOOL open, BOOL animated) {
     if (l.ok) place(overlay, host, l);
     CGAffineTransform away = thumbTransform(l);
     // Over an animated artwork the cover is hidden, so the thumbnail fades where it sits rather than flying
-    // to or from an empty slot.
-    BOOL fades = SGRPlayerMotionShowing();
+    // to or from an empty slot. Under a style there is no slot at all.
+    BOOL fades = styled || SGRPlayerMotionShowing();
     // The state it starts from, so the animation has both ends of every value and nothing jumps into it.
     overlay.thumb.transform = open && !fades ? CGAffineTransformIdentity : away;
     overlay.thumb.alpha = open && fades ? 0 : 1;
     overlay.cover.layer.cornerRadius = thumbRadius(l, fades || !open);
-    // Under Reduce Motion the lines only fade, without growing.
-    CGAffineTransform entering = SGRReduceMotion() ? CGAffineTransformIdentity : CGAffineTransformMakeScale(kLyricsEnterScale, kLyricsEnterScale);
+    // Under Reduce Motion, and a style, the lines only fade, without growing.
+    CGAffineTransform entering = styled || SGRReduceMotion() ? CGAffineTransformIdentity : CGAffineTransformMakeScale(kLyricsEnterScale, kLyricsEnterScale);
     if (open) {
         // Offline no artwork may ever be read: the thumbnail is then Spotify's cover as it is drawn, its placeholder too.
-        overlay.cover.image = SGRNowPlayingArtwork(NULL, NULL) ?: SGRPlayerCoverPicture();
+        overlay.cover.image = thumbPicture(l.small) ?: SGRPlayerCoverPicture();
         overlay.stage.alpha = 0;
         overlay.stage.transform = entering;
         // Once a drag, as it starts: the lines resize then and not again under the finger. Scrolling on hides,
@@ -825,15 +889,20 @@ static void setOpen(BOOL open, BOOL animated) {
         // Spotify's cover goes the moment the redesign's own takes its place: the same picture at the
         // same size with the same corners, so there is nothing to see in the swap. Coming back it waits
         // for the thumbnail to land on it, or the two would be on screen at once, one of them half size.
-        [overlay hideCoverList:SGRPlayerCoverList()];
+        if (!l.small) [overlay hideCoverList:SGRPlayerCoverList()];
+        [overlay hideSmallCover:l.small];
     }
+    UIView *video = l.small ? coverList(host, l) : nil;
+
+    // The style still covers the title row as the lyrics open, and covers it again before it goes back (settled).
+    if (styled && open) [UIView performWithoutAnimation:^{ placeTitleRow(l); }];
 
     // Moves and fades apart, as in setAlone: Reduce Motion takes the move and keeps the thumbnail's fade over
     // an animated artwork and the chips'.
     void (^move)(void) = ^{
         overlay.thumb.transform = open || fades ? away : CGAffineTransformIdentity;
         overlay.cover.layer.cornerRadius = thumbRadius(l, open || fades);
-        placeTitleRow(l);
+        if (!styled) placeTitleRow(l);
     };
     void (^fade)(void) = ^{
         overlay.thumb.alpha = (!open && fades) || sg_thumbKeptHidden ? 0 : 1;
@@ -843,11 +912,18 @@ static void setOpen(BOOL open, BOOL animated) {
         overlay.stage.alpha = open ? 1 : 0;
         overlay.stage.transform = open ? CGAffineTransformIdentity : entering;
     };
+    void (^look)(void) = ^{
+        if (open) [overlay hideCoverList:video];
+        else video.alpha = 1;
+    };
     void (^settled)(BOOL) = ^(BOOL finished) {
         if (sg_lyricsTransition != transition) return;
         sg_moving = NO;
+        // The video, its chip and the small cover have left VoiceOver's reach, or are back in it.
+        if (l.small) UIAccessibilityPostNotification(UIAccessibilityLayoutChangedNotification, nil);
         if (open) return;
-        [overlay restoreCoverList];
+        if (styled) [UIView performWithoutAnimation:^{ placeTitleRow(l); }];
+        [overlay restoreCovers];
         [overlay removeFromSuperview];
         SGRPlayerStemsLayout(host);
     };
@@ -856,6 +932,7 @@ static void setOpen(BOOL open, BOOL animated) {
         move();
         fade();
         show();
+        look();
         settled(YES);
     } else {
         sg_moving = YES;
@@ -869,6 +946,9 @@ static void setOpen(BOOL open, BOOL animated) {
         [UIView animateWithDuration:open ? kLyricsIn : kLyricsOut delay:open ? kLyricsInDelay : 0
                             options:UIViewAnimationOptionCurveEaseInOut | UIViewAnimationOptionBeginFromCurrentState
                          animations:show completion:nil];
+        if (video) [UIView animateWithDuration:open ? kVideoOut : kVideoIn delay:open ? 0 : kVideoInDelay
+                                       options:(open ? UIViewAnimationOptionCurveEaseOut : UIViewAnimationOptionCurveEaseInOut) | UIViewAnimationOptionBeginFromCurrentState
+                                    animations:look completion:nil];
     }
     if (open) restartRest();
     else {
@@ -968,6 +1048,19 @@ void SGRPlayerSetClean(BOOL clean, BOOL animated) {
     SGLog(@"redesign player: the eye %@", clean ? @"cleared the player" : @"brought the controls back");
 }
 
+void SGRPlayerLyricsStayAway(void) {
+    sg_returns = NO;
+}
+
+// The song is heard after the DJ's words. Its lines can still be on their way (linesKept:), and so can the cover that they
+// open from (viewDidLayoutSubviews).
+static void bringBack(void) {
+    UIView *host = sg_host;
+    if (!sg_returns || SGPlayerVoice() || !sg_playerVisible || !SGRPlayerLyricsAvailable()) return;
+    if (!SGRCoveredByWindow(host) && SGRPlayerCoveredBySheet()) sg_returns = NO;   // the listener is at something else
+    else if (layoutIn(host).ok) setOpen(YES, YES);
+}
+
 // A layout pass, a new track or a turn of the phone: the state is put back where it belongs without
 // animating, since the frames it is measured from have just changed.
 static void replace(void) {
@@ -980,7 +1073,7 @@ static void replace(void) {
     sg_floating.viewIfLoaded.alpha = sg_open || sg_clean ? 0 : 1;
     if (!sg_open) {
         SGRPlayerLyricsOverlay *existingOverlay = objc_getAssociatedObject(host, &kOverlayKey);
-        if (!existingOverlay.superview) [existingOverlay restoreCoverList];
+        if (!existingOverlay.superview) [existingOverlay restoreCovers];
         return;
     }
     BOOL keepsOpen = keepsLyricsOnMinimize();
@@ -997,9 +1090,9 @@ static void replace(void) {
     place(overlay, host, l);
     overlay.thumb.transform = thumbTransform(l);
     overlay.cover.layer.cornerRadius = thumbRadius(l, YES);
+    UIImage *picture = thumbPicture(l.small);
+    if (picture && overlay.cover.image != picture) overlay.cover.image = picture;
     if (keepsOpen) {
-        UIImage *picture = SGRNowPlayingArtwork(NULL, NULL);
-        if (picture && overlay.cover.image != picture) overlay.cover.image = picture;
         overlay.stage.hidden = NO;
         overlay.stage.alpha = 1.0;
         overlay.stage.transform = CGAffineTransformIdentity;
@@ -1017,7 +1110,8 @@ static void replace(void) {
         }
     }
     overlay.lyrics.frame = overlay.stage.bounds;
-    [overlay hideCoverList:SGRPlayerCoverList()];
+    [overlay hideCoverList:coverList(host, l)];
+    [overlay hideSmallCover:l.small];
 }
 
 #pragma mark - the units
@@ -1039,12 +1133,17 @@ static void replace(void) {
     }
     replace();
     SGRPlayerStemsLayout(host);
+    if (sg_returns) dispatch_async(dispatch_get_main_queue(), ^{ bringBack(); });
 }
 
 // When Keep lyrics open is on, preserve the open lyrics stage across minimize/reopen;
 // otherwise close lyrics before minimize so the bar morphs out of a full-size cover.
 - (void)viewWillDisappear:(BOOL)animated {
-    if (!keepsLyricsOnMinimize() && sg_open) setOpen(NO, NO);
+    sg_returns = NO;
+    if (!keepsLyricsOnMinimize() && sg_open) {
+        setOpen(NO, NO);
+        sg_closedLeaving = YES;
+    }
     sg_playerVisible = NO;
     SGRPlayerSetClean(NO, NO);
     SGRPlayerMixPutSliderAway();
@@ -1058,6 +1157,7 @@ static void replace(void) {
 
 - (void)viewDidDisappear:(BOOL)animated {
     %orig;
+    sg_closedLeaving = NO;
     if (keepsLyricsOnMinimize() && sg_open && sg_alone && !((UIViewController *)self).viewIfLoaded.window) {
         setAlone(NO, NO);
     }
@@ -1078,6 +1178,11 @@ static void replace(void) {
 - (void)viewDidAppear:(BOOL)animated {
     %orig;
     sg_playerVisible = YES;
+    // Appearing again without having gone is a pull down that was let go: the lines come back.
+    BOOL returns = sg_closedLeaving;
+    sg_closedLeaving = NO;
+    if (returns && !sg_open && SGRPlayerLyricsAvailable()) setOpen(YES, YES);
+    bringBack();
     if (!keepsLyricsOnMinimize()) return;
     syncAwake();
     if (sg_open && !sg_rest && !sg_alone) {
@@ -1087,9 +1192,15 @@ static void replace(void) {
 }
 %end
 
+// Both are alive after a change of mode: the one on screen counts, as for PlayerHeader.x.
+static BOOL offScreenBeside(UIViewController *unit, UIViewController *held) {
+    return !unit.viewIfLoaded.window && held.viewIfLoaded.window;
+}
+
 // The ordinary player's units and the AI DJ's (DJMInformationUnitViewController, DJMDurationElementsUnit, which
 // hold the same title row and progress bar) are measured the same way, so the DJ's player has these lyrics too.
 static void informationUnitLaidOut(UIViewController *unit) {
+    if (offScreenBeside(unit, sg_info)) return;
     sg_info = unit;
     UIView *host = unit.viewIfLoaded;
     // The title and the artist are two labels of one arranged element view, which is what moves.
@@ -1103,11 +1214,19 @@ static void informationUnitLaidOut(UIViewController *unit) {
         static dispatch_once_t once;
         dispatch_once(&once, ^{ SGLog(@"redesign player: the title rides on %@ %@", NSStringFromClass(element.class), NSStringFromCGRect(element.frame)); });
     }
+    SGRPlayerTitleRowLaidOut(unit);
     replace();
 }
 
 static void durationUnitLaidOut(UIViewController *unit) {
+    if (offScreenBeside(unit, sg_duration)) return;
     sg_duration = unit;
+    replace();
+}
+
+static void headerUnitLaidOut(UIViewController *unit) {
+    if (offScreenBeside(unit, sg_header)) return;
+    sg_header = unit;
     replace();
 }
 
@@ -1125,13 +1244,12 @@ static void durationUnitLaidOut(UIViewController *unit) {
 }
 %end
 
-// The header row (the down arrow, Playing from, the ⋯; PlayerHeader.x has its tree), which fades with the
+// The header row (the grabber and Playing from; PlayerHeader.x has its tree), which fades with the
 // controls while the lines are alone.
 %hook _TtC20NowPlaying_ModesImpl18HeaderElementsUnit
 - (void)viewDidLayoutSubviews {
     %orig;
-    sg_header = (UIViewController *)self;
-    replace();
+    headerUnitLaidOut((UIViewController *)self);
 }
 %end
 
@@ -1148,8 +1266,7 @@ static void durationUnitLaidOut(UIViewController *unit) {
 %hook SGRDJHeaderFadeUnit
 - (void)viewDidLayoutSubviews {
     %orig;
-    sg_header = (UIViewController *)self;
-    replace();
+    headerUnitLaidOut((UIViewController *)self);
 }
 %end
 %end
@@ -1181,6 +1298,7 @@ static void durationUnitLaidOut(UIViewController *unit) {
 
 @implementation SGRPlayerLyricsWatcher {
     NSString *_track;
+    BOOL _voice;       // the DJ spoke in its place
     BOOL _graceOver;   // the track playing has had its kLyricsGrace
 }
 
@@ -1203,8 +1321,10 @@ static void durationUnitLaidOut(UIViewController *unit) {
 // are here, since SGRPlayerLyricsChanged sets the animated artwork's blur each time.
 - (void)linesKept:(NSNotification *)note {
     if (![note.object isEqual:SGKaraokePlayingTrack()]) return;
-    if (SGRPlayerLyricsAvailable()) SGRPlayerLyricsChanged();
-    else {
+    if (SGRPlayerLyricsAvailable()) {
+        SGRPlayerLyricsChanged();
+        bringBack();
+    } else {
         [self closeIfNone];
         SGRPlayerLandscapeLyricsChanged();
     }
@@ -1212,7 +1332,9 @@ static void durationUnitLaidOut(UIViewController *unit) {
 
 // The lines go once the grace is over and nothing is looking for the track's own any more.
 - (void)closeIfNone {
-    if (!_graceOver || !sg_open || SGRPlayerLyricsAvailable() || SGKaraokeLooking(SGKaraokePlayingTrack())) return;
+    if (!_graceOver || !(sg_open || sg_returns) || SGPlayerVoice() || SGRPlayerLyricsAvailable() || SGKaraokeLooking(SGKaraokePlayingTrack())) return;
+    sg_returns = NO;
+    if (!sg_open) return;
     SGLog(@"redesign player: no lyrics for the track that came on, the cover is back");
     setOpen(NO, sg_playerVisible && sg_host.window != nil);
 }
@@ -1228,26 +1350,44 @@ static void durationUnitLaidOut(UIViewController *unit) {
         restartRest();
     }
     NSString *track = SGURIString(state.track.URI);
-    if (!track || [track isEqualToString:_track]) return;
+    if (!track || ([track isEqualToString:_track] && SGPlayerVoice() == _voice)) return;
     _track = track;
     replace();   // the mix's slider is a song's alone
-    if ([track hasPrefix:@"spotify:media:"]) {
+    _voice = SGPlayerVoice();
+    if (_voice || [track hasPrefix:@"spotify:media:"]) {
         // A DJ narration has no lyrics. Its visualization uses the same
         // collection view the lyrics overlay hid for the previous song.
         _graceOver = YES;
+        BOOL returns = _voice && (sg_open || sg_returns);
         if (sg_open) setOpen(NO, NO);
         else SGRPlayerLyricsChanged();
+        sg_returns = returns;
         return;
     }
     _graceOver = NO;
     SGRPlayerLyricsChanged();
+    bringBack();
     // The lines already up wait out a grace for the new track's before they go, a track after it its own.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kLyricsGrace * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (![self->_track isEqualToString:track]) return;
-        self->_graceOver = YES;
-        [self closeIfNone];
-        SGRPlayerLandscapeLyricsChanged();
+        // Asked for Spotify's own request, the sources are no look of SGKaraokeLooking's.
+        NSString *trackID = SGKaraokePlayingTrack();
+        if (!SGLyricsFetching(trackID)) {
+            [self graceEndedFor:track];
+            return;
+        }
+        SGLyricsFetch(trackID, ^(SGLyricsResult *result) {
+            // After the others who waited for the answer, one of whom keeps the lines.
+            dispatch_async(dispatch_get_main_queue(), ^{ [self graceEndedFor:track]; });
+        });
     });
+}
+
+- (void)graceEndedFor:(NSString *)track {
+    if (![_track isEqualToString:track]) return;
+    _graceOver = YES;
+    [self closeIfNone];
+    SGRPlayerLandscapeLyricsChanged();
 }
 
 @end
@@ -1293,6 +1433,14 @@ static SGRPlayerLyricsWatcher *sg_watcher;
     [NSNotificationCenter.defaultCenter addObserverForName:SGRCoveringWindowDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         restartRest();
     }];
+    // A new text size moves the title's unit once more after its own pass, and a move alone lays nothing out.
+    [NSNotificationCenter.defaultCenter addObserverForName:UIContentSizeCategoryDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (!sg_open) return;
+            [sg_host layoutIfNeeded];
+            replace();
+        });
+    }];
     [NSNotificationCenter.defaultCenter addObserverForName:SGRPlayerMixShownDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         onMain(^{
             replace();
@@ -1309,7 +1457,7 @@ static SGRPlayerLyricsWatcher *sg_watcher;
     [NSNotificationCenter.defaultCenter addObserverForName:SGRNowPlayingArtworkDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
         onMain(^{
             if (!sg_open) return;
-            UIImage *art = SGRNowPlayingArtwork(NULL, NULL);
+            UIImage *art = thumbPicture(smallCover());
             if (!art) return;
             SGRPlayerLyricsOverlay *overlay = objc_getAssociatedObject(sg_host, &kOverlayKey);
             overlay.cover.image = art;

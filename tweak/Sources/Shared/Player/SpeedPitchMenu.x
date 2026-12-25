@@ -51,6 +51,10 @@ static const CGFloat kSideMargin = 16, kGrid = 8;
 static CGFloat panelTop(void) {
     return SGBelowiOS26() ? 3 * kGrid : kGrid;
 }
+// The three sliders, Pitch follows speed and Keep speed & pitch for song.
+static CGFloat panelHeight(void) {
+    return 3 * kSliderBlockHeight + 2 * kSwitchRowHeight + kPanelBottom;
+}
 static const NSTimeInterval kOpenDuration = 0.45;
 
 static UIColor *primary(void) {
@@ -90,7 +94,7 @@ static void animateOpen(void (^animations)(void), void (^completion)(BOOL finish
                      animations:animations completion:completion];
 }
 static const float kMinSpeed = 0.5f, kMaxSpeed = 2, kSpeedStep = 0.05f;
-static const float kMaxPitch = 12;
+static const float kMaxPitch = 12, kReverbStep = 5;
 // Speed is applied at most this often while the slider moves.
 static const NSTimeInterval kSpeedInterval = 0.05;
 
@@ -100,6 +104,21 @@ static BOOL sg_open;
 static char kBlockKey, kDecidedKey, kWatchedKey, kShownAtKey, kRowsInKey;
 
 #pragma mark - the block
+
+// VoiceOver moves a slider by a tenth of its range, which passes over most of the steps these have.
+@interface SGStepSlider : UISlider
+@property (nonatomic) float step;
+@end
+
+@implementation SGStepSlider
+- (void)moveBySteps:(float)steps {
+    if (!self.enabled) return;
+    self.value = (roundf(self.value / self.step) + steps) * self.step;
+    [self sendActionsForControlEvents:UIControlEventValueChanged];
+}
+- (void)accessibilityIncrement { [self moveBySteps:1]; }
+- (void)accessibilityDecrement { [self moveBySteps:-1]; }
+@end
 
 @interface SGSpeedPitchView : UIView
 @property (nonatomic, weak) UITableView *table;
@@ -116,16 +135,19 @@ static char kBlockKey, kDecidedKey, kWatchedKey, kShownAtKey, kRowsInKey;
     UILabel *_speedName, *_pitchName, *_reverbName;
     UIButton *_speedValue, *_pitchValue, *_reverbValue;
     UISlider *_speed, *_pitch, *_reverb;
-    UILabel *_followsName;
-    UISwitch *_follows;
+    UILabel *_followsName, *_keepsName;
+    UISwitch *_follows, *_keeps;
     UIView *_animatedRow;
     UIImageView *_animatedIcon;
     UILabel *_animatedName;
     UISwitch *_animated;
     UIControl *_pipRow;
+    UIImageView *_pipIcon;
+    UILabel *_pipName;
     float _shownSpeed, _shownPitch, _shownReverb;
     NSTimeInterval _speedSentAt;
     BOOL _speedPending;
+    NSSet<UISlider *> *_dropped;   // under a finger since before the song changed: moved for that one, not this
 }
 
 static UIImage *symbol(NSString *name, CGFloat size, UIImageSymbolWeight weight) {
@@ -152,8 +174,8 @@ static UILabel *makeLabel(UIFont *font, UIColor *color) {
     [button setTitleColor:primary() forState:UIControlStateNormal];
     [button setTitleColor:[primary() colorWithAlphaComponent:0.4] forState:UIControlStateHighlighted];
     [button setTitleColor:primary() forState:UIControlStateDisabled];
-    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentRight;
-    button.accessibilityHint = @"Resets it";
+    button.contentHorizontalAlignment = UIControlContentHorizontalAlignmentTrailing;
+    button.accessibilityHint = SGL(@"Resets it");
     [button addTarget:self action:reset forControlEvents:UIControlEventTouchUpInside];
     return button;
 }
@@ -169,8 +191,9 @@ static UIImage *endImage(NSString *name, CGFloat size) {
 
 // Both sliders have their normal in the middle of the range rather than at one end, so neither track
 // fills: a tick marks where normal is, under the thumb until it moves away.
-- (UISlider *)slider:(float)min max:(float)max normal:(float)normal minImage:(NSString *)minImage maxImage:(NSString *)maxImage {
-    UISlider *slider = [UISlider new];
+- (UISlider *)slider:(float)min max:(float)max normal:(float)normal step:(float)step minImage:(NSString *)minImage maxImage:(NSString *)maxImage {
+    SGStepSlider *slider = [SGStepSlider new];
+    slider.step = step;
     slider.minimumValue = min;
     slider.maximumValue = max;
     UIColor *track = [UIColor colorWithWhite:1 alpha:0.2];
@@ -221,9 +244,8 @@ static void placeTick(UISlider *slider) {
     _icon = [[UIImageView alloc] initWithImage:paintedSymbol(@"slider.horizontal.3", 20, UIImageSymbolWeightRegular, secondary())];
     _icon.contentMode = UIViewContentModeCenter;
     _title = makeLabel(font(UIFontTextStyleBody, UIFontWeightRegular, UIContentSizeCategoryExtraLarge), primary());
-    _title.text = @"Speed and pitch";
+    _title.text = SGL(@"Speed and pitch");
     _summary = makeLabel(monospacedDigits(font(UIFontTextStyleSubheadline, UIFontWeightRegular, UIContentSizeCategoryExtraLarge)), secondary());
-    _summary.textAlignment = NSTextAlignmentRight;
     _chevron = [[UIImageView alloc] initWithImage:paintedSymbol(@"chevron.down", 13, UIImageSymbolWeightSemibold, secondary())];
     _chevron.contentMode = UIViewContentModeCenter;
     for (UIView *view in @[_icon, _title, _summary, _chevron]) {
@@ -235,36 +257,44 @@ static void placeTick(UISlider *slider) {
     [self addSubview:_panel];
     UIFont *nameFont = font(UIFontTextStyleSubheadline, UIFontWeightRegular, UIContentSizeCategoryExtraLarge);
     _speedName = makeLabel(nameFont, secondary());
-    _speedName.text = @"Speed";
+    _speedName.text = SGL(@"Speed");
     _pitchName = makeLabel(nameFont, secondary());
-    _pitchName.text = @"Pitch";
+    _pitchName.text = SGL(@"Pitch");
     _speedValue = [self valueButton:@selector(resetSpeed)];
     _pitchValue = [self valueButton:@selector(resetPitch)];
-    _speed = [self slider:kMinSpeed max:kMaxSpeed normal:1 minImage:@"tortoise.fill" maxImage:@"hare.fill"];
-    _speed.accessibilityLabel = @"Speed";
-    _pitch = [self slider:-kMaxPitch max:kMaxPitch normal:0 minImage:@"arrow.down" maxImage:@"arrow.up"];
-    _pitch.accessibilityLabel = @"Pitch";
+    _speed = [self slider:kMinSpeed max:kMaxSpeed normal:1 step:kSpeedStep minImage:@"tortoise.fill" maxImage:@"hare.fill"];
+    _speed.accessibilityLabel = _speedName.text;
+    _pitch = [self slider:-kMaxPitch max:kMaxPitch normal:0 step:1 minImage:@"arrow.down" maxImage:@"arrow.up"];
+    _pitch.accessibilityLabel = _pitchName.text;
     _reverbName = makeLabel(nameFont, secondary());
-    _reverbName.text = @"Reverb";
+    _reverbName.text = SGL(@"Reverb");
     _reverbValue = [self valueButton:@selector(resetReverb)];
-    _reverb = [self slider:0 max:100 normal:0 minImage:@"speaker" maxImage:@"building.columns"];
-    _reverb.accessibilityLabel = @"Reverb";
+    _reverb = [self slider:0 max:100 normal:0 step:kReverbStep minImage:@"speaker" maxImage:@"building.columns"];
+    _reverb.accessibilityLabel = _reverbName.text;
     _followsName = makeLabel(nameFont, primary());
-    _followsName.text = @"Pitch follows speed";
+    _followsName.text = SGL(@"Pitch follows speed");
     _follows = [UISwitch new];
-    _follows.accessibilityLabel = @"Pitch follows speed";
+    _follows.accessibilityLabel = _followsName.text;
     [_follows addTarget:self action:@selector(followsChanged) forControlEvents:UIControlEventValueChanged];
+    _keepsName = makeLabel(nameFont, primary());
+    _keepsName.text = SGL(@"Keep speed & pitch for song");
+    _keepsName.adjustsFontSizeToFitWidth = YES;
+    _keeps = [UISwitch new];
+    _keeps.accessibilityLabel = _keepsName.text;
+    _keeps.accessibilityHint = SGL(@"The song starts with this speed and pitch each time. Other songs keep theirs.");
+    [_keeps addTarget:self action:@selector(keepsChanged) forControlEvents:UIControlEventValueChanged];
     for (UIView *view in @[_speedName, _speedValue, _speed, _pitchName, _pitchValue, _pitch, _reverbName, _reverbValue, _reverb,
-                           _followsName, _follows]) [_panel addSubview:view];
+                           _followsName, _follows, _keepsName, _keeps]) [_panel addSubview:view];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(songChanged) name:SGPlayerSongSpeedDidChangeNotification object:nil];
 
     if (SGPlayerMenuOffersAnimatedArtwork()) {
         _animatedRow = [UIView new];
         _animatedIcon = [[UIImageView alloc] initWithImage:paintedSymbol(@"play.rectangle.on.rectangle", 18, UIImageSymbolWeightRegular, secondary())];
         _animatedIcon.contentMode = UIViewContentModeCenter;
         _animatedName = makeLabel(font(UIFontTextStyleBody, UIFontWeightRegular, UIContentSizeCategoryExtraLarge), primary());
-        _animatedName.text = @"Animated artwork";
+        _animatedName.text = SGL(@"Animated artwork");
         _animated = [UISwitch new];
-        _animated.accessibilityLabel = @"Animated artwork";
+        _animated.accessibilityLabel = _animatedName.text;
         [_animated addTarget:self action:@selector(animatedChanged) forControlEvents:UIControlEventValueChanged];
         for (UIView *view in @[_animatedIcon, _animatedName, _animated]) [_animatedRow addSubview:view];
         [self addSubview:_animatedRow];
@@ -272,21 +302,18 @@ static void placeTick(UISlider *slider) {
 
     if (sg_offersPiP) {
         UIAction *action = SGLyricsPiPAction();
-        _pipRow = [[UIControl alloc] initWithFrame:CGRectMake(0, 0, frame.size.width, kRowHeight)];
+        _pipRow = [UIControl new];
         [_pipRow addTarget:self action:@selector(startPiP) forControlEvents:UIControlEventTouchUpInside];
         [_pipRow addTarget:self action:@selector(rowHighlight:) forControlEvents:UIControlEventTouchDown | UIControlEventTouchDragEnter];
         [_pipRow addTarget:self action:@selector(rowUnhighlight:) forControlEvents:UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel | UIControlEventTouchDragExit];
         _pipRow.isAccessibilityElement = YES;
         _pipRow.accessibilityTraits = UIAccessibilityTraitButton;
         _pipRow.accessibilityLabel = action.title;
-        UIImageView *icon = [[UIImageView alloc] initWithImage:paintedSymbol(@"pip", 18, UIImageSymbolWeightRegular, secondary())];
-        icon.contentMode = UIViewContentModeCenter;
-        icon.frame = CGRectMake(kSideMargin, (kRowHeight - 24) / 2, 24, 24);
-        UILabel *name = makeLabel(font(UIFontTextStyleBody, UIFontWeightRegular, UIContentSizeCategoryExtraLarge), primary());
-        name.text = action.title;
-        name.frame = CGRectMake(2 * kSideMargin + 24, 0, MAX(0, frame.size.width - 3 * kSideMargin - 24), kRowHeight);
-        name.autoresizingMask = UIViewAutoresizingFlexibleWidth;
-        for (UIView *view in @[icon, name]) [_pipRow addSubview:view];
+        _pipIcon = [[UIImageView alloc] initWithImage:paintedSymbol(@"pip", 18, UIImageSymbolWeightRegular, secondary())];
+        _pipIcon.contentMode = UIViewContentModeCenter;
+        _pipName = makeLabel(font(UIFontTextStyleBody, UIFontWeightRegular, UIContentSizeCategoryExtraLarge), primary());
+        _pipName.text = action.title;
+        for (UIView *view in @[_pipIcon, _pipName]) [_pipRow addSubview:view];
         [self addSubview:_pipRow];
     }
 
@@ -294,10 +321,10 @@ static void placeTick(UISlider *slider) {
     return self;
 }
 
-+ (CGFloat)heightOpen:(BOOL)open {
-    return kRowHeight + (open ? 3 * kSliderBlockHeight + kSwitchRowHeight + kPanelBottom : 0)
-         + (SGPlayerMenuOffersAnimatedArtwork() ? kRowHeight : 0)
-         + (sg_offersPiP ? kRowHeight : 0);
+// By the rows it was made with: a song that starts while the sheet is up can take what offered one away.
+- (CGFloat)heightOpen:(BOOL)open {
+    return kRowHeight + (open ? panelHeight() : 0)
+         + (_animatedRow ? kRowHeight : 0) + (_pipRow ? kRowHeight : 0);
 }
 
 // Set after init, which drew the values for the sheet's closed block: drawn again open.
@@ -305,6 +332,11 @@ static void placeTick(UISlider *slider) {
     _panelOnly = panelOnly;
     [self showValues];
     [self setNeedsLayout];
+}
+
+// What is in `row`, laid out from the left, for a language that is read from the right.
+static void mirrorRow(UIView *row, CGFloat width) {
+    for (UIView *view in row.subviews) view.center = CGPointMake(width - view.center.x, view.center.y);
 }
 
 - (void)layoutSubviews {
@@ -321,7 +353,7 @@ static void placeTick(UISlider *slider) {
 
     _row.hidden = self.panelOnly;
     _animatedRow.hidden = _pipRow.hidden = self.panelOnly;
-    _panel.frame = CGRectMake(0, self.panelOnly ? panelTop() : kRowHeight, width, 3 * kSliderBlockHeight + kSwitchRowHeight + kPanelBottom);
+    _panel.frame = CGRectMake(0, self.panelOnly ? panelTop() : kRowHeight, width, panelHeight());
     CGFloat y = 0;
     for (NSArray<UIView *> *line in @[@[_speedName, _speedValue, _speed], @[_pitchName, _pitchValue, _pitch],
                                        @[_reverbName, _reverbValue, _reverb]]) {
@@ -335,8 +367,11 @@ static void placeTick(UISlider *slider) {
         y += kSliderBlockHeight;
     }
     CGSize toggle = [_follows sizeThatFits:CGSizeZero];
-    _follows.frame = CGRectMake(width - side - toggle.width, y + (kSwitchRowHeight - toggle.height) / 2, toggle.width, toggle.height);
-    _followsName.frame = CGRectMake(side, y, CGRectGetMinX(_follows.frame) - side - kGrid, kSwitchRowHeight);
+    for (NSArray<UIView *> *line in @[@[_followsName, _follows], @[_keepsName, _keeps]]) {
+        line[1].frame = CGRectMake(width - side - toggle.width, y + (kSwitchRowHeight - toggle.height) / 2, toggle.width, toggle.height);
+        line[0].frame = CGRectMake(side, y, CGRectGetMinX(line[1].frame) - side - kGrid, kSwitchRowHeight);
+        y += kSwitchRowHeight;
+    }
 
     CGFloat below = sg_open ? CGRectGetMaxY(_panel.frame) : kRowHeight;
     _animatedRow.frame = CGRectMake(0, below, width, kRowHeight);
@@ -345,6 +380,15 @@ static void placeTick(UISlider *slider) {
     toggle = [_animated sizeThatFits:CGSizeZero];
     _animated.frame = CGRectMake(width - side - toggle.width, (kRowHeight - toggle.height) / 2, toggle.width, toggle.height);
     _animatedName.frame = CGRectMake(titleX, 0, MAX(0, CGRectGetMinX(_animated.frame) - kGrid - titleX), kRowHeight);
+    _pipIcon.frame = _icon.frame;
+    _pipName.frame = CGRectMake(titleX, 0, MAX(0, width - side - titleX), kRowHeight);
+
+    BOOL mirrored = self.effectiveUserInterfaceLayoutDirection == UIUserInterfaceLayoutDirectionRightToLeft;
+    _summary.textAlignment = mirrored ? NSTextAlignmentLeft : NSTextAlignmentRight;
+    if (!mirrored) return;
+    for (UIView *row in @[_row, _panel]) mirrorRow(row, width);
+    mirrorRow(_animatedRow, width);
+    mirrorRow(_pipRow, width);
 }
 
 #pragma mark state
@@ -377,11 +421,21 @@ static NSString *pitchText(float pitch) {
     return [NSString stringWithFormat:@"%@%.0f", pitch > 0 ? @"+" : @"−", fabsf(pitch)];
 }
 
+- (BOOL)holds:(UISlider *)slider {
+    return slider.tracking && ![_dropped containsObject:slider];
+}
+
+- (void)songChanged {
+    _speedPending = NO;
+    _dropped = [NSSet setWithArray:[@[_speed, _pitch] filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"tracking == YES"]]];
+    [self refresh];
+}
+
 // What the player and the pitch say now, onto the controls (not while a finger is on one).
 - (void)refresh {
     BOOL speedAllowed = SGPlayerSpeedAllowed(), pitchAvailable = SGPlayerPitchAvailable();
-    if (!_speed.tracking) _shownSpeed = snappedSpeed(SGPlayerSpeed());
-    if (!_pitch.tracking) _shownPitch = SGPlayerPitch();
+    if (![self holds:_speed]) _shownSpeed = snappedSpeed(SGPlayerSpeed());
+    if (![self holds:_pitch]) _shownPitch = SGPlayerPitch();
     if (!_reverb.tracking) _shownReverb = SGPlayerReverb();
     _reverb.value = _shownReverb;
     _speed.value = _shownSpeed;
@@ -393,6 +447,10 @@ static NSString *pitchText(float pitch) {
     _follows.on = SGPlayerPitchFollowsSpeed();
     _follows.enabled = speedAllowed;
     _follows.alpha = _followsName.alpha = speedAllowed ? 1 : 0.4;
+    BOOL canKeep = SGPlayerSongCanKeepSpeed();
+    _keeps.on = canKeep && SGPlayerSongKeepsSpeed();
+    _keeps.enabled = canKeep;
+    _keeps.alpha = _keepsName.alpha = canKeep ? 1 : 0.4;
     _animated.on = SGPlayerMenuAnimatedArtwork();
     [self showValues];
 }
@@ -404,8 +462,8 @@ static NSString *pitchText(float pitch) {
     BOOL following = speedAllowed && _follows.on && _shownSpeed != 1;
     float pitch = following ? 0 : _shownPitch;
     [UIView performWithoutAnimation:^{
-        [_speedValue setTitle:speedAllowed ? speedText(_shownSpeed) : @"Unavailable here" forState:UIControlStateNormal];
-        [_pitchValue setTitle:!pitchAvailable ? @"Unavailable" : following ? @"Follows speed" : [pitchText(pitch) stringByAppendingString:pitch ? @" st" : @""]
+        [_speedValue setTitle:speedAllowed ? speedText(_shownSpeed) : SGL(@"Unavailable here") forState:UIControlStateNormal];
+        [_pitchValue setTitle:!pitchAvailable ? SGL(@"Unavailable") : following ? SGL(@"Follows speed") : [pitchText(pitch) stringByAppendingString:pitch ? @" st" : @""]
                      forState:UIControlStateNormal];
         [_speedValue layoutIfNeeded];
         [_pitchValue layoutIfNeeded];
@@ -415,23 +473,24 @@ static NSString *pitchText(float pitch) {
     _pitch.alpha = pitchFree ? 1 : 0.4;
     _speedValue.enabled = speedAllowed && _shownSpeed != 1;
     _pitchValue.enabled = pitchFree && pitch != 0;
+    NSString *reverb = _shownReverb > 0 ? [NSString stringWithFormat:@"%.0f%%", _shownReverb] : SGL(@"Off");
     [UIView performWithoutAnimation:^{
-        [_reverbValue setTitle:_shownReverb > 0 ? [NSString stringWithFormat:@"%.0f%%", _shownReverb] : @"Off" forState:UIControlStateNormal];
+        [_reverbValue setTitle:reverb forState:UIControlStateNormal];
         [_reverbValue layoutIfNeeded];
     }];
     _reverbValue.enabled = _shownReverb > 0;
-    _reverb.accessibilityValue = _shownReverb > 0 ? [NSString stringWithFormat:@"%.0f percent", _shownReverb] : @"Off";
-    _speed.accessibilityValue = speedAllowed ? speedText(_shownSpeed) : @"Unavailable";
-    _pitch.accessibilityValue = following ? @"Follows speed" : pitch == 0 ? @"Original pitch"
-                                : [NSString stringWithFormat:@"%.0f semitones %@", fabsf(pitch), pitch > 0 ? @"up" : @"down"];
+    _reverb.accessibilityValue = reverb;
+    _speed.accessibilityValue = speedAllowed ? speedText(_shownSpeed) : SGL(@"Unavailable");
+    _pitch.accessibilityValue = following ? SGL(@"Follows speed") : pitch == 0 ? SGL(@"Original pitch")
+                                : [NSString stringWithFormat:pitch > 0 ? SGL(@"%.0f semitones up") : SGL(@"%.0f semitones down"), fabsf(pitch)];
 
     NSMutableArray<NSString *> *changed = [NSMutableArray array];
     if (_shownSpeed != 1) [changed addObject:speedText(_shownSpeed)];
     if (pitch != 0) [changed addObject:[pitchText(pitch) stringByAppendingString:@" st"]];
-    if (_shownReverb > 0) [changed addObject:@"Reverb"];
+    if (_shownReverb > 0) [changed addObject:SGL(@"Reverb")];
     _summary.text = sg_open ? nil : [changed componentsJoinedByString:@"  "];
-    _row.accessibilityLabel = changed.count ? [@"Speed and pitch, " stringByAppendingString:[changed componentsJoinedByString:@", "]] : @"Speed and pitch";
-    _row.accessibilityValue = sg_open ? @"Expanded" : @"Collapsed";
+    _row.accessibilityLabel = [[@[SGL(@"Speed and pitch")] arrayByAddingObjectsFromArray:changed] componentsJoinedByString:@", "];
+    _row.accessibilityValue = sg_open ? SGL(@"Expanded") : SGL(@"Collapsed");
     _chevron.transform = sg_open ? CGAffineTransformMakeRotation(M_PI) : CGAffineTransformIdentity;
     _panel.alpha = sg_open || self.panelOnly ? 1 : 0;
     _panel.accessibilityElementsHidden = !sg_open && !self.panelOnly;
@@ -452,7 +511,7 @@ static NSString *pitchText(float pitch) {
     if (sg_open) [self refresh];
     UITableView *table = self.table;
     CGRect frame = self.frame;
-    frame.size.height = [SGSpeedPitchView heightOpen:sg_open];
+    frame.size.height = [self heightOpen:sg_open];
     animateOpen(^{
         [table beginUpdates];
         self.frame = frame;
@@ -476,9 +535,14 @@ static NSString *pitchText(float pitch) {
     _speedSentAt = CACurrentMediaTime();
     SGSetPlayerSpeed(_shownSpeed);
     SGRememberPlayerSpeed();
+    if (!_speed.tracking) SGTellPlayerSpeed();   // a slide is told once, as the finger lets go
 }
 
 - (void)sliderMoved:(UISlider *)slider {
+    if ([_dropped containsObject:slider]) {
+        slider.value = slider == _speed ? _shownSpeed : _shownPitch;
+        return;
+    }
     if (slider == _speed) {
         float speed = snappedSpeed(slider.value);
         if (speed == _shownSpeed) return;
@@ -495,7 +559,7 @@ static NSString *pitchText(float pitch) {
             });
         }
     } else if (slider == _reverb) {
-        float amount = roundf(slider.value / 5) * 5;
+        float amount = roundf(slider.value / kReverbStep) * kReverbStep;
         if (amount == _shownReverb) return;
         if (amount == 0 || _shownReverb == 0) SGPlayFeedback(SGFeedbackDetent);
         _shownReverb = amount;
@@ -512,9 +576,16 @@ static NSString *pitchText(float pitch) {
 }
 
 - (void)sliderReleased:(UISlider *)slider {
+    if ([_dropped containsObject:slider]) {
+        NSMutableSet *left = [_dropped mutableCopy];
+        [left removeObject:slider];
+        _dropped = left;
+        return;
+    }
     if (slider == _speed) {
         slider.value = _shownSpeed;
         if (_speedPending || snappedSpeed(SGPlayerSpeed()) != _shownSpeed) [self sendSpeed];
+        SGTellPlayerSpeed();
     } else if (slider == _reverb) {
         slider.value = _shownReverb;
     } else {
@@ -543,6 +614,12 @@ static NSString *pitchText(float pitch) {
 
 - (void)followsChanged {
     SGSetPlayerPitchFollowsSpeed(_follows.on);
+    SGPlayFeedback(SGFeedbackDetent);
+    [self refresh];
+}
+
+- (void)keepsChanged {
+    SGPlayerSetSongKeepsSpeed(_keeps.on);
     SGPlayFeedback(SGFeedbackDetent);
     [self refresh];
 }
@@ -593,7 +670,7 @@ static NSString *pitchText(float pitch) {
 
 UIViewController *SGPlayerSpeedPitchPanelController(void) {
     SGSpeedPitchPanel *panel = [SGSpeedPitchPanel new];
-    panel.preferredContentSize = CGSizeMake(320, panelTop() + 3 * kSliderBlockHeight + kSwitchRowHeight + kPanelBottom);
+    panel.preferredContentSize = CGSizeMake(320, panelTop() + panelHeight());
     return panel;
 }
 
@@ -770,7 +847,8 @@ static void install(UIViewController *menu) {
             return;
         }
         sg_offersPiP = SGLyricsPiPAction() != nil;
-        block = [[SGSpeedPitchView alloc] initWithFrame:CGRectMake(0, 0, width, [SGSpeedPitchView heightOpen:sg_open])];
+        block = [[SGSpeedPitchView alloc] initWithFrame:CGRectZero];
+        block.frame = CGRectMake(0, 0, width, [block heightOpen:sg_open]);
         block.table = table;
         block.inFooter = !headerFree;
         objc_setAssociatedObject(menu, &kBlockKey, block, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
@@ -788,7 +866,7 @@ static void install(UIViewController *menu) {
                                 placed ? NSStringFromClass(placed.class) : @"nothing");
     }
     if (placed != block || fabs(block.frame.size.width - width) > 0.5) {
-        block.frame = CGRectMake(0, block.frame.origin.y, width, [SGSpeedPitchView heightOpen:sg_open]);
+        block.frame = CGRectMake(0, block.frame.origin.y, width, [block heightOpen:sg_open]);
         if (block.inFooter) table.tableFooterView = block;
         else table.tableHeaderView = block;
         [table invalidateIntrinsicContentSize];

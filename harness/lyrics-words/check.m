@@ -1,5 +1,6 @@
 // Checks the words filled in for the ones a source stars out (LyricsWordMatch.m), on the Mac and with no network. Every
 // line here is made up, with harmless words starred out. Exits non-zero on the first wrong answer.
+#import "songs.h"
 #import <UIKit/UIKit.h>
 #import "Shared/LyricsSources/LyricsSources.h"
 
@@ -66,6 +67,57 @@ static void checkMasks(void) {
     // The other source breaks the line before the word and starts it with a capital.
     NSArray *broken = SGLyricsFilledLines(timed(@[@"I keep the **** lamp by the door"]), SGKaraokeEstimatedLines(@[@1000, @2000], @[@"I keep the", @"Purple lamp by the door"]));
     CHECK([textsOf(broken).firstObject isEqualToString:@"I keep the purple lamp by the door"]);
+}
+
+// A song with one line more, whose dash no pause leaves behind, so that dashes stand for words in it.
+static NSString *dashed(NSString *masked, NSString *from) {
+    NSArray *full = SGLyricsFilledLines(timed(@[masked, @"we –ed along the shore"]), timed(@[from, @"we walked along the shore"]));
+    return textsOf(full)[0];
+}
+#define DASHED(masked, from, to) CHECK([dashed(masked, from) isEqualToString:to])
+#define STAYS(masked, from) DASHED(masked, from, masked)
+
+static void checkDashes(void) {
+    // Each form LRCLIB's copies have: the word's ending kept, a comma after it, and the dash alone or in brackets beside those.
+    CHECK(maskedIn(@"I –ed the lamp") == 1 && maskedIn(@"the –s, the -s") == 2 && maskedIn(@"–, keep the lamp") == 1 && maskedIn(@"keep it -, now") == 1);
+    CHECK(maskedIn(@"we were –in' and the –'s lamp") == 2);
+    CHECK(SGLyricsMaskedWords(@[@"I keep a – lamp", @"(– yes)", @"I –ed it", @"a lamp, –"]) == 4);
+    FILLS(@"I –ed the lamp by the door", @"I painted the lamp by the door", @"I painted the lamp by the door");
+    FILLS(@"I keep the –s by the door", @"I keep the lanterns by the door", @"I keep the lanterns by the door");
+    FILLS(@"I keep the –'s lamp by the door", @"I keep the captain’s lamp by the door", @"I keep the captain's lamp by the door");
+    FILLS(@"–, keep the lamp by the door", @"captain, keep the lamp by the door", @"Captain, keep the lamp by the door");
+    FILLS(@"keep the lamp -, by the door", @"keep the lamp captain by the door", @"keep the lamp captain, by the door");
+    FILLS(@"KEEP THE –S BY THE DOOR", @"keep the lanterns by the door", @"KEEP THE LANTERNS BY THE DOOR");
+    DASHED(@"I keep a – lamp by the door", @"I keep a purple lamp by the door", @"I keep a purple lamp by the door");
+    DASHED(@"I keep a - lamp by the door", @"I keep a purple lamp by the door", @"I keep a purple lamp by the door");
+    DASHED(@"I keep a lamp (– by the door)", @"I keep a lamp (purple by the door)", @"I keep a lamp (purple by the door)");
+    // An ending that does not fit, another word beside it, and a dash or a star for it there too.
+    LEAVES(@"I –ed the lamp by the door", @"I paint the lamp by the door");
+    LEAVES(@"I –ed the lamp by the door", @"I painted a candle by the door");
+    LEAVES(@"I –ed the lamp by the door", @"I –ed the lamp by the door");
+    LEAVES(@"I –ed the lamp by the door", @"I ****ed the lamp by the door");
+
+    // Pauses, cut-off words, hyphens, a line of dialogue and a dash typed onto the next word. None is a word left out, so
+    // no source is asked for one.
+    NSArray *pauses = @[@"I keep a lamp – by the door", @"I– I keep it", @"uh-huh, a well-lit door", @"- who is there?", @"wait -", @"the lamp —, the door", @"a lamp --, a door",
+                        @"now –and then", @"–in the end", @"a lamp-, a door", @"so (I said –)", @"5 - 4"];
+    CHECK(!SGLyricsMaskedWords(pauses));
+    CHECK(!SGLyricsFilledLines(timed(pauses), timed(@[@"I keep a lamp right by the door", @"I know I keep it"])));
+    // In a song where dashes do stand for words, the same ones stay: a pause has no word opposite it.
+    STAYS(@"I keep a lamp – by the door", @"I keep a lamp by the door");
+    STAYS(@"I– I keep a well-lit lamp", @"I I keep a well lit lamp");
+    STAYS(@"I keep a lamp –and a door", @"I keep a lamp and a door");
+    STAYS(@"I keep a lamp — by the door", @"I keep a lamp right by the door");
+
+    // The page's text, and a word in timed pieces.
+    NSArray *page = SGLyricsFilledTexts(@[@"I –ed the lamp", @"♪", @"–, walk along", @""], @[@1000, @2500, @4000, @6000], timed(@[@"I painted the lamp", @"captain, walk along"]));
+    CHECK([page isEqualToArray:(@[@"I painted the lamp", @"♪", @"Captain, walk along", @""])]);
+    SGKaraokeLine *pieces = [SGKaraokeLine new];
+    pieces.words = @[word(@"we", 0, 100, NO), word(@"–", 100, 200, NO), word(@"ed,", 200, 300, YES), word(@"here", 300, 400, NO)];
+    pieces.end = 400;
+    SGKaraokeLine *whole = SGLyricsFilledLines(@[pieces], timed(@[@"we painted here"])).firstObject;
+    CHECK(whole.words.count == 4 && [whole.words[1].text isEqualToString:@"paint"] && [whole.words[2].text isEqualToString:@"ed,"] && whole.words[2].start == 200);
+    CHECK([whole.givenText isEqualToString:@"we –ed, here"]);
 }
 
 static void checkRefusals(void) {
@@ -308,15 +360,198 @@ static void checkRandomWords(void) {
     CHECK(filledIn > 4000 && withLetters > 3000);   // the words that fit did go in
 }
 
+static BOOL otherSongs(NSArray<NSString *> *a, NSArray<NSString *> *b) {
+    return SGLyricsAreOtherSongs([SGLyricsWordSets setsOf:a], [SGLyricsWordSets setsOf:b]);
+}
+
+// Another song's words are told from the song's own, and nothing else is taken for them.
+static void checkOtherSongs(void) {
+    NSArray<NSString *> *song = SGMadeUpSong(), *other = SGMadeUpOtherSong();
+    CHECK(otherSongs(song, other) && otherSongs(other, song));
+    NSArray<NSString *> *(^each)(NSString *(^)(NSString *)) = ^(NSString *(^change)(NSString *)) {
+        NSMutableArray<NSString *> *changed = [NSMutableArray array];
+        for (NSString *line in song) [changed addObject:change(line)];
+        return changed;
+    };
+    // Starred words, and all of it starred; other letters, marks and line breaks; a part of it, a verse more, another order.
+    CHECK(!otherSongs(song, each(^(NSString *line) { return [[line stringByReplacingOccurrencesOfString:@"kettle" withString:@"k****e"] stringByReplacingOccurrencesOfString:@"take" withString:@"****"]; })));
+    CHECK(!otherSongs(song, each(^(NSString *line) { return @"**** *** ****"; })));
+    CHECK(!otherSongs(song, each(^(NSString *line) { return [line.uppercaseString stringByReplacingOccurrencesOfString:@" AND " withString:@", & "]; })));
+    CHECK(!otherSongs(song, [[song componentsJoinedByString:@" "] componentsSeparatedByString:@" the "]));
+    CHECK(!otherSongs(song, [song subarrayWithRange:NSMakeRange(6, 4)]));
+    CHECK(!otherSongs(song, song.reverseObjectEnumerator.allObjects));
+    // A remix or live version with new verses round the old chorus.
+    CHECK(!otherSongs(song, [other arrayByAddingObjectsFromArray:[song subarrayWithRange:NSMakeRange(4, 2)]]));
+    // Too little to tell by: a short song, and one of few words said over.
+    CHECK(!otherSongs(song, [other subarrayWithRange:NSMakeRange(0, 3)]));
+    CHECK(!otherSongs(song, each(^(NSString *line) { return @"La la la la la la oh oh oh, na na na na"; })));
+    CHECK(!otherSongs(song, @[]) && !otherSongs(@[], @[]));
+    // A translation, in the same letters and in others, and words written out in Latin letters.
+    NSArray<NSString *> *spanish = @[@"Dejé la tetera en el fuego y tú estabas en la puerta", @"Contamos todos los barcos de papel en la cocina abierta",
+        @"Y si la lluvia quiere entrar que encuentre nuestra cama", @"Dijiste que el techo aguantará y eso dijo tu mama", @"Llévame por el patio antes de que apaguen las luces",
+        @"Hay una escalera vieja de la que nadie habla en las noches", @"Yo sé que el panadero tiene una campana para ti", @"Así que toma el pan y la sal y la ventana de aquí",
+        @"Mi hermano guarda un pez de madera que nunca vio el mar", @"Tiene un gancho, tiene un nombre y no me deja de mirar"];
+    NSArray<NSString *> *russian = @[@"Я оставил чайник на плите, а ты стояла у дверей", @"Мы считали лодки из бумаги на полу и ждали дней", @"И если дождь идёт сюда, то пусть найдёт кровать",
+        @"Ты говорила, крыша держит, и не надо больше ждать", @"Неси меня через весь двор, пока горят огни", @"Там лестница стоит в сарае, мы с тобой одни"];
+    NSArray<NSString *> *romanised = @[@"watashi wa yakan o hi ni kaketa mama anata wa tobira no mae ni ita", @"kami no fune o zenbu kazoeta daidokoro no yuka no ue de futari de",
+        @"ame ga haitte kuru nara beddo o mitsukete mo ii yo to itta", @"yane wa mada motsu to anata wa itta sore ga anata no kotoba datta", @"akari ga kieru mae ni niwa o koete watashi o hakonde hoshii"];
+    for (NSArray<NSString *> *another in @[spanish, russian, romanised]) CHECK(!otherSongs(song, another));
+    // Two languages with many words in common are still two languages.
+    NSArray<NSString *> *portuguese = @[@"Deixei a chaleira no fogo e tu estavas parada de frente para a porta", @"Contamos todos os barcos de papel na cozinha aberta",
+        @"E se a chuva quer entrar que encontre a nossa cama", @"Disseste que o teto aguenta e isso disse a tua mama", @"Leva-me pelo quintal antes de que apaguem as luzes",
+        @"Tem uma escada velha de que ninguém fala nas noites", @"Eu sei que o padeiro tem uma campainha para ti", @"Assim que toma o pan e o sal e a janela de aqui",
+        @"Meu irmão guarda um peixe de madeira que nunca viu o mar", @"Tem um gancho, tem um nome e não me deixa de olhar"];
+    CHECK(!otherSongs(spanish, portuguese));
+    // Chinese by the letter: the same words in the other letters stay, another song's do not.
+    NSArray<NSString *> *chinese = @[@"我把水壶放在炉子上你站在门口等着我", @"我们数着厨房地上所有的纸船一直到天亮", @"如果雨要进来就让它找到那张旧床", @"你说屋顶现在还撑得住这就是你说的话",
+                                     @"在灯熄灭以前请带我走过那个院子", @"仓库里有一把梯子从来没有人提起它"];
+    NSArray<NSString *> *chineseOther = @[@"早晨田里的拖拉机涂得像天空一样蓝", @"你戴着手套向我挥手从来不说是为什么", @"我的口袋里有钉子和锤子还有一个计划", @"要给所有的鹅造一座桥再给每个人一座",
+                                          @"黄色的外套你可以留着它对两个人太小", @"让我开车带你去湖边那个湖是用铁做的"];
+    NSMutableArray<NSString *> *traditional = [NSMutableArray array];
+    for (NSString *line in chinese) [traditional addObject:[line stringByApplyingTransform:@"Hant-Hans" reverse:YES]];
+    CHECK(![traditional isEqualToArray:chinese] && !otherSongs(chinese, traditional));
+    CHECK(otherSongs(chinese, chineseOther) && otherSongs(traditional, chineseOther));
+    CHECK(!otherSongs(song, chinese));
+    // One song in two systems of romanising: the words differ, the consonants do not.
+    NSArray<NSString *> *hindi = @[@"Meri raat ki khidki se tum hi dikhte ho", @"Yeh deewar bhi kehti hai ki tum yahan rehte ho", @"Neeli patang udti rahi dheere dheere se", @"Hum ne baarish ko pakda tha apne haathon se",
+        @"Chhote se ghar mein ek purani ghadi bolti hai", @"Woh har subah tumhare naam ki khushboo gholti hai", @"Chalo nadi ke paar chalein jahan phool khilte hain", @"Do raaste door jaakar bhi kabhi to milte hain"];
+    NSArray<NSString *> *hindiAgain = @[@"Meree rat kee khirkee se tum hee dikhate ho", @"Ye divaar bhee kahatee hai ke tum yahaan rahate ho", @"Nili patang udatee rahee dhire dhire se", @"Ham ne barish ko pakada tha apane hathon se",
+        @"Chote se ghar me ek puraanee ghadee bolatee hai", @"Vo har subaha tumhaare nam kee khushabu gholatee hai", @"Chalo nadee ke par chalen jahaan phul khilate hain", @"Do raste dur jaakar bhee kabhee to milate hain"];
+    CHECK(!otherSongs(hindi, hindiAgain));
+    NSArray<NSString *> *arabic = @[@"Habibi ya nour el ein ya sakin khayali", @"Ana fi el beit el adeem w el bab maftouh", @"El amar fo2 el sath shayef kol haga", @"W enta ba3eed w el tareeq taweel awy", @"Katabt esmak 3ala el hayt b lon el bahr", @"W el reeh gat w masahet kol el kalam", @"Erga3 ya habibi el shay lessa sokhn", @"W el korsy fady men yom ma mshet", @"Kol leila as2al el negoum 3annak", @"W te2ol el negoum enta fi el tareeq"];
+    NSArray<NSString *> *arabicAgain = @[@"Habibi ya noor il ein ya saken khayali", @"Ana fil beit il qadim w il bab maftooh", @"El qamar fouq el sateh shayef kull haga", @"Winta baeed w it tareeq tawil awy", @"Katabt ismak ala el heit b loun el bahr", @"Wel reeh gat wi masahet kull el kalaam", @"Irgaa ya habibi ish shay lissa sokhn", @"Wel korsy faadi men yoom ma mishet", @"Kull leila asal el nugoom annak", @"Wi tiqool el nugoom enta fit tareeq"];
+    CHECK(!otherSongs(arabic, arabicAgain));
+    CHECK(otherSongs(song, other));
+    SGLyricsWordSets *mine = [SGLyricsWordSets setsOf:song];
+    CHECK(SGLyricsAreOneSong(mine, [SGLyricsWordSets setsOf:[song.reverseObjectEnumerator.allObjects arrayByAddingObject:@"One more line"]]) && !SGLyricsAreOneSong(mine, [SGLyricsWordSets setsOf:other]));
+}
+
+// Lines with every word timed, 3 s apart and 200 ms a word. A | cuts a word into joined pieces.
+static NSArray<SGKaraokeLine *> *wordTimed(NSArray<NSString *> *texts) {
+    NSMutableArray<SGKaraokeLine *> *lines = [NSMutableArray array];
+    [texts enumerateObjectsUsingBlock:^(NSString *text, NSUInteger n, BOOL *stop) {
+        NSMutableArray<SGKaraokeWord *> *words = [NSMutableArray array];
+        NSInteger at = 1000 + 3000 * (NSInteger)n;
+        for (NSString *each in [text componentsSeparatedByString:@" "]) {
+            BOOL joined = NO;
+            for (NSString *piece in [each componentsSeparatedByString:@"|"]) {
+                [words addObject:word(piece, at, at + 180, joined)];
+                at += 200;
+                joined = YES;
+            }
+        }
+        SGKaraokeLine *line = [SGKaraokeLine new];
+        line.words = words;
+        line.start = words.firstObject.start;
+        line.end = words.lastObject.end;
+        line.timing = SGKaraokeTimingWords;
+        [lines addObject:line];
+    }];
+    return lines;
+}
+
+// Each word with its time, to see that none moved.
+static NSString *timesOf(NSArray<SGKaraokeLine *> *lines) {
+    NSMutableString *times = [NSMutableString string];
+    for (SGKaraokeLine *line in lines) {
+        [times appendFormat:@"[%ld %ld", (long)line.start, (long)line.end];
+        for (SGKaraokeWord *word in line.words) [times appendFormat:@" %ld-%ld%@", (long)word.start, (long)word.end, word.joined ? @"j" : @""];
+        [times appendString:@"]"];
+    }
+    return times;
+}
+
+// The first line joined with another source's, both between two lines that agree; "" when nothing is joined.
+static NSString *joined(NSString *mine, NSString *theirs) {
+    NSArray<SGKaraokeLine *> *ours = wordTimed(@[mine, @"the kettle sings beside the window", @"and every spoon is counted twice"]);
+    NSArray<SGKaraokeLine *> *lines = SGLyricsJoinedLines(ours, timed(@[theirs, @"the kettle sings beside the window", @"and every spoon is counted twice"]));
+    if (!lines) return @"";
+    CHECK([timesOf(lines) isEqualToString:timesOf(ours)]);
+    return SGKaraokeLineText(lines[0]);
+}
+#define JOINS(mine, theirs, to) CHECK([joined(mine, theirs) isEqualToString:to])
+
+static void checkJoined(void) {
+    // One, two and three words that differ between words that agree take the other's, at the song's start too.
+    JOINS(@"I painted the garden date green today", @"I painted the garden gate green today", @"I painted the garden gate green today");
+    JOINS(@"I pointed a garden gate green today", @"I painted the garden gate green today", @"I painted the garden gate green today");
+    JOINS(@"I pointed a garter gate green today", @"I painted the garden gate green today", @"I painted the garden gate green today");
+    JOINS(@"We painted the garden gate green today", @"I painted the garden gate green today", @"I painted the garden gate green today");
+    // Four are left, and so is another number of words: none is added, dropped or moved.
+    JOINS(@"I pointed a garter date green today", @"I painted the garden gate green today", @"I pointed a garter date green today");
+    JOINS(@"I painted the car den gate green today", @"I painted the garden gate green today", @"I painted the car den gate green today");
+    JOINS(@"I painted the gate green today", @"I painted the garden gate green today", @"I painted the gate green today");
+    JOINS(@"I painted the old garden gate green today", @"I painted the garden gate green today", @"I painted the old garden gate green today");
+    JOINS(@"I painted the carden gate green today", @"I painted the car den gate green today", @"I painted the carden gate green today");
+    // A starred word stays, with the run it is in. It is the filling's to do.
+    JOINS(@"I painted the g****n gate green today", @"I painted the garden gate green today", @"I painted the g****n gate green today");
+    JOINS(@"I painted a g****n gate green today", @"I painted the garden gate green today", @"I painted a g****n gate green today");
+    JOINS(@"I painted the garden gate green today", @"I painted the g****n gate green today", @"I painted the garden gate green today");
+    // The same word written another way is ours. What stands around a word stays, and so does our line's case.
+    JOINS(@"Dont paint the garden gate, green today", @"Don't paint the garden gate green today", @"Dont paint the garden gate, green today");
+    JOINS(@"I painted the garden (date), green today", @"I painted the garden gate green today", @"I painted the garden (gate), green today");
+    JOINS(@"I PAINTED THE GARDEN DATE GREEN", @"I painted the garden gate green", @"I PAINTED THE GARDEN GATE GREEN");
+    JOINS(@"I painted the garden date green", @"I PAINTED THE GARDEN GATE GREEN", @"I painted the garden gate green");
+    JOINS(@"Pointed the garden gate green", @"painted the garden gate green", @"Painted the garden gate green");
+    JOINS(@"pointed the garden gate green", @"Painted the garden gate green", @"painted the garden gate green");
+    JOINS(@"Your painting the garden gate", @"I'm painting the garden gate", @"I'm painting the garden gate");
+    // A word sung in pieces keeps each piece and its time. With fewer letters than pieces the one before is held.
+    NSArray<SGKaraokeLine *> *pieces = wordTimed(@[@"I painted the gar|ter gate green", @"the kettle sings beside the win|d|ow"]);
+    NSArray<SGKaraokeLine *> *one = SGLyricsJoinedLines(pieces, timed(@[@"I painted the garden gate green", @"the kettle sings beside the window"]));
+    CHECK([textsOf(one)[0] isEqualToString:@"I painted the garden gate green"] && [timesOf(one) isEqualToString:timesOf(pieces)]);
+    CHECK([one[0].words[3].text isEqualToString:@"gar"] && [one[0].words[4].text isEqualToString:@"den"] && one[0].words[4].joined);
+    one = SGLyricsJoinedLines(wordTimed(@[@"I painted a|n|y gate green"]), timed(@[@"I painted my gate green"]));
+    CHECK([textsOf(one)[0] isEqualToString:@"I painted my gate green"] && one[0].words.count == 6 && one[0].words[3].end == 1980);
+
+    // A run that crosses from one of our lines into the next is left; one inside a line that the other source breaks is not.
+    NSArray *crossing = @[@"we carried the ladder over", @"their hill before the rain came"];
+    CHECK([textsOf(SGLyricsJoinedLines(wordTimed(crossing), timed(@[@"we carried the ladder up", @"the hill before the rain came"]))) isEqualToArray:crossing]);
+    NSArray *broken = SGLyricsJoinedLines(wordTimed(@[@"we carried the ladder over a hill before the rain came"]), timed(@[@"we carried the ladder", @"Up the hill before the rain came"]));
+    CHECK([textsOf(broken) isEqualToArray:@[@"we carried the ladder up the hill before the rain came"]]);
+
+    // Backing vocals, the translation and the romanised line stay ours.
+    NSArray<SGKaraokeLine *> *own = wordTimed(@[@"I painted the garden date green", @"the kettle sings beside the window"]);
+    own[0].backing = wordTimed(@[@"painted it grin"])[0];
+    SGKaraokeLine *roman = timed(@[@"romanised"])[0];
+    own[0].translation = @"t";
+    own[0].pronunciation = roman;
+    NSArray<SGKaraokeLine *> *theirs = wordTimed(@[@"I painted the garden gate green", @"the kettle sings beside the window"]);
+    theirs[0].backing = wordTimed(@[@"painted it green"])[0];
+    theirs[0].translation = @"u";
+    one = SGLyricsJoinedLines(own, theirs);
+    CHECK([textsOf(one)[0] isEqualToString:@"I painted the garden gate green"] && [SGKaraokeLineText(one[0].backing) isEqualToString:@"painted it grin"]);
+    CHECK([one[0].translation isEqualToString:@"t"] && one[0].pronunciation == roman);
+    // A translation saved for the misheard line is not the corrected one's: only words filled in keep the given text.
+    CHECK(!one[0].givenText);
+    CHECK([textsOf(own)[0] isEqualToString:@"I painted the garden date green"] && one[1] == own[1]);
+
+    // Chinese goes by the letter, whichever of its two scripts the other source writes, and keeps ours.
+    one = SGLyricsJoinedLines(wordTimed(@[@"我把花园的们漆成绿色", @"水壶在窗边唱歌"]), timed(@[@"我把花園的門漆成綠色", @"水壺在窗邊唱歌"]));
+    CHECK([textsOf(one) isEqualToArray:(@[@"我把花园的门漆成绿色", @"水壶在窗边唱歌"])]);
+
+    NSArray *unlike = @[@"我把花园的木头门漆成绿色", @"水壶在窗边唱歌"];
+    CHECK([textsOf(SGLyricsJoinedLines(wordTimed(unlike), timed(@[@"我把花园的水泥墙面漆成绿色", @"水壶在窗边唱歌"]))) isEqualToArray:unlike]);
+
+    // Not joined: no word timing, too little in common, another song. The same words are joined, though nothing changes.
+    CHECK(!SGLyricsJoinedLines(timed(@[@"I painted the garden date green"]), timed(@[@"I painted the garden gate green"])));
+    CHECK(!SGLyricsJoinedLines(wordTimed(@[@"I painted the garden gate green"]), timed(@[@"you carried a ladder and the rain"])));
+    CHECK(!SGLyricsJoinedLines(wordTimed(@[@"I painted the garden gate green"]), @[]) && !SGLyricsJoinedLines(@[], timed(@[@"I painted"])));
+    CHECK(!SGLyricsJoinedLines(wordTimed(SGMadeUpSong()), timed(SGMadeUpOtherSong())));
+    CHECK([textsOf(SGLyricsJoinedLines(wordTimed(SGMadeUpSong()), timed(SGMadeUpSong()))) isEqualToArray:SGMadeUpSong()]);
+}
+
 int main(void) {
     @autoreleasepool {
         checkMasks();
+        checkDashes();
         checkRefusals();
         checkRepeats();
         checkLines();
         checkKept();
         checkLetters();
         checkRandomWords();
+        checkOtherSongs();
+        checkJoined();
         printf("lyrics-words: all checks passed\n");
     }
     return 0;

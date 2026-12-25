@@ -1,7 +1,7 @@
 // The Sing page (Sing on Mod Settings' main page, and Lyrics > Karaoke), under either look: the card at its top
 // (SGSingCard.m: the song, what Sing is doing, the vocals and the rest traced live, play and pause, the vocals'
 // level and its three stops), Sing's switch, which turns the mic on and off at once, Ignore heat warnings, the voice
-// model (SGSingModelPicker.m: Best quality, Light or Instruments, its download and its removal), the
+// model (SGSingModelPicker.m: Best quality, Light, Instruments, its download and its removal), the
 // drums', the bass's and the rest's levels with Instruments, a link to Stage (StageSettings.m), and Runs on under
 // Advanced. While the page is on screen with Spotify in front, the card's reads of its lines keep Sing separating
 // the playing song even at As sung, where it otherwise rests (SGSingReadLevels), so what the card shows and what
@@ -46,7 +46,7 @@ UIViewController *SGSingSettingsPage(void) {
     SGModRow *sing = SGOptionRow(@"Karaoke", nil, SGKeySing);
     sing.changed = ^(BOOL on) { SGSetSingOn(on); };
     // Only the redesign's lyrics have the mic.
-    SGModRow *button = SGSwitchRow(@"Toggle from lyrics", @"The mic in the corner of the lyrics", SGKeySingButton);
+    SGModRow *button = SGFormerly(SGSwitchRow(@"Karaoke button in the lyrics", @"The mic in the corner of the lyrics", SGKeySingButton), @"Toggle from lyrics");
     button.defaultOn = SGSingOSSupported();
     button.changed = ^(BOOL on) { [NSNotificationCenter.defaultCenter postNotificationName:SGSingButtonDidChangeNotification object:nil]; };
     button.visible = ^BOOL { return SGRedesignedUIStored(); };
@@ -72,13 +72,13 @@ UIViewController *SGSingSettingsPage(void) {
         SGModRow *row = SGSliderRow(title, nil, 0, 100, 5, ^double { return SGSingInstrument(key) * 100; },
                                     ^(double value) { SGSetSingInstrument(key, value / 100); },
                                     ^NSString *(double value) { return [NSString stringWithFormat:@"%.0f%%", value]; });
-        row.visible = ^BOOL { return SGSingChosenModel() == SGSingModelStems; };
+        row.visible = ^BOOL { return SGStagePartsApart(); };
         return row;
     };
-    SGModRow *part = SGChoiceRow(@"Your part", nil, SGKeySingPart, @[@"All vocals", @"First singer", @"Second singer"], 0);
+    SGModRow *part = SGPickRow(@"Your part", nil, SGKeySingPart, @[@"All vocals", @"First singer", @"Second singer"], 0);
     part.choiceNotes = @[@"The vocals go down for the whole song", @"The singer heard first goes down for you, and the other stays",
                          @"The singer heard second goes down for you, and the other stays"];
-    part.choiceFooter = @"For duets whose lyrics say who sings each line. Lines everyone sings count as yours, and any other song plays as with All vocals.";
+    part.info = @"For duets whose lyrics say who sings each line. Lines everyone sings count as yours, and any other song plays as with All vocals.";
     part.chosen = ^(NSInteger index) { SGSingPartChanged(); };
     SGModRow *backing = SGOptionRow(@"Keep backing vocals", @"They come back between the lines you sing", SGKeySingKeepBacking);
     SGModRow *breaks = SGOptionRow(@"Rest in long breaks", @"Less heat and battery, but singing the lyrics leave out is heard there", SGKeySingBreaks);
@@ -91,10 +91,10 @@ UIViewController *SGSingSettingsPage(void) {
     stage.value = ^NSString *{ return SGStageOn() ? @"On" : @"Off"; };
     // A fact about the iPhone, which does not change while the page shows.
     stage.visible = ^BOOL { return SGSingOSSupported(); };
-    SGModRow *units = SGChoiceRow(@"Runs on", nil, SGKeySingComputeUnits, SGSingComputeUnitNames(), 0);
+    SGModRow *units = SGPickRow(@"Runs on", nil, SGKeySingComputeUnits, SGSingComputeUnitNames(), 0);
     units.choiceNotes = @[@"Both: the CPU starts, and the Neural Engine takes over once it is ready", @"Slower and warmer, and a little less memory",
                           @"Only the fastest: the song plays as it is until it is ready"];
-    units.choiceFooter = @"The iPhone prepares each model for the Neural Engine once after Vitrine is installed or updated, for a minute or "
+    units.info = @"The iPhone prepares each model for the Neural Engine once after Vitrine is installed or updated, for a minute or "
                          @"so. After that it is ready in about a second.";
     units.chosen = ^(NSInteger index) { SGSingComputeUnitsChanged(); };
     SGModRow *prepare = SGSwitchRow(@"Prepare after updates",

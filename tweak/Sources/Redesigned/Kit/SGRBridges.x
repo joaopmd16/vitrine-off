@@ -4,6 +4,7 @@
 #import "Core/SGCore.h"
 #import "Shared/LocalFiles/LocalFiles.h"
 #import "Shared/Player/PlayerEvents.h"
+#import "Shared/Player/PlayerVoice.h"
 #import "SGRBridges.h"
 #import "SGRedesign.h"
 #import "SGRRestyle.h"
@@ -130,7 +131,7 @@ static void fetchPicture(NSString *key, NSURL *url, NSUInteger attempt) {
                 return;
             }
             if (!image) {
-                artworkLog(@"%@ not fetched (%ld, %@), attempt %lu", key, (long)status, error.localizedDescription, (unsigned long)attempt + 1);
+                artworkLog(@"%@ not fetched (%ld, %@), attempt %lu", key, (long)status, SGErrorCode(error), (unsigned long)attempt + 1);
                 if (attempt + 1 >= kFetchAttempts) return;
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kFetchRetry * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
                     if ([key isEqualToString:sg_wantedKey] && !([sg_artworkKey isEqualToString:key] && sg_artworkQuality == SGRArtworkQualityExact)) {
@@ -171,11 +172,14 @@ static BOOL publishLocalCover(void) {
     return YES;
 }
 
+// What is wanted while the DJ speaks before a song: its cover, and nothing that a screen read for the song.
+static NSString *const kVoice = @"voice";
+
 // Brings the playing track's picture up to date with the player's state, and fetches a picture newly
 // wanted. Called on every state report and before any view read is believed, whichever comes first.
 static void followPlayer(void) {
-    SPTPlayerTrack *track = SGPlayerState().track;
-    NSString *uri = SGURIString(track.URI);
+    SPTPlayerTrack *track = SGPlayerVoiceShown(SGPlayerState()).track;
+    NSString *uri = SGPlayerVoice() ? kVoice : SGURIString(track.URI);
     if (!uri) return;
     // The same track is looked at again only while its metadata has named no picture yet.
     if ([uri isEqualToString:sg_wantedURI] && ![sg_wantedKey hasPrefix:@"track:"]) return;

@@ -1,6 +1,26 @@
 #import "Lyrics.h"
 
+// Some sources write a kanji with the code point of the radical that looks like it (⼼ U+2F3C for 心 U+5FC3) or of its
+// compatibility twin, which no dictionary, tokenizer or saved text knows: the ordinary kanji, one character for one.
+// The radicals with none by Unicode's own mapping, nearly all of the supplement at U+2E80, stay as they are.
+static NSString *ordinaryKanji(NSString *text) {
+    NSMutableString *folded = nil;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar c = [text characterAtIndex:i];
+        if (!((c >= 0x2E80 && c <= 0x2FDF) || (c >= 0xF900 && c <= 0xFAFF))) continue;
+        NSString *kanji = [NSString stringWithCharacters:&c length:1].precomposedStringWithCompatibilityMapping;
+        if (kanji.length != 1) continue;   // a few of the twins stand for one outside the BMP
+        folded = folded ?: [text mutableCopy];
+        [folded replaceCharactersInRange:NSMakeRange(i, 1) withString:kanji];
+    }
+    return folded ?: text;
+}
+
 @implementation SGKaraokeWord
+// Every source's lines, and their pronunciations, are made of these, so nothing that reads a line's text meets the others.
+- (void)setText:(NSString *)text {
+    _text = [ordinaryKanji(text) copy];
+}
 @end
 
 @implementation SGKaraokeLine
@@ -17,6 +37,7 @@
     copy.translation = self.translation;
     copy.translationMade = _translationMade;
     copy.givenText = _givenText;
+    copy.chorus = _chorus;
     return copy;
 }
 @end
@@ -104,6 +125,7 @@ static id lineInPlist(SGKaraokeLine *line) {
     if (line.translation) plist[@"tr"] = line.translation;
     if (line.translationMade) plist[@"tm"] = @YES;
     if (line.givenText) plist[@"g"] = line.givenText;
+    if (line.chorus) plist[@"c"] = @(line.chorus);
     return plist;
 }
 
@@ -141,6 +163,7 @@ static SGKaraokeLine *lineFromPlist(id plist, int depth) {
     if ([plist[@"tr"] isKindOfClass:NSString.class]) line.translation = plist[@"tr"];
     line.translationMade = numberIn(plist[@"tm"]).boolValue;
     if ([plist[@"g"] isKindOfClass:NSString.class]) line.givenText = plist[@"g"];
+    line.chorus = numberIn(plist[@"c"]).integerValue;
     return line;
 }
 
@@ -168,9 +191,10 @@ static NSCharacterSet *unspacedScript(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
         NSMutableCharacterSet *building = [NSMutableCharacterSet new];
+        [building addCharactersInRange:NSMakeRange(0x2E80, 0x160)];   // radicals, which stand in for ideographs
         [building addCharactersInRange:NSMakeRange(0x3000, 0x40)];    // CJK punctuation
         [building addCharactersInRange:NSMakeRange(0x3040, 0xC0)];    // hiragana and katakana
-        [building addCharactersInRange:NSMakeRange(0x3400, 0x9C0)];   // ideographs, extension A
+        [building addCharactersInRange:NSMakeRange(0x3400, 0x19C0)];  // ideographs, extension A
         [building addCharactersInRange:NSMakeRange(0x4E00, 0x5200)];  // ideographs
         [building addCharactersInRange:NSMakeRange(0xAC00, 0x2BA4)];  // hangul syllables
         [building addCharactersInRange:NSMakeRange(0xF900, 0x200)];   // compatibility ideographs
@@ -413,6 +437,18 @@ NSArray<SGKaraokeLine *> *SGKaraokeStaticLines(NSArray<NSString *> *texts) {
     return lines.count ? lines : nil;
 }
 
+NSArray<SGKaraokeLine *> *SGKaraokeLinesUntimed(NSArray<SGKaraokeLine *> *lines) {
+    NSMutableArray<SGKaraokeLine *> *untimed = [NSMutableArray array];
+    for (SGKaraokeLine *line in lines) {
+        SGKaraokeLine *plain = SGKaraokeStaticLines(@[SGKaraokeLineText(line)]).firstObject;
+        if (!plain) continue;
+        plain.translation = line.translation;
+        plain.translationMade = line.translationMade;
+        [untimed addObject:plain];
+    }
+    return untimed.count ? untimed : nil;
+}
+
 SGKaraokeTiming SGKaraokeLinesTiming(NSArray<SGKaraokeLine *> *lines) {
     SGKaraokeTiming finest = SGKaraokeTimingNone;
     for (SGKaraokeLine *line in lines) finest = MIN(finest, line.timing);
@@ -436,6 +472,44 @@ BOOL SGKaraokeHasTranslations(NSArray<SGKaraokeLine *> *lines) {
         if (line.translation.length) return YES;
     }
     return NO;
+}
+
+NSString *SGLanguageBase(NSString *tag) {
+    NSString *base = [tag componentsSeparatedByString:@"-"].firstObject.lowercaseString;
+    return [base isEqualToString:@"yue"] ? @"zh" : base;
+}
+
+// Chinese by its script alone: Chinese characters for most of its letters, and no Japanese or Korean ones.
+static BOOL readsChinese(NSString *text) {
+    NSUInteger han = 0, letters = 0;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar c = [text characterAtIndex:i];
+        if ((c >= 0x3041 && c <= 0x30FA) || (c >= 0xAC00 && c <= 0xD7A3)) return NO;
+        han += c >= 0x3400 && c <= 0x9FFF;
+        letters += [NSCharacterSet.letterCharacterSet characterIsMember:c];
+    }
+    return han * 2 > letters;
+}
+
+// Fewer characters than this say too little: a wrong guess would hide every translation of the song.
+static const NSUInteger kTellsLanguage = 200;
+
+void SGKaraokeDropForeignTranslations(NSArray<SGKaraokeLine *> *lines) {
+    NSMutableString *text = [NSMutableString string];
+    for (SGKaraokeLine *line in lines) {
+        if (line.translation.length && !line.translationMade && text.length < 1000) [text appendFormat:@"%@\n", line.translation];
+    }
+    if (!text.length) return;
+    NSMutableSet<NSString *> *own = [NSMutableSet set];
+    for (NSString *tag in NSLocale.preferredLanguages) [own addObject:SGLanguageBase(tag)];
+    if (!readsChinese(text) || [own containsObject:@"zh"] || [own containsObject:@"ja"]) {
+        if (text.length < kTellsLanguage) return;
+        NSString *language = CFBridgingRelease(CFStringTokenizerCopyBestStringLanguage((__bridge CFStringRef)text, CFRangeMake(0, (CFIndex)text.length)));
+        if (!language || [own containsObject:SGLanguageBase(language)]) return;
+    }
+    for (SGKaraokeLine *line in lines) {
+        if (!line.translationMade) line.translation = nil;
+    }
 }
 
 NSArray<SGKaraokeLine *> *SGKaraokeLinesTakingWords(NSArray<SGKaraokeLine *> *lines, NSArray<SGKaraokeLine *> *from, NSArray<SGKaraokeLine *> *to) {

@@ -29,6 +29,7 @@ NSString *SGSingStatusDetail(void) {
     return state == SGSingStateFailed ? @"The voice model did not load in 120 s, so that load was given up. Switch Sing off and on again to try again."
          : state == SGSingStateSinging ? @"Karaoke runs on the Neural Engine." : nil;
 }
+BOOL SGSingCanRetry(void) { return SGSingCurrentState() == SGSingStateFailed; }
 NSString *SGSingMissing(void) { return nil; }
 BOOL SGSingOn(void) { return SGHidden(SGKeySing); }
 void SGSetSingOn(BOOL on) { SGSetEnabled(SGKeySing, on); }
@@ -39,6 +40,7 @@ void SGSetSingLevel(float level) {
 }
 void SGSetSingIgnoresHeat(BOOL ignores) {}
 void SGSingPartChanged(void) {}
+void SGSingForgetSongs(void) {}
 BOOL SGKaraokeRuns(void) { return YES; }
 void SGKaraokeReaderWillChange(void) {}
 BOOL SGSingRuns(void) { return SGSingOn() || SGStageOn(); }
@@ -56,7 +58,7 @@ void SGStageShown(BOOL shown) { NSLog(@"[harness] the page is %@", shown ? @"sho
 BOOL SGStageSounds(void) { return SGStageCurrentState() == SGSingStateSinging; }
 NSString *SGStageStatusText(void) { return SGStageOn() ? @"As recorded" : @"Off"; }
 NSString *SGStageStatusDetail(void) { return nil; }
-BOOL SGStagePartsApart(void) { return SGSingChosenModel() == SGSingModelStems; }
+BOOL SGStagePartsApart(void) { return SGSingChosenModel() == SGSingModelStems || SGSingChosenModel() == SGSingModelCombined; }
 // Sing.x's stored sound, with its defaults and ranges; no engine to hand it to.
 static double storedNumber(NSString *key, double fallback, double low, double high) {
     id value = [NSUserDefaults.standardUserDefaults objectForKey:key];
@@ -139,7 +141,14 @@ void SGSingComputeUnitsChanged(void) {}
 - (BOOL)overCellular { return NO; }
 - (long long)pausedBytes { return SGSingModelPausedBytes(); }
 - (NSString *)error { return sg_failed ? @"The request timed out." : nil; }
-- (NSString *)sizeText { return @[@"210.4 MB", @"30.8 MB", @"21.9 MB"][self.chosen]; }
+- (NSString *)sizeText { return @[@"210.4 MB", @"30.8 MB", @"21.9 MB", @"232.3 MB"][self.chosen]; }
+// `-partly 1` on the launch line: Combined with Best quality there and Instruments not.
+- (NSArray<NSNumber *> *)missing {
+    if (self.state != SGModelMissing) return @[];
+    if (self.chosen != SGSingModelCombined) return @[@(self.chosen)];
+    return [NSUserDefaults.standardUserDefaults boolForKey:@"partly"] ? @[@(SGSingModelStems)] : @[@(SGSingModelFull), @(SGSingModelStems)];
+}
+- (NSString *)downloadText { return self.chosen == SGSingModelCombined && self.missing.count == 1 ? @"21.9 MB" : self.sizeText; }
 - (long long)otherBytes { return sg_otherBytes; }
 - (void)download {}
 - (void)downloadOverCellular {}
@@ -150,8 +159,8 @@ void SGSingComputeUnitsChanged(void) {}
 SGModelStore *SGSingModels(void) {
     static FakeStore *store;
     if (!store) {
-        static const SGModelFiles none[3];
-        store = [[FakeStore alloc] initWithModels:none count:3 repo:@"" folder:@"Harness" key:SGKeySingModel];
+        static const SGModelFiles none[4];
+        store = [[FakeStore alloc] initWithModels:none count:4 repo:@"" folder:@"Harness" key:SGKeySingModel];
         store.notification = SGSingChangedNotification;
     }
     return store;
@@ -317,3 +326,7 @@ void SGHeadMotionAskPermission(void) {
 void SGDressPageBar(UIViewController *page) {}
 void SGUndressPageBar(UIViewController *page) {}
 void SGPlacePageBar(UIViewController *page) {}
+
+#pragma mark - Shared/Player/SGAccount.x
+
+NSString *SGAccount(void) { return @"account"; }

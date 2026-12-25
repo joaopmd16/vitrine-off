@@ -7,6 +7,7 @@ void SGModelAsk(NSString *title, NSString *message, NSString *action, BOOL destr
     [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:action style:destructive ? UIAlertActionStyleDestructive : UIAlertActionStyleDefault
                                             handler:^(UIAlertAction *a) { then(); }]];
+    SGPresentDark(alert);
     [SGTopController() presentViewController:alert animated:YES completion:nil];
 }
 
@@ -39,7 +40,7 @@ static UIView *separator(void) {
     UISegmentedControl *_models;
     NSString *_name;
     UILabel *_summary, *_quality, *_word, *_status;
-    UIStackView *_qualityTitle, *_footer;
+    UIStackView *_card, *_qualityTitle, *_footer;
     UIView *_meter, *_removeLine, *_othersLine;
     NSArray<UIView *> *_pips;
     UIProgressView *_progress;
@@ -58,7 +59,6 @@ static UIView *separator(void) {
     NSMutableArray<NSString *> *items = [NSMutableArray array];
     for (NSString *title in titles) [items addObject:SGL(title)];
     _models = [[UISegmentedControl alloc] initWithItems:items];
-    _models.apportionsSegmentWidthsByContent = YES;
     _models.accessibilityLabel = _name;
     [_models addTarget:self action:@selector(chose) forControlEvents:UIControlEventValueChanged];
     [_models.heightAnchor constraintGreaterThanOrEqualToConstant:44].active = YES;
@@ -99,17 +99,15 @@ static UIView *separator(void) {
     _remove = [self redButton:@selector(removeTapped)];
     _others = [self redButton:@selector(removeOthersTapped)];
 
-    UIStackView *card = stack(UILayoutConstraintAxisVertical, 12, @[_summary, _meter, _progress, _footer, _removeLine, _remove, _othersLine, _others]);
+    UIStackView *card = _card = stack(UILayoutConstraintAxisVertical, 12, @[_summary, _meter, _progress, _footer, _removeLine, _remove, _othersLine, _others]);
     card.layoutMarginsRelativeArrangement = YES;
-    card.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(16, 16, 12, 16);
     // The separators sit against the 44pt buttons under them.
     [card setCustomSpacing:4 afterView:_removeLine];
     [card setCustomSpacing:4 afterView:_remove];
     [card setCustomSpacing:4 afterView:_othersLine];
     UIView *back = [UIView new];
     back.backgroundColor = SGCardBackground();
-    // The radius of the page's other cards.
-    back.layer.cornerRadius = 26;
+    back.layer.cornerRadius = SGCardRadius;
     back.layer.cornerCurve = kCACornerCurveContinuous;
     back.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [card insertSubview:back atIndex:0];
@@ -169,8 +167,9 @@ static UIView *separator(void) {
         case SGModelMissing:
             if (_store.error) return SGL(update ? @"Update failed, try again" : @"Failed, try again");
             if (_store.pausedBytes) {
-                return [NSString stringWithFormat:SGL(update ? @"Update paused · %@ of %@" : @"Paused · %@ of %@"), SGModelBytes(_store.pausedBytes), _store.sizeText];
+                return [NSString stringWithFormat:SGL(update ? @"Update paused · %@ of %@" : @"Paused · %@ of %@"), SGModelBytes(_store.pausedBytes), _store.downloadText];
             }
+            if (self.partly) return self.partly;
             return [NSString stringWithFormat:SGL(@"Update available · %@"), _store.sizeText];
     }
 }
@@ -183,8 +182,9 @@ static UIView *separator(void) {
     BOOL failed = state == SGModelMissing && _store.error != nil;
     BOOL removable = _store.state == SGModelReady || update || paused > 0;
 
-    NSString *size = _store.sizeText, *status = size;
-    BOOL plain = supported && (state == SGModelReady || (state == SGModelMissing && !failed && !paused && !update));
+    // A download that brings a part of the choice says that part's size.
+    NSString *size = state == SGModelDownloading ? _store.downloadText : _store.sizeText, *status = size;
+    BOOL plain = supported && (state == SGModelReady || (state == SGModelMissing && !failed && !paused && !update && !self.partly));
     if (!plain) {
         NSString *value = [self valueIn:state];
         status = [value containsString:size] ? value : [NSString stringWithFormat:@"%@\n%@", size, value];
@@ -215,15 +215,14 @@ static UIView *separator(void) {
     _shape = shape;
 
     _models.selectedSegmentIndex = model;
-    // Capped: a segment does not wrap, and VoiceOver and the large content viewer read it whole.
-    [_models setTitleTextAttributes:@{NSFontAttributeName: SGCappedFont(font, 17)} forState:UIControlStateNormal];
+    SGFitSegments(_models, self.contentView.bounds.size.width);
 
     _summary.text = [self summaryOf:model];
     NSInteger steps = [self stepsOf:model];
     _word.text = [self wordOf:model];
     _meter.accessibilityValue = _word.text;
     [_pips enumerateObjectsUsingBlock:^(UIView *pip, NSUInteger i, BOOL *stop) {
-        pip.backgroundColor = (NSInteger)i < steps ? SGGreen() : emptyTrack();
+        pip.backgroundColor = (NSInteger)i < steps ? SGAccentFill() : emptyTrack();
     }];
 
     for (UILabel *each in @[_summary, _quality, _word]) each.font = font;
@@ -236,12 +235,12 @@ static UIView *separator(void) {
     _footer.alignment = large ? UIStackViewAlignmentLeading : UIStackViewAlignmentCenter;
 
     _progress.hidden = state != SGModelDownloading;
-    _progress.progressTintColor = SGGreen();
+    _progress.progressTintColor = SGAccentFill();
     [_progress setProgress:progress animated:!UIAccessibilityIsReduceMotionEnabled() && progress > _progress.progress];
 
     BOOL done = state == SGModelReady;
     UIButtonConfiguration *look = done ? [UIButtonConfiguration plainButtonConfiguration] : [UIButtonConfiguration filledButtonConfiguration];
-    look.attributedTitle = [[NSAttributedString alloc] initWithString:SGL(title) attributes:@{NSFontAttributeName: font}];
+    look.attributedTitle = [[NSAttributedString alloc] initWithString:SGL(title) attributes:@{NSFontAttributeName: done ? font : SGBoldTitleFont()}];
     look.image = [UIImage systemImageNamed:symbol withConfiguration:[UIImageSymbolConfiguration configurationWithFont:font scale:UIImageSymbolScaleSmall]];
     look.imagePadding = 6;
     look.cornerStyle = UIButtonConfigurationCornerStyleCapsule;
@@ -254,12 +253,19 @@ static UIView *separator(void) {
 
     _remove.hidden = _removeLine.hidden = !removable;
     _others.hidden = _othersLine.hidden = others <= 0;
+    // Under a red button as over it, so its row is as tall as the page's others.
+    _card.directionalLayoutMargins = NSDirectionalEdgeInsetsMake(16, 16, removable || others > 0 ? 4 : 12, 16);
     [self title:self.removeName on:_remove];
     [self title:[NSString stringWithFormat:@"%@ · %@", self.othersName, SGModelBytes(others)] on:_others];
 
     if (!resize) return;
     if (UIAccessibilityIsReduceMotionEnabled()) [UIView performWithoutAnimation:^{ [self invalidateIntrinsicContentSize]; }];
     else [self invalidateIntrinsicContentSize];
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    SGFitSegments(_models, self.contentView.bounds.size.width);
 }
 
 - (void)title:(NSString *)title on:(UIButton *)button {
@@ -286,7 +292,7 @@ static UIView *separator(void) {
         case SGModelDownloading: {
             if (store.waiting && !store.overCellular) {
                 SGModelAsk(SGL(@"Download over cellular?"), [NSString stringWithFormat:SGL(@"The download waits for Wi-Fi. Over cellular or a Low Data Mode network it uses up to %@ of your plan."),
-                                                        store.sizeText], SGL(@"Use cellular"), NO, ^{ [store downloadOverCellular]; });
+                                                        store.downloadText], SGL(@"Use cellular"), NO, ^{ [store downloadOverCellular]; });
                 break;
             }
             SGModelAsk(SGL(@"Pause the download?"), SGL(@"What has come in is kept, so the next download carries on from it."), SGL(@"Pause"), NO, ^{ [store cancel]; });
@@ -334,6 +340,7 @@ static UIView *separator(void) {
 #pragma mark - what a subclass says
 
 - (BOOL)update { return NO; }
+- (NSString *)partly { return nil; }
 - (NSString *)missing { return nil; }
 - (NSString *)meterTitle { return nil; }
 - (NSInteger)stepsOf:(NSInteger)model { return 0; }
