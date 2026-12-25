@@ -385,6 +385,8 @@ static BOOL springOn(Spring *s, double seconds) {
 - (void)comeFrom:(CGRect)cover;
 @end
 
+static BOOL shown(void);
+
 // A hold on next: the ring fills; full, the way over is asked for as soon as there is enough of the song ahead; and it is on its way.
 typedef NS_ENUM(NSInteger, Force) { ForceNone, ForceFills, ForceWaits, ForceSent };
 static const NSTimeInterval kFills = 0.7, kForceMost = 20;
@@ -415,7 +417,7 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 20;
     CAShapeLayer *_ring;                // round next, while a hold on it asks for the way over
     Force _force;
     CFAbsoluteTime _forcedAt;
-    NSUInteger _holds;
+    NSUInteger _holds, _looks;
     CFTimeInterval _pulsed;             // the beat the glow last swelled on, or is to
     CFAbsoluteTime _tappedPlay;
 }
@@ -600,6 +602,8 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 20;
     CGFloat alpha = _bare ? 0 : can ? 1 : 0.45;
     if (fabs(_middle.alpha - alpha) > 0.01) _middle.alpha = alpha;
     if (_force > ForceFills) [self pushOn];
+    // Spotify adds views of its own with a song, a while after it began (Switch to video): faded as the rest, looked for once a second.
+    if (++_looks % 10 == 0 && self.superview && shown()) SGRPlayerStemsFade(YES);
     [self showRims];
     if (!state.isPaused) [self pulse];
 }
@@ -795,6 +799,8 @@ static BOOL sg_reading;
 }
 
 - (void)setMainHidden:(BOOL)hidden {
+    // The player opens and closes on the one disc.
+    if (hidden) [self openParts:NO];
     _away = hidden;
     _drop.alpha = hidden || _open ? 0 : 1;
 }
