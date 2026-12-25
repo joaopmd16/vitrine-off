@@ -13,7 +13,13 @@
 // Words are measured and cut in letters as they are read (letterAt), never in unichars, so an accent written apart
 // from its letter, ß or a ligature is one letter in both. Two words with another number of them do not fit.
 //
+// Some LRCLIB copies have a dash for the word, with its ending or without (–ed, –). A dash can as well be a pause, so
+// it counts only in a song that also has a dash no pause leaves behind (dashesIn), and then as **** does. Of 36 songs'
+// LRCLIB copies looked at on 2026-12-24, four had copies with words dashed out, by an en dash or a hyphen. The em dash (one
+// song) and two hyphens (one) were punctuation. Copies of one of the four had lone dashes only, and stay as they are.
+//
 // Which sources are asked, and when, is LyricsWords.m's.
+#import <NaturalLanguage/NaturalLanguage.h>
 #import "LyricsSources.h"
 
 // Two sources time the same line up to a few seconds apart. Past this it is another turn of a chorus.
@@ -27,6 +33,7 @@ typedef struct {
     int32_t start;         // the line's, in ms, -1 when it has none
     NSRange range;         // in the row's text
     BOOL masked, leads;    // starred out; the first word of its row
+    BOOL dash;             // starred out with a dash
     BOOL spelled;          // letters alone, as a word that can fill a starred one is
 } SGToken;
 
@@ -36,6 +43,7 @@ typedef struct {
 @property (nonatomic, strong) NSMutableData *tokens;
 @property (nonatomic, strong) NSMutableArray<NSArray<NSString *> *> *letters;   // each word's, folded
 @property (nonatomic) NSUInteger masked;
+@property (nonatomic) BOOL single;   // each Chinese or Japanese letter is a word, compared in its simplified form
 @end
 
 @implementation SGWordSheet
@@ -60,6 +68,10 @@ static BOOL isStar(NSString *letter) {
     return [letter isEqualToString:@"*"] || [letter isEqualToString:@"\uFF0A"];
 }
 
+static BOOL isDash(NSString *letter) {
+    return [letter isEqualToString:@"\u2013"] || [letter isEqualToString:@"-"];
+}
+
 static BOOL isApostrophe(NSString *letter) {
     return [letter isEqualToString:@"'"] || [letter isEqualToString:@"\u2019"];
 }
@@ -81,6 +93,12 @@ static BOOL inWord(NSString *letter) {
     return [lettersAndDigits() longCharacterIsMember:whole];
 }
 
+// Of a script written without spaces: kana, Han and its repetition mark.
+static BOOL isIdeograph(NSString *letter) {
+    unichar c = [letter characterAtIndex:0];
+    return c == 0x3005 || (c >= 0x3040 && c < 0x3100) || (c >= 0x3400 && c < 0xA000) || (c >= 0xF900 && c < 0xFB00);
+}
+
 // The letters of a word without its apostrophes, as they are written.
 static NSArray<NSString *> *lettersOf(NSString *word) {
     NSMutableArray<NSString *> *letters = [NSMutableArray arrayWithCapacity:word.length];
@@ -98,6 +116,32 @@ static NSString *folded(NSString *letter) {
     if (isStar(letter)) return @"*";
     NSString *bare = [letter stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch locale:nil];
     return [bare isEqualToString:@"*"] ? letter : bare;
+}
+
+// The dashes in the text that can stand for a whole word: one with nothing before it but a space or an opening mark,
+// and after it at most the word's ending (the match's first group) and closing marks. A cut-off word (I–), a hyphen and
+// a dash before another word (–and) are none.
+static NSArray<NSTextCheckingResult *> *dashesIn(NSString *text) {
+    static NSRegularExpression *dash;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        dash = [NSRegularExpression regularExpressionWithPattern:@"(?<![^\\s(\\[\"\u201C])[\u2013-](ed|s|['\u2019]s|in['\u2019])?(?=[,.!?;:)\\]\"\u201D\u2026]*(?:\\s|$))"
+                                                         options:NSRegularExpressionCaseInsensitive error:nil];
+    });
+    if (![text containsString:@"\u2013"] && ![text containsString:@"-"]) return @[];
+    return [dash matchesInString:text options:0 range:NSMakeRange(0, text.length)];
+}
+
+// Whether dashes stand for words in the song: one keeps a word's ending, or has a comma right after it. A pause does
+// neither. A song with nothing but dashes alone is taken to pause.
+static BOOL dashesHideWords(NSArray<NSString *> *texts) {
+    for (NSString *text in texts) {
+        for (NSTextCheckingResult *dash in dashesIn(text)) {
+            NSUInteger end = NSMaxRange(dash.range);
+            if (dash.range.length > 1 || (end < text.length && [text characterAtIndex:end] == ',')) return YES;
+        }
+    }
+    return NO;
 }
 
 // Two stars or more in a word, or one between two letters. A single star at a word's end marks a footnote, and stars
@@ -120,17 +164,24 @@ static uint32_t numberOf(NSString *word, NSMutableDictionary<NSString *, NSNumbe
     return number.unsignedIntValue;
 }
 
-// `numbers` is shared by the two songs compared, so the same word has the same number in both.
-static void addRow(SGWordSheet *sheet, NSString *text, NSInteger start, NSMutableDictionary<NSString *, NSNumber *> *numbers) {
+// `numbers` is shared by the two songs compared, so the same word has the same number in both. `dashes`: they stand for
+// words in this song.
+static void addRow(SGWordSheet *sheet, NSString *text, NSInteger start, BOOL dashes, NSMutableDictionary<NSString *, NSNumber *> *numbers) {
     uint32_t row = (uint32_t)sheet.rows.count;
     [sheet.rows addObject:text];
     BOOL leads = YES;
+    NSMutableDictionary<NSNumber *, NSNumber *> *hiding = [NSMutableDictionary dictionary];   // each dash's place, to its token's length
+    if (dashes) for (NSTextCheckingResult *each in dashesIn(text)) hiding[@(each.range.location)] = @(each.range.length);
     for (NSUInteger i = 0; i < text.length;) {
         NSUInteger from = i;
         NSRange letter = letterAt(text, i);
-        while (inWord([text substringWithRange:letter])) {
+        NSUInteger dash = hiding[@(i)].unsignedIntegerValue;
+        i += dash;
+        while (!dash && inWord([text substringWithRange:letter])) {
+            BOOL alone = sheet.single && isIdeograph([text substringWithRange:letter]);
+            if (alone && i > from) break;
             i = NSMaxRange(letter);
-            if (i == text.length) break;
+            if (alone || i == text.length) break;
             letter = letterAt(text, i);
         }
         if (i == from) {
@@ -140,13 +191,15 @@ static void addRow(SGWordSheet *sheet, NSString *text, NSInteger start, NSMutabl
         NSRange range = NSMakeRange(from, i - from);
         NSMutableArray<NSString *> *letters = [NSMutableArray array];
         for (NSString *each in lettersOf([text substringWithRange:range])) [letters addObject:folded(each)];
+        if (dash) [letters replaceObjectsInRange:NSMakeRange(0, 1) withObjectsFromArray:@[@"*", @"*", @"*", @"*"]];   // any length
         BOOL masked = isMasked(letters);
         if (!masked) [letters removeObject:@"*"];
         NSString *bare = [letters componentsJoinedByString:@""];
         if (!bare.length) continue;
+        if (sheet.single && isIdeograph(bare)) bare = [bare stringByApplyingTransform:@"Hant-Hans" reverse:NO] ?: bare;
         BOOL spelled = YES;
         for (NSString *each in letters) spelled = spelled && isLetter(each);
-        SGToken token = {numberOf(bare, numbers), bare.length >= 4 ? numberOf([bare substringToIndex:4], numbers) : 0, row, (int32_t)start, range, masked, leads, spelled};
+        SGToken token = {numberOf(bare, numbers), bare.length >= 4 ? numberOf([bare substringToIndex:4], numbers) : 0, row, (int32_t)start, range, masked, leads, dash > 0, spelled};
         [sheet.tokens appendBytes:&token length:sizeof token];
         [sheet.letters addObject:letters];
         sheet.masked += masked;
@@ -154,22 +207,33 @@ static void addRow(SGWordSheet *sheet, NSString *text, NSInteger start, NSMutabl
     }
 }
 
-static SGWordSheet *sheetOf(NSArray<SGKaraokeLine *> *lines, NSMutableDictionary<NSString *, NSNumber *> *numbers) {
+static SGWordSheet *sheetOfTexts(NSArray<NSString *> *texts, NSArray<NSNumber *> *starts, BOOL single, NSMutableDictionary<NSString *, NSNumber *> *numbers) {
     SGWordSheet *sheet = [SGWordSheet new];
-    for (SGKaraokeLine *line in lines) {
-        BOOL timed = line.timing != SGKaraokeTimingNone;
-        addRow(sheet, SGKaraokeLineText(line), timed ? line.start : -1, numbers);
-        if (line.backing) addRow(sheet, SGKaraokeLineText(line.backing), timed ? line.backing.start : -1, numbers);
-    }
+    sheet.single = single;
+    BOOL dashes = dashesHideWords(texts);
+    for (NSUInteger i = 0; i < texts.count; i++) addRow(sheet, texts[i], starts ? starts[i].integerValue : -1, dashes, numbers);
     return sheet;
+}
+
+static SGWordSheet *sheetOf(NSArray<SGKaraokeLine *> *lines, BOOL single, NSMutableDictionary<NSString *, NSNumber *> *numbers) {
+    NSMutableArray<NSString *> *texts = [NSMutableArray array];
+    NSMutableArray<NSNumber *> *starts = [NSMutableArray array];
+    for (SGKaraokeLine *line in lines) {
+        for (SGKaraokeLine *row in line.backing ? @[line, line.backing] : @[line]) {
+            [texts addObject:SGKaraokeLineText(row)];
+            [starts addObject:line.timing != SGKaraokeTimingNone ? @(row.start) : @-1];
+        }
+    }
+    return sheetOfTexts(texts, starts, single, numbers);
 }
 
 NSUInteger SGLyricsMaskedWords(NSArray<NSString *> *texts) {
     NSUInteger masked = 0;
+    BOOL dashes = dashesHideWords(texts);
     for (NSString *text in texts) {
-        if (![text containsString:@"*"] && ![text containsString:@"\uFF0A"]) continue;
+        if (![text containsString:@"*"] && ![text containsString:@"\uFF0A"] && !(dashes && dashesIn(text).count)) continue;
         SGWordSheet *sheet = [SGWordSheet new];
-        addRow(sheet, text, -1, [NSMutableDictionary dictionary]);
+        addRow(sheet, text, -1, dashes, [NSMutableDictionary dictionary]);
         masked += sheet.masked;
     }
     return masked;
@@ -292,9 +356,11 @@ static BOOL shouts(NSString *row) {
 // with nothing in `into`, when the word has not the letters for the stars, as when its case changes how many it has
 // (STRASSE for straße).
 static BOOL spell(NSString *row, SGToken ours, NSString *theirs, BOOL theyLead, NSMutableDictionary<NSNumber *, NSString *> *into) {
+    // A dash is one star for all the letters it hides.
+    BOOL (^hides)(NSString *) = ^BOOL(NSString *letter) { return isStar(letter) || (ours.dash && isDash(letter)); };
     NSArray<NSString *> *mask = lettersOf([row substringWithRange:ours.range]);
     NSUInteger stars = 0;
-    for (NSString *letter in mask) stars += isStar(letter);
+    for (NSString *letter in mask) stars += hides(letter);
     NSUInteger shown = mask.count - stars;
     NSMutableArray<NSString *> *written = [lettersOf(theirs) mutableCopy];
     [written removeObject:@"*"];
@@ -303,7 +369,7 @@ static BOOL spell(NSString *row, SGToken ours, NSString *theirs, BOOL theyLead, 
     BOOL capital = NO;
     if (shouts(row)) {
         word = word.uppercaseString;
-    } else if (!isStar(mask.firstObject)) {
+    } else if (!hides(mask.firstObject)) {
         word = word.lowercaseString;
     } else {
         // The first letter is a star, so its case is theirs, less what it owes to their line: capitals throughout, or
@@ -319,13 +385,13 @@ static BOOL spell(NSString *row, SGToken ours, NSString *theirs, BOOL theyLead, 
     for (NSUInteger i = ours.range.location; i < end;) {
         NSRange range = letterAt(row, i);
         NSString *letter = [row substringWithRange:range];
-        if (!isStar(letter)) {
+        if (!hides(letter)) {
             at += !isApostrophe(letter);
             i = NSMaxRange(range);
             continue;
         }
         NSUInteger run = 1;
-        while (i + run < end && isStar([row substringWithRange:letterAt(row, i + run)])) run++;
+        while (i + run < end && hides([row substringWithRange:letterAt(row, i + run)])) run++;
         // Apple's mark is one run: four stars with an apostrophe among them are as long as they look.
         if (run != stars && hidden != stars) return NO;
         NSUInteger share = run == stars ? hidden : run;
@@ -397,7 +463,7 @@ static SGKaraokeLine *filledLine(SGKaraokeLine *line, NSDictionary<NSNumber *, N
 
 NSArray<SGKaraokeLine *> *SGLyricsFilledLines(NSArray<SGKaraokeLine *> *lines, NSArray<SGKaraokeLine *> *from) {
     NSMutableDictionary<NSString *, NSNumber *> *numbers = [NSMutableDictionary dictionary];
-    SGWordSheet *ours = sheetOf(lines, numbers), *theirs = sheetOf(from, numbers);
+    SGWordSheet *ours = sheetOf(lines, NO, numbers), *theirs = sheetOf(from, NO, numbers);
     NSDictionary<NSNumber *, NSDictionary<NSNumber *, NSString *> *> *letters = lettersFrom(ours, theirs);
     if (!letters) return nil;
     NSMutableArray<SGKaraokeLine *> *full = [NSMutableArray arrayWithCapacity:lines.count];
@@ -413,15 +479,232 @@ NSArray<SGKaraokeLine *> *SGLyricsFilledLines(NSArray<SGKaraokeLine *> *lines, N
 
 NSArray<NSString *> *SGLyricsFilledTexts(NSArray<NSString *> *texts, NSArray<NSNumber *> *starts, NSArray<SGKaraokeLine *> *from) {
     NSMutableDictionary<NSString *, NSNumber *> *numbers = [NSMutableDictionary dictionary];
-    SGWordSheet *ours = [SGWordSheet new];
     // Not synced, every start is 0.
     BOOL timed = starts.count == texts.count && [[starts valueForKeyPath:@"@max.integerValue"] integerValue] > 0;
-    for (NSUInteger i = 0; i < texts.count; i++) addRow(ours, texts[i], timed ? starts[i].integerValue : -1, numbers);
-    NSDictionary<NSNumber *, NSDictionary<NSNumber *, NSString *> *> *letters = lettersFrom(ours, sheetOf(from, numbers));
+    SGWordSheet *ours = sheetOfTexts(texts, timed ? starts : nil, NO, numbers);
+    NSDictionary<NSNumber *, NSDictionary<NSNumber *, NSString *> *> *letters = lettersFrom(ours, sheetOf(from, NO, numbers));
     if (!letters) return nil;
     NSMutableArray<NSString *> *full = [texts mutableCopy];
     [letters enumerateKeysAndObjectsUsingBlock:^(NSNumber *row, NSDictionary<NSNumber *, NSString *> *own, BOOL *stop) {
         full[row.unsignedIntegerValue] = rewritten(texts[row.unsignedIntegerValue], 0, own);
     }];
     return full;
+}
+
+#pragma mark - another song's words
+
+// Of the shorter song's runs of three words, the part the other song has too, below which the two are other songs; how many
+// it needs for that to say anything; and how much of the shorter one's words the other must know. By the letter two songs
+// share more. Romanised another way it shares few words but most of its consonants. A translation shares the song and no runs, so the two must be in one language as well.
+//
+// Measured on 2026-12-25. One song's words: 238 pairs of 23 copies of two songs, remixes among them, had 79 % of the runs or
+// more in common, and none was turned down. Two songs' words: at most 0.7 %, and 160 of 168 pairs were. For translations, of
+// which there were none at hand, 24 pieces of the mod's own texts in 13 languages: none of 1872 pairs was turned down.
+static const double kSameSong = 0.04, kSameSongLetters = 0.1, kSameConsonants = 0.15;
+// And above which they are surely one.
+static const double kOneSong = 0.4;
+static const NSUInteger kLeastRuns = 40, kLeastShared = 12;
+static const double kSameLanguage = 0.15;
+
+typedef NS_ENUM(NSInteger, SGScript) { SGScriptWords, SGScriptCyrillic, SGScriptHan, SGScriptKana, SGScriptHangul, SGScriptOther, SGScriptCount };
+
+static SGScript scriptOf(unichar c) {
+    if (c < 0x370) return SGScriptWords;
+    if (c >= 0x400 && c < 0x530) return SGScriptCyrillic;
+    if (c >= 0x3040 && c < 0x3100) return SGScriptKana;
+    if (c >= 0x3400 && c < 0xA000) return SGScriptHan;
+    if (c >= 0xAC00 && c < 0xD7B0) return SGScriptHangul;
+    return SGScriptOther;
+}
+
+// The song's different words and runs of three, and the script most of it is in. A script written without spaces, and
+// Hangul, whose spaces two copies set differently, count by the letter. A starred word ends a run, and a run of one word
+// said over ("la la la") is no run.
+static SGScript wordsIn(NSArray<NSString *> *texts, NSMutableSet<NSString *> *words, NSMutableSet<NSString *> *runs) {
+    NSString *text = [[texts componentsJoinedByString:@"\n"] stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch locale:nil];
+    NSUInteger counts[SGScriptCount] = {0};
+    for (NSUInteger i = 0; i < text.length; i++) counts[scriptOf([text characterAtIndex:i])]++;
+    if (counts[SGScriptHan]) text = [text stringByApplyingTransform:@"Hant-Hans" reverse:NO] ?: text;
+    static NSCharacterSet *letters;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ letters = NSCharacterSet.alphanumericCharacterSet; });
+    __block NSString *first = nil, *second = nil;
+    void (^add)(NSString *) = ^(NSString *word) {
+        if (word) {
+            [words addObject:word];
+            if (first && !([first isEqualToString:second] && [second isEqualToString:word])) [runs addObject:[NSString stringWithFormat:@"%@ %@ %@", first, second, word]];
+        }
+        first = word ? second : nil;
+        second = word;
+    };
+    BOOL starred = NO;
+    NSMutableString *word = [NSMutableString string];
+    for (NSUInteger i = 0; i <= text.length; i++) {
+        unichar c = i < text.length ? [text characterAtIndex:i] : ' ';
+        if (c == '\'' || c == 0x2019) continue;
+        if (c == '*') {
+            starred = YES;
+            continue;
+        }
+        BOOL letter = [letters characterIsMember:c];
+        if (letter && scriptOf(c) <= SGScriptCyrillic) {
+            [word appendFormat:@"%C", c];
+            continue;
+        }
+        if (word.length || starred) add(starred ? nil : [word copy]);
+        [word setString:@""];
+        starred = NO;
+        if (letter) add([NSString stringWithFormat:@"%C", c]);
+    }
+    // Japanese is told from Chinese by its kana, however many of its letters are Han.
+    if (counts[SGScriptKana] * 10 > counts[SGScriptHan]) counts[SGScriptKana] += counts[SGScriptHan];
+    SGScript most = SGScriptWords;
+    counts[SGScriptWords] /= 4;   // a word's letters against one letter
+    counts[SGScriptCyrillic] /= 4;
+    for (SGScript script = SGScriptWords; script < SGScriptCount; script++) if (counts[script] > counts[most]) most = script;
+    return most;
+}
+
+static NSUInteger sharedBy(NSSet<NSString *> *a, NSSet<NSString *> *b) {
+    if (a.count > b.count) return sharedBy(b, a);
+    NSUInteger shared = 0;
+    for (NSString *each in a) if ([b containsObject:each]) shared++;
+    return shared;
+}
+
+// The consonants of the text in runs of seven, those the systems of romanisation mix up made one, so that one song romanised in
+// two ways ("tum hi ho", "tum hee ho") shares them where it shares few words.
+static NSSet<NSString *> *consonantsIn(NSArray<NSString *> *texts) {
+    static char classes[128];
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        const char *of[] = {"bpfvw", "dt", "gkcqx", "szj", "lr", "m", "n"};
+        for (NSUInteger i = 0; i < sizeof(of) / sizeof(*of); i++) for (const char *c = of[i]; *c; c++) classes[(int)*c] = of[i][0];
+    });
+    NSString *text = [[texts componentsJoinedByString:@" "] stringByFoldingWithOptions:NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch | NSWidthInsensitiveSearch locale:nil];
+    NSMutableString *bones = [NSMutableString string];
+    char last = 0;
+    for (NSUInteger i = 0; i < text.length; i++) {
+        unichar c = [text characterAtIndex:i];
+        char bone = c < 128 ? classes[c] : 0;
+        if (bone && bone != last) [bones appendFormat:@"%c", bone];
+        if (bone || c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u') last = bone;
+    }
+    NSMutableSet<NSString *> *runs = [NSMutableSet set];
+    for (NSUInteger i = 0; i + 7 <= bones.length; i++) [runs addObject:[bones substringWithRange:NSMakeRange(i, 7)]];
+    return runs;
+}
+
+@implementation SGLyricsWordSets {
+    @package
+    NSMutableSet<NSString *> *_words, *_runs;
+    NSSet<NSString *> *_consonants;
+    NSString *_language;
+    SGScript _script;
+}
++ (instancetype)setsOf:(NSArray<NSString *> *)texts {
+    if (!texts.count) return nil;
+    SGLyricsWordSets *sets = [self new];
+    sets->_words = [NSMutableSet set];
+    sets->_runs = [NSMutableSet set];
+    sets->_script = wordsIn(texts, sets->_words, sets->_runs);
+    if (sets->_script == SGScriptWords) sets->_consonants = consonantsIn(texts);
+    NSString *language = [NLLanguageRecognizer dominantLanguageForString:[texts componentsJoinedByString:@"\n"]];
+    sets->_language = [language hasPrefix:@"zh"] ? @"zh" : language;
+    return sets;
+}
+@end
+
+BOOL SGLyricsAreOtherSongs(SGLyricsWordSets *a, SGLyricsWordSets *b) {
+    if (!a || !b || a->_script != b->_script || !a->_language || ![a->_language isEqualToString:b->_language]) return NO;
+    NSUInteger least = MIN(a->_runs.count, b->_runs.count), known = sharedBy(a->_words, b->_words);
+    if (least < kLeastRuns || known < kLeastShared || known < kSameLanguage * MIN(a->_words.count, b->_words.count)) return NO;
+    BOOL letters = a->_script != SGScriptWords && a->_script != SGScriptCyrillic;
+    if (sharedBy(a->_runs, b->_runs) >= (letters ? kSameSongLetters : kSameSong) * least) return NO;
+    return sharedBy(a->_consonants, b->_consonants) < kSameConsonants * MAX(1, MIN(a->_consonants.count, b->_consonants.count)) || !a->_consonants;
+}
+
+BOOL SGLyricsAreOneSong(SGLyricsWordSets *a, SGLyricsWordSets *b) {
+    if (!a || !b || a->_script != b->_script) return NO;
+    NSUInteger least = MIN(a->_runs.count, b->_runs.count);
+    return least >= kLeastRuns && sharedBy(a->_runs, b->_runs) >= kOneSong * least;
+}
+
+#pragma mark - one source's words on another's timing
+
+// Measured on 2026-12-25 for Musixmatch's words on NetEase's times. A run of up to three words that differ, as many in both,
+// between two words that are the same, takes the other source's; longer runs and runs of another length did more harm.
+static const NSUInteger kLongestRun = 3;
+// Of the shorter song's words, the part that has to be the same in the other. Below it the two are not one text.
+static const double kLeastSame = 0.5;
+
+// `theirs` in the case our line would write it in: capitals in a line of capitals, and a line's first word as ours was. Their
+// capital at the start of a line that is not one here goes, but for I and I'm.
+static NSString *cased(NSString *theirs, BOOL theyLead, BOOL theyShout, NSString *mine, BOOL weLead, BOOL weShout) {
+    if (weShout) return theirs.uppercaseString;
+    if (theyShout) theirs = theirs.lowercaseString;
+    if (!theyLead && !theyShout && !weLead) return theirs;
+    NSArray<NSString *> *letters = lettersOf(theirs);
+    NSRange first = [theirs rangeOfString:letters.firstObject];
+    BOOL alone = letters.count == 1 || (NSMaxRange(first) < theirs.length && isApostrophe([theirs substringWithRange:NSMakeRange(NSMaxRange(first), 1)]));
+    BOOL capital = (weLead && isUpper(lettersOf(mine).firstObject)) || (alone && [letters.firstObject.lowercaseString isEqualToString:@"i"]);
+    return [theirs stringByReplacingCharactersInRange:first withString:capital ? letters.firstObject.uppercaseString : letters.firstObject.lowercaseString];
+}
+
+NSArray<SGKaraokeLine *> *SGLyricsJoinedLines(NSArray<SGKaraokeLine *> *timed, NSArray<SGKaraokeLine *> *words) {
+    if (SGKaraokeLinesTiming(timed) != SGKaraokeTimingWords) return nil;
+    NSMutableDictionary<NSString *, NSNumber *> *numbers = [NSMutableDictionary dictionary];
+    SGWordSheet *a = sheetOf(timed, YES, numbers), *b = sheetOf(words, YES, numbers);
+    NSData *found = opposites(a, b);
+    if (!found) return nil;
+    const int32_t *opposite = found.bytes;
+    const SGToken *of = a.words, *from = b.words;
+    NSUInteger n = a.count, m = b.count, same = 0;
+    // The other source can write Chinese in traditional letters where ours is simplified.
+    NSString *(^simplified)(NSString *) = ^(NSString *text) { return [text stringByApplyingTransform:@"Hant-Hans" reverse:NO] ?: text; };
+    NSString *whole = [a.rows componentsJoinedByString:@"\n"];
+    BOOL kana = [whole rangeOfString:@"[\u3040-\u30FF]" options:NSRegularExpressionSearch].location != NSNotFound;
+    BOOL simplify = !kana && [simplified(whole) isEqualToString:whole];
+    NSMutableDictionary<NSNumber *, NSMutableDictionary<NSNumber *, NSString *> *> *letters = [NSMutableDictionary dictionary];
+    NSUInteger i = 0, j = 0;   // where the run that is open begins in each
+    for (NSUInteger x = 0; x <= n; x++) {
+        NSUInteger y = m;
+        if (x < n) {
+            if (opposite[x] < 0) continue;
+            y = (NSUInteger)opposite[x];
+            if (of[x].word != from[y].word || of[x].masked || from[y].masked) continue;
+            same++;
+        }
+        BOOL takes = x > i && x - i == y - j && x - i <= kLongestRun && of[i].row == of[x - 1].row;
+        for (NSUInteger k = 0; takes && k < x - i; k++) takes = !of[i + k].masked && !from[j + k].masked;
+        for (NSUInteger k = 0; takes && k < x - i; k++) {
+            SGToken ours = of[i + k], theirs = from[j + k];
+            NSString *mine = a.rows[ours.row], *other = b.rows[theirs.row];
+            NSString *said = cased([other substringWithRange:theirs.range], theirs.leads, shouts(other), [mine substringWithRange:ours.range], ours.leads, shouts(mine));
+            if (simplify) said = simplified(said);
+            // Shared out along our word's letters, so each timed piece of it keeps a part, and written over the row as the
+            // letters of a starred word are.
+            NSMutableArray<NSString *> *spelled = [NSMutableArray array];
+            for (NSUInteger at = 0; at < said.length; at = NSMaxRange(letterAt(said, at))) [spelled addObject:[said substringWithRange:letterAt(said, at)]];
+            NSMutableDictionary<NSNumber *, NSString *> *into = letters[@(ours.row)] ?: (letters[@(ours.row)] = [NSMutableDictionary dictionary]);
+            NSUInteger length = ours.range.length, count = spelled.count;
+            for (NSUInteger at = 0; at < length; at++) {
+                NSUInteger first = (at * count + length - 1) / length, last = ((at + 1) * count + length - 1) / length;
+                into[@(ours.range.location + at)] = [[spelled subarrayWithRange:NSMakeRange(first, last - first)] componentsJoinedByString:@""];
+            }
+        }
+        i = x + 1;
+        j = y + 1;
+    }
+    if (same < kLeastSame * MIN(n, m)) return nil;
+    NSMutableArray<SGKaraokeLine *> *joined = [NSMutableArray arrayWithCapacity:timed.count];
+    NSUInteger row = 0;   // a line's backing vocals have the row after its own, and stay as they are
+    for (SGKaraokeLine *line in timed) {
+        NSDictionary *own = letters[@(row)];
+        row += line.backing ? 2 : 1;
+        SGKaraokeLine *full = own ? filledLine(line, own) : line;
+        if (own) full.givenText = line.givenText;   // a translation saved for the misheard words is none of the corrected line's
+        [joined addObject:full];
+    }
+    return joined;
 }

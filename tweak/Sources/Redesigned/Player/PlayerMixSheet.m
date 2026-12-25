@@ -592,6 +592,7 @@ typedef NS_ENUM(NSInteger, SGRMixAct) {
     }
     if (_listen) return;
     __weak typeof(self) weakSelf = self;
+    // repeats: the parts' loudness is read off the sound, which tells nobody; ends with stopListening, as the card goes
     _listen = [NSTimer timerWithTimeInterval:kListen repeats:YES block:^(NSTimer *timer) { [weakSelf readLevels]; }];
     _listen.tolerance = kListen / 10;
     [NSRunLoop.mainRunLoop addTimer:_listen forMode:NSRunLoopCommonModes];
@@ -1138,7 +1139,7 @@ static SGSingMixPreset aloneOf(SGSingMixPart part) {
 
 - (void)ask:(NSString *)title message:(NSString *)message action:(NSString *)action then:(void (^)(void))then {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
-    alert.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    SGPresentDark(alert);
     [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:action style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { then(); }]];
     [self presentViewController:alert animated:YES completion:nil];

@@ -69,8 +69,6 @@ static const CGFloat kRowAboveSafeArea = 20, kRowMinBottom = 34;
 // The controls follow a share of the row's move when nothing stands between them, so the gaps above
 // and below them even out instead of all the room opening under them.
 static const CGFloat kControlsShare = 0.3;
-// The volume row's sides, the player's own margin.
-static const CGFloat kVolumeMargin = 24;
 // And the controls go up this much over it, so the gaps above and below the volume row match.
 static const CGFloat kVolumeLift = 10;
 
@@ -169,17 +167,20 @@ static NSString *playingEpisode(void) {
     return [uri hasPrefix:prefix] && uri.length > prefix.length ? [uri substringFromIndex:prefix.length] : nil;
 }
 
-static void lyricsTapped(void) {
+BOOL SGRPlayerOpenTranscript(void) {
     NSString *episode = playingEpisode();
-    if (episode && !SGRPlayerLyricsOpen())
-        SGOpenSpotifyURI([NSURL URLWithString:[@"spotify:readalong:" stringByAppendingString:episode]]);
-    else SGRPlayerToggleLyrics();
+    return episode && SGOpenSpotifyURI([NSURL URLWithString:[@"spotify:readalong:" stringByAppendingString:episode]]);
+}
+
+static void lyricsTapped(void) {
+    if (SGRPlayerLyricsOpen() || !SGRPlayerOpenTranscript()) SGRPlayerToggleLyrics();
 }
 
 void SGRPlayerLyricsChanged(void) {
     SGRPlayerMotionLyricsChanged();
     SGRPlayerVisualiserUpdate();
     SGRPlayerSkinUpdate();
+    SGRPlayerLyricLineUpdate();
     SGRPlayerLandscapeLyricsChanged();
     SGRPlayerLyricsButtonFollow(sg_lyricsGlyph);
 }
@@ -187,7 +188,7 @@ void SGRPlayerLyricsChanged(void) {
 void SGRPlayerLyricsButtonFollow(SGRGlyphButton *glyph) {
     if (!glyph) return;
     BOOL episode = playingEpisode() != nil;
-    glyph.accessibilityLabel = glyph.largeContentTitle = episode ? @"Transcript" : @"Lyrics";
+    glyph.accessibilityLabel = glyph.largeContentTitle = SGL(episode ? @"Transcript" : @"Lyrics");
     BOOL enabled = SGRPlayerLyricsAvailable() || SGRPlayerLyricsOpen() || episode, open = SGRPlayerLyricsOpen();
     BOOL wasOpen = [glyph.glyph.symbol isEqualToString:kLyricsSymbolOpen];
     if (glyph.enabled == enabled && wasOpen == open) return;
@@ -208,7 +209,7 @@ void SGRPlayerLyricsButtonFollow(SGRGlyphButton *glyph) {
 }
 
 SGRGlyphButton *SGRPlayerMakeLyricsButton(void) {
-    SGRGlyphButton *glyph = [SGRGlyphButton buttonWithSymbol:kLyricsSymbol pointSize:kLyricsGlyphSize title:@"Lyrics"];
+    SGRGlyphButton *glyph = [SGRGlyphButton buttonWithSymbol:kLyricsSymbol pointSize:kLyricsGlyphSize title:SGL(@"Lyrics")];
     glyph.glyph.tintColor = SGRSecondary();
     glyph.onTap = ^{ lyricsTapped(); };
     SGRPlayerLyricsMenuWatch(glyph);
@@ -236,6 +237,8 @@ SGRGlyphButton *SGRPlayerLyricsGlyphIn(UIView *host) {
     sg_lyricsGlyph = glyph;
     return glyph;
 }
+
+SGRGlyphButton *SGRPlayerLyricsGlyph(void) { return sg_lyricsGlyph; }
 
 #pragma mark - the Music app's glyphs
 
@@ -513,7 +516,9 @@ static void ensureRouteObserver(void) {
 }
 
 // Spotify's new Connect glyph: its color kept on the view so SGRKeyPlayerLitDevice can toggle at once and
-// connectTargetSymbol picks a remote device glyph, and a clear image of the same size in its place so nothing moves.
+// connectTargetSymbol picks a remote device glyph, and a clear image of the same size and alignment insets in its place so
+// nothing moves. A button sets its own image back on each layout pass, and with other insets the swap asks for one more
+// pass every time, without end (issue #658).
 static BOOL takeConnectImage(UIImageView *drawn) {
     UIImage *image = drawn.image;
     UIImage *clear = objc_getAssociatedObject(drawn, &kClearKey);
@@ -524,10 +529,12 @@ static BOOL takeConnectImage(UIImageView *drawn) {
     objc_setAssociatedObject(drawn, &kConnectLitKey, @(lit), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     objc_setAssociatedObject(drawn, &kConnectInkKey, ink, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     applyConnectSymbol(drawn, glyph, lit, ink, NO, YES);
-    if (!clear || !CGSizeEqualToSize(clear.size, image.size) || clear.scale != image.scale) {
+    if (!clear || !CGSizeEqualToSize(clear.size, image.size) || clear.scale != image.scale
+        || !UIEdgeInsetsEqualToEdgeInsets(clear.alignmentRectInsets, image.alignmentRectInsets)) {
         UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
         format.scale = image.scale;
         clear = [[[UIGraphicsImageRenderer alloc] initWithSize:image.size format:format] imageWithActions:^(UIGraphicsImageRendererContext *context) {}];
+        clear = [clear imageWithAlignmentRectInsets:image.alignmentRectInsets];
         objc_setAssociatedObject(drawn, &kClearKey, clear, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     }
     drawn.image = clear;
@@ -608,15 +615,6 @@ static UIView *connectGlyphIn(UIView *holder) {
         return [view isKindOfClass:UIImageView.class] && ![view isKindOfClass:SGRGlyphView.class] &&
                view.bounds.size.width > 0 && view.bounds.size.width <= kGlyphMaxWidth;
     });
-}
-
-void SGRPlayerAppleMiniConnectIn(UIView *bar) {
-    if (!bar || !SGBelowiOS26() || !SGUseLegacyGlass() || SGRPlayerSpotifyIcons()) return;
-    static char kMiniConnectKey;
-    UIView *connect = SGRFindByIdentifier(bar, @"Components.ConnectButtonOutputSwitcher", &kMiniConnectKey);
-    if (!connect) return;
-    UIImageView *image = (UIImageView *)connectGlyphIn(connect);
-    if ([image isKindOfClass:UIImageView.class]) standInForConnect(image, nil);
 }
 
 // Connect is Spotify's control as wide as the device's name, with the glyph near its leading edge. With the
@@ -772,6 +770,18 @@ static UIView *rowAbove(UIView *row) {
     return best;
 }
 
+// The stack moves its arranged views around with no pass of the footer.
+static void followStack(UIView *stack, UIView *row) {
+    static NSMapTable<UIView *, UIView *> *rows;
+    if (!rows) rows = [NSMapTable weakToWeakObjectsMapTable];
+    [rows setObject:row forKey:stack];
+    if (SGRObservesLayout(stack)) return;
+    SGRObserveLayout(stack, ^(UIView *laidOut) {
+        UIView *footer = [rows objectForKey:laidOut];
+        if (footer.superview == laidOut) SGRPlayerLowerRow(footer);
+    });
+}
+
 void SGRPlayerLowerRow(UIView *row) {
     UIView *stack = row.superview, *player = stack.superview;
     UIWindow *window = row.window;
@@ -797,13 +807,16 @@ void SGRPlayerLowerRow(UIView *row) {
     CGFloat share = volume ? 0 : kControlsShare, lift = volume ? kVolumeLift : 0;
     CGAffineTransform follow = CGAffineTransformMakeTranslation(0, controls ? round(move * share) - lift : 0);
     if (above && controls && !CGAffineTransformEqualToTransform(above.transform, follow)) above.transform = follow;
+    if (controls) SGRPlayerSpaceRows((UIStackView *)stack, above);
+    followStack(stack, row);
     SGRPlayerPaintCover(stack);
-    if (volume && !SGRPlayerPlaceVolume(stack, above, row, kVolumeMargin)) {
+    CGFloat side = SGRPlayerSide((UIStackView *)stack);
+    if (volume && !SGRPlayerPlaceVolume(stack, above, row, side)) {
         share = kControlsShare;
         follow = CGAffineTransformMakeTranslation(0, round(move * share));
         if (!CGAffineTransformEqualToTransform(above.transform, follow)) above.transform = follow;
     } else if (!volume) {
-        SGRPlayerPlaceVolume(stack, nil, row, kVolumeMargin);
+        SGRPlayerPlaceVolume(stack, nil, row, side);
     }
 
     SGRFooterReach *reach = objc_getAssociatedObject(row, &kReachKey);
@@ -845,7 +858,7 @@ static UIImage *cutDisc(NSString *symbol) {
     }];
 }
 
-// Shuffle and repeat hidden under Hide on the player leave nothing to say they are on: the queue button says it
+// Shuffle and repeat switched off under On the player leave nothing to say they are on: the queue button says it
 // for the hidden one, with a disc over its glyph's top right and a VoiceOver value.
 static void keepQueueBadge(SPTPlayerState *state) {
     static char kBadgeViewKey, kShownKey, kContrastKey;

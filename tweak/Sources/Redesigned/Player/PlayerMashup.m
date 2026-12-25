@@ -89,7 +89,7 @@ static void tell(NSString *message, NSString *action, void (^then)(void)) {
         SGRPlayerStemsTurn(YES);
         return;
     }
-    tell(SGL(@"The cover turns into the songs. Near its end, or with a tap on the small disc, this one goes over into the next on the beat, one part at a time. While both are there you can choose each part."),
+    tell(SGL(@"The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song."),
          SGL(@"Start"), ^{
         SGSetEnabled(kTold, YES);
         SGRPlayerStemsTurn(YES);

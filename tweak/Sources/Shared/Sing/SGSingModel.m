@@ -1,6 +1,7 @@
 // The voice model on the phone (Sing.h): the one Voice model chooses (SGKeySingModel), the full separator-ane.mlmodelc,
 // the light separator-light.mlmodelc or Instruments' separator-stems.mlmodelc, each the five files of a compiled model,
-// in Application Support/Vitrine/Sing/ (210, 31 or 22 MB). Shared/ModelDownload/SGModelStore.m downloads, checks, keeps
+// in Application Support/Vitrine/Sing/ (210, 31 or 22 MB).
+// Shared/ModelDownload/SGModelStore.m downloads, checks, keeps
 // and removes them. On a FLEX build a copy put in Sing/dev/<folder> by hand comes first.
 //
 // The model Karaoke downloaded before (separator.mlmodelc, 489 MB, the same checkpoint with operations in float32 that
@@ -91,6 +92,8 @@ SGModelStore *SGSingModels(void) {
     return store;
 }
 
+__attribute__((constructor)) static void registerStore(void) { SGModelRegister(@"Sing", SGSingModels); }
+
 SGSingModelKind SGSingChosenModel(void) { return SGSingModels().chosen; }
 // Sing.x loads it in place of the one before, or lets that one go if this one is not here.
 void SGSetSingChosenModel(SGSingModelKind kind) { SGSingModels().chosen = kind; }
@@ -101,18 +104,18 @@ SGSingModelState SGSingModelCurrentState(void) {
     return SGSingModelURL() ? SGSingModelReady : SGSingModelMissing;
 }
 
-NSURL *SGSingModelURL(void) {
+static NSArray<NSURL *> *modelURLs(void) {
     SGModelStore *store = SGSingModels();
-    NSURL *url = store.url;
+    NSArray<NSURL *> *urls = store.urls;
     // The old model stands in for the full one alone: it is the full one's earlier export.
-    if (url || store.chosen != SGSingModelFull) return url;
+    if (urls || store.chosen != SGSingModelFull) return urls;
     static BOOL old;
     static NSUInteger known = NSUIntegerMax;
     if (known != store.generation) {
         known = store.generation;
         old = SGModelFilesIn(oldFolder(), kOldFiles, sizeof kOldFiles / sizeof kOldFiles[0]);
     }
-    return old ? oldFolder() : nil;
+    return old ? @[oldFolder()] : nil;
 }
 
 NSURL *SGSingModelURLOf(SGSingModelKind kind) {
@@ -132,10 +135,12 @@ NSURL *SGSingVoiceModelURL(void) {
     return here ? [store.folder URLByAppendingPathComponent:kModels[SGSingModelFull].folder isDirectory:YES] : nil;
 }
 
+NSURL *SGSingModelURL(void) { return modelURLs().firstObject; }
+
 double SGSingModelProgress(void) { return SGSingModels().progress; }
 BOOL SGSingModelWaitingForNetwork(void) { return SGSingModels().waiting; }
 NSString *SGSingModelError(void) { return SGSingModels().error; }
-NSString *SGSingModelSizeText(void) { return SGSingModels().sizeText; }
+NSString *SGSingModelSizeText(void) { return SGSingModels().downloadText; }
 void SGSingDownloadModel(void) { [SGSingModels() download]; }
 void SGSingDownloadModelOverCellular(void) { [SGSingModels() downloadOverCellular]; }
 BOOL SGSingModelOverCellular(void) { return SGSingModels().overCellular; }
@@ -158,13 +163,14 @@ void SGSingRemoveOldModel(void) {
     if (old) SGLog(@"sing: the old voice model (separator.mlmodelc) is deleted, %@ freed; the full model is separator-ane.mlmodelc", size);
     else if (left) SGLog(@"sing: what the old voice model's download left is deleted, %@ freed", size);
     // Which model is in use: a FLEX build's dev copy of the new one comes before the old, and the other models need neither.
-    if (there && !replaced) {
+    // Asked on the main thread, which the store is for: at launch this runs on another.
+    if (there && !replaced) dispatch_async(dispatch_get_main_queue(), ^{
         SGLog(SGSingModelUpdateAvailable()
               ? @"sing: the old voice model (separator.mlmodelc) is kept until separator-ane.mlmodelc is downloaded, and Karaoke runs on it, on the CPU alone"
               : SGSingChosenModel() != SGSingModelFull
               ? @"sing: the old voice model (separator.mlmodelc) is kept until separator-ane.mlmodelc is downloaded; Voice model is another, so it is not in use"
               : @"sing: the old voice model (separator.mlmodelc) is kept until separator-ane.mlmodelc is downloaded; the dev copy is in use");
-    }
+    });
 }
 
 BOOL SGSingModelUpdateAvailable(void) {

@@ -157,7 +157,7 @@ static void firstFrame(NSURL *file, void (^done)(UIImage *frame)) {
     generator.maximumSize = CGSizeMake(kStoryWidth, kStoryHeight);
     [generator generateCGImageAsynchronouslyForTime:kCMTimeZero completionHandler:^(CGImageRef image, CMTime actual, NSError *error) {
         UIImage *frame = image ? [UIImage imageWithCGImage:image] : nil;
-        if (!frame) SGLog(@"lyrics: no frame of the Canvas for the card: %@", error.localizedDescription);
+        if (!frame) SGLog(@"lyrics: no frame of the Canvas for the card: %@", SGErrorCode(error));
         dispatch_async(dispatch_get_main_queue(), ^{ done(frame); });
     }];
 }
@@ -907,7 +907,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
 - (void)pickPhoto {
     NSURL *file = [NSURL fileURLWithPath:[NSTemporaryDirectory() stringByAppendingPathComponent:@"VitrineShare/background.jpg"]];
     __weak SGRShareCardPage *weakSelf = self;
-    SGRPickPhoto(file, kPickedSide, ^(UIImage *image) {
+    SGRPickPhoto(file, kPickedSide, self.view, ^(UIImage *image) {
         SGRRemovePhoto(file);   // the picture is in hand
         SGRShareCardPage *page = weakSelf;
         if (!page || !image) return;
@@ -989,7 +989,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
             line.translation = translations[i];
             line.translationMade = YES;
         }];
-        if (translations) SGLyricsSaveTranslation(track, language, song, source);
+        if (translations) SGLyricsSaveTranslation(track, language, song, source, nil);
     };
     void (^done)(NSArray<NSString *> *, NSString *) = ^(NSArray<NSString *> *translations, NSString *error) {
         take(translations);

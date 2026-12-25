@@ -1,5 +1,7 @@
 // What Mod Settings' main page links to and reads, stood in for: every page is an empty page of its own
 // name, the values beside the chevrons are what a fresh install reads, and the update check does nothing.
+#import "Shared/Fonts/Fonts.h"
+#import "App/SGFontPreview.h"
 #import <UIKit/UIKit.h>
 #import "Core/SGCore.h"
 #import "Settings/SGModPage.h"
@@ -31,8 +33,9 @@ PAGE(SGGesturesSettingsPage) PAGE(SGHeadGesturesSettingsPage) PAGE(SGHomeSetting
 PAGE(SGListeningStatsPage) PAGE(SGLiveActivitySettingsPage) PAGE(SGLockScreenWidgetPage) PAGE(SGNavbarSettingsPage)
 PAGE(SGNowPlayingBarSettingsPage) PAGE(SGQueueSettingsPage) PAGE(SGRAlbumSettingsPage) PAGE(SGRArtistSettingsPage)
 PAGE(SGRNavbarSettingsPage) PAGE(SGRHomeSettingsPage)
+PAGE(SGPodcastsSettingsPage) PAGE(SGLibrarySettingsPage) PAGE(SGPlaylistSettingsPage) PAGE(SGAlbumSettingsPage) PAGE(SGArtistSettingsPage)
 PAGE(SGSingSettingsPage) PAGE(SGVibrationsSettingsPage)
-UIViewController *SGRPlayerSettingsPage(NSArray *more) { return blank(@"SGRPlayerSettingsPage"); }
+UIViewController *SGRPlayerSettingsPage(NSArray *beforeControls, id onPlayer, NSArray *more) { return blank(@"SGRPlayerSettingsPage"); }
 UIViewController *SGRLyricsSettingsPage(NSString *title, NSArray<SGModSection *> *sections) { return blank(title); }
 
 #define ROW(name) SGModRow *name(void) { return SGPageRow(@#name, ^UIViewController *{ return nil; }); }
@@ -41,16 +44,19 @@ NSArray<SGModSection *> *SGAIKeySections(BOOL translators) { return @[SGSection(
 SGModRow *SGAITimeoutRow(void) { return SGPageRow(@"SGAITimeoutRow", ^UIViewController *{ return nil; }); }
 SGModRow *SGSpicyLyricsKeyRow(void) { return SGPageRow(@"SGSpicyLyricsKeyRow", ^UIViewController *{ return nil; }); }
 ROW(SGAppIconRow) ROW(SGGlassLyricsRow) ROW(SGLockScreenLyricsRow) ROW(SGLyricsMeaningsRow)
-ROW(SGLyricsTranslationLanguageRow) ROW(SGLyricsWordTimingRow) ROW(SGRLyricsTextSizesRow) ROW(SGLyricsDelayRow)
+ROW(SGLyricsTranslationLanguageRow) ROW(SGLyricsWordTimingRow) ROW(SGRLyricsTextSizesRow)
+NSArray<SGModRow *> *SGLyricsDelayRows(void) { return @[SGPageRow(@"SGLyricsDelayRows", ^UIViewController *{ return nil; })]; }
 ROW(SGSavedTranslationsRow) ROW(SGTranslateEverySongRow)
 NSArray<SGModRow *> *SGOnDeviceTranslatorRows(void) { return @[SGPageRow(@"SGOnDeviceTranslatorRows", ^UIViewController *{ return nil; })]; }
-NSArray<SGModRow *> *SGAppFontRows(void) { return @[]; }
+SGModSection *SGAppFontSection(UIView<SGFontPreview> *preview) { return SGSection(nil, @[]); }
 NSArray<SGModRow *> *SGNativeAppearanceRows(void) { return @[]; }
 NSArray<SGModRow *> *SGRAppearanceRows(void) { return @[]; }
 NSInteger SGRAccentRGB(void) { return 0x37F200; }
 SGModSection *SGRGlassSection(void) { return nil; }
 SGModSection *SGLyricsSourcesSection(BOOL namingSource) { return SGSection(nil, @[]); }
-NSArray<SGModSection *> *SGNativePlayerScreenSections(void) { return @[]; }
+NSArray<SGModSection *> *SGNativePlayerScreenSections(NSArray<SGModRow *> *shared) { return @[]; }
+NSArray<NSString *> *SGSleepTimerFadeNames(void) { return @[@"Off"]; }
+NSInteger SGSleepTimerFadeChoice(void) { return 0; }
 NSArray<NSDictionary *> *SGBlockedArtists(void) { return @[]; }
 NSArray<NSDictionary *> *SGBlockedSongs(void) { return @[]; }
 
@@ -88,12 +94,13 @@ SGModRow *SGMotionSourcesRow(void) { return SGStatRow(@"Sources", ^NSString *{ r
 // Rows, sections, search words and pages added to Mod Settings since: the same stand-ins. The add-on is current
 // and offers nothing for the lock screen.
 ROW(SGAIBadgesRow) ROW(SGLockScreenArtistInTitleRow) ROW(SGLockScreenTranslationRow) ROW(SGLyricsRhymesRow)
-ROW(SGLyricsRomanisedReplaceRow) ROW(SGRLyricsHideRow) ROW(SGRSearchCodesRow) ROW(SGRSearchCompletionRow)
+ROW(SGLyricsRomanisedReplaceRow) ROW(SGLyricsFuriganaRow) ROW(SGRLyricsHideRow) ROW(SGRSearchCodesRow) ROW(SGRSearchCompletionRow)
 ROW(SGRSearchResultColorRow) ROW(SGRSearchTopCardRow)
 PAGE(SGLanguagePage) PAGE(SGRLibrarySettingsPage)
 NSString *SGLanguageSummary(void) { return @"English"; }
 SGModSection *SGDJLabsSection(void) { return SGSection(nil, @[]); }
 SGModSection *SGDJSettingsSection(void) { return SGSection(nil, @[]); }
+NSArray<SGModSection *> *SGDJMatchSettingsSections(void) { return @[]; }
 SGModSection *SGVitrineDJSettingsSection(void) { return SGSection(nil, @[]); }
 NSArray<NSString *> *SGDSPSettingsSearchTerms(void) { return @[]; }
 NSArray<NSString *> *SGRNavbarSearchTerms(void) { return @[]; }
@@ -126,3 +133,18 @@ void SGLockScreenStarWillChange(void) {}
 CGRect SGRNowPlayingRowIn(UIView *host) {
     return SGRedesignedUI() ? CGRectInset(host.bounds, 21, 0) : CGRectNull;
 }
+// Neither Spotify's card nor a minimized tab bar there.
+CGRect SGNowPlayingCardFrameIn(UIView *host) { return CGRectNull; }
+CGRect SGRTabBarMinimizedRow(UIView *host) { return CGRectNull; }
+
+// Shared/Gestures/TapActionsSettings.m, a page like those above, and the two tab bars its row lists: no bar runs here.
+UIViewController *SGTapActionsSettingsPage(NSArray<NSDictionary *> *tabs, void (^changed)(void)) { return blank(@"SGTapActionsSettingsPage"); }
+NSArray<NSDictionary *> *SGNavbarShownTabs(void) { return @[]; }
+NSArray<NSDictionary *> *SGRNavbarShownTabs(void) { return @[]; }
+void SGRefreshTabBar(void) {}
+void SGRRefreshTabBar(void) {}
+
+// The Font card's drawing, which needs the player: the stubbed section has no card to show it.
+@implementation SGFontPreview
+- (void)showFont:(UIFont *(^)(CGFloat size, BOOL bold))make {}
+@end

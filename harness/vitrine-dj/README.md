@@ -20,6 +20,12 @@ The program in this directory checks, on the Mac and without Spotify:
   as a wrong guess (`SGDJRequest.m`)
 - which lines the DJ says of a set, that they are true of it and never say "Mix", and how titles and names go into them (`SGDJLines.m`)
 - whether the DJ says its sentence over the first bars of a song or before the song starts, and that the music, which is turned down or silent under the voice, always gets its sound back (`SGDJTalk.m`, checked by `talk.m`; see below)
+- the reason shown for a set, that no line comes twice within 10 sets, "More like this" and "Less like this", and when "Not me tonight" ends, also after a relaunch and in another time zone (`SGDJMemory.m`, checked by `memory.m`)
+- what the DJ writes down and learns: that a file cut short or too long is read, what a skip says by its time, that the skips of a search lower nothing, that few songs decide little, that what the listener says goes first,
+  that a refused song says more than a skip and less than leaving its artist out, is not picked again, still plays when asked for by name, and leaves nothing behind when it is taken back; and that two accounts on one phone share nothing of it (`SGDJNotebook.m`, `SGDJTaste.m`, `SGDJLearning.m`, checked by `learn.m`); and which of Spotify's calls are a like, a hidden song or a playlist's change (`SGDJMessages.m`)
+- that the loudness given to Spotify's DJ circle is that of the voice at the moment it is heard, and 0 between words (`VoiceLevels.m`, checked by `talk.m`)
+- when the player shows the DJ in place of a song that is silent under its words (`SGDJShow.m`, checked by `talk.m`)
+- that three quick skips start a search, what ends it, and that a set can take the place of the songs to come without losing the listener's own (`talk.m`, `queue.m`)
 - how many songs a set gets, by their lengths
 - when the DJ makes its next set, when that plays, and when its introduction is said or left out (`SGDJShow.m`, checked by `talk.m`; see below)
 - which songs of a list go together best, by a match file, and that a damaged file does no harm (`SGDJMatch.m`, checked by `match.m` with a small file it makes)
@@ -104,7 +110,7 @@ After each case the music must have its sound again. The cases are:
 - the mod asks Spotify to go back to the start of the song, and Spotify does not do it
 - Spotify reports the song before once more, after the new song has begun. That report must not end the sentence.
 
-After that, `talk.m` runs whole sessions with `SGDJShow.m`: the listener starts the DJ, asks for another set, skips slowly and fast, and plays an album. Songs, introductions and the queue take some seconds to come, or never come. The checks compare what was heard, for example `album voice s1a`: the album, the voice, then the first song of set 1. They also cover what is said first: a greeting, that something else comes after skips, or that a request is looked up.
+After that, `talk.m` runs whole sessions with `SGDJShow.m`: the listener starts the DJ, asks for another set, skips slowly and fast, and plays an album. Songs, introductions and the queue take some seconds to come, or never come. The checks compare what was heard, for example `album voice s1a`: the album, the voice, then the first song of set 1. They also cover what is said first: a greeting, that something else comes after skips, or that a request is looked up. The last ones go back to an earlier set and count how many sets are introduced under each choice of "DJ talks".
 
 Each check prints `ok` or `FAIL` and what it is about. All cases run twice. iOS takes sound in short pieces, and Spotify can label a piece as silence.
 In one of the two runs the stand-in sets that label on silent pieces, in the other it does not, and the voice has to be heard in both.

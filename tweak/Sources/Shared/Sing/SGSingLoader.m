@@ -188,6 +188,10 @@ static void abandon(SGSingLoad *load) {
     if (load && !load.finished) load.abandoned = YES;
 }
 
+void SGSingLoaderStopPreparing(void) {
+    if (sg_vocals.fastLoad != sg_prepareLoad && sg_parts.fastLoad != sg_prepareLoad) abandon(sg_prepareLoad);
+}
+
 // A copy in: into the model's separator, made for the first of them.
 static void takeIn(SGSingSlot *slot, MLModel *model, BOOL neural) {
     if (!slot.separator) slot.separator = [[SGSingSeparator alloc] initWithModel:neural ? nil : model like:model];

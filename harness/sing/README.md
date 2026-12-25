@@ -76,6 +76,15 @@ the CPU copy and the Neural Engine copy. Each check prints a line:
   unknown before a window is in, then its own tone's, and follows its level; and nothing is allocated on the render thread;
 - how soon the vocals go after a seek, without a model, for models of 0.28, 0.33, 0.7 and 1.2 s a window and for a
   decoder at 1.5x: within each one's limit, and not back in after;
+- the worker's sleep, without a model: while it separates, the process switches threads fewer than 60 times a second more
+  than with the engine off (it slept 10 ms at a time until 2026-12-24, 88 to 97 times a second more);
+- a model that fails every window, without a model: it is tried again after a second more of the song, and not while nothing
+  renders (Spotify paused);
+- an engine with no memory for one of its buffers, each in turn: none is made, and nothing crashes;
+- the loads, without a model: with the first hanging, the model wanted last waits for it, those wanted between never begin,
+  and the last begins once the hung one is past its deadline and Spotify is in front;
+- a silence of 8 s in a song, without a model: its windows pass without the separator, it plays as silence, it is kept with
+  the song, and the song then plays without the separator;
 - a break (SGSingEngineSetBreak), without a model: the windows inside it pass without the model, the song whole, none
   around it does, and a flush ends it;
 - the front the stage is held off as the head turns (SGStageHeadAngle, shared with the Stage page's drawing), fed at
@@ -102,9 +111,13 @@ second apart over 30 seconds.
     ./build.sh thread && build/sing-thread <separator-ane.mlmodelc> <voice> <out dir> ane     (ThreadSanitizer)
     ./build.sh && build/sing spatial                                        (the lead, its cap, 48 kHz, the stage and falling behind)
 
-    ./build.sh && ./check.sh                                                (the same without a model, side by side: 90 s)
+    ./check.sh                                                              (the same without a model, side by side: a minute)
     ./build.sh && build/sing start                                          (one of them: `build/sing names` lists them)
+    ./build.sh && build/sing cost                                           (model runs, thread switches and CPU, against the engine off)
+    ./build.sh && build/sing skipped <separator-stems.mlmodelc>             (a Neural Engine copy with no memory for it at first)
+    ./build.sh && build/sing memory <model> <another> ...                   (what changing the model leaves in memory)
     ./build.sh && build/sing stems <separator-stems.mlmodelc> <song> <out dir> [ane|cpu]   (a song split into vocals.wav, drums.wav and bass.wav)
+    ./build.sh && build/sing both <separator-ane.mlmodelc> <separator-stems.mlmodelc> <folder of stems> [ane|cpu]   (Combined scored beside Instruments)
 
 `uv run harness/sing/export_stems.py <out dir>` downloads the checkpoint and writes the `separator-stems.mlmodelc` that
 `stems` takes. It also plays the song through the engine and compares the loudness the Stage page's lights read, a tenth of
@@ -245,7 +258,7 @@ engine fell behind and its score failed: as on the iPhone (2-3.5 s a window), th
 
 ### The Instruments model
 
-The Karaoke page's Voice model offers three models. Best quality (`separator-ane.mlmodelc`, 210 MB, the default) and Light
+The Karaoke page's Voice model offers three models, and Combined, which runs two of them (below). Best quality (`separator-ane.mlmodelc`, 210 MB, the default) and Light
 (`separator-light.mlmodelc`, 31 MB) find the vocals alone. Instruments (`separator-stems.mlmodelc`, 22 MB) also finds the drums and the bass, so the page can show a
 level for each of them and for the rest, which is what the song is without the three. The app downloads it from
 huggingface.co/My-Name-Is-Jeff/vitrine-sing, as it does the others. It is SCNet's base model (starrytong/SCNet, MIT) with the MUSDB18-HQ
@@ -265,6 +278,28 @@ Best quality's vocals score 11.62 on the same tracks, 2.5 dB more, so it is the 
 The table comes from a Python copy of the app's processing; `build/sing stems` scores within 0.01 dB of it on the track
 checked. Not measured on an iPhone, where a window must be done before the
 next one starts, in 1.75 s.
+
+### Combined
+
+Combined runs Best quality on each window and gives Instruments the window less the vocals it found. The vocals are Best
+quality's, the drums and the bass Instruments', and the rest is the song without the three, so the four add up to it.
+Both models get the same 88200 samples at 44.1 kHz and return as many, so the parts line up sample for sample whatever
+their STFTs; at 48 kHz the window is converted once before the first and each part once after the last. Vocals that only
+Instruments hears stay in the rest.
+
+`build/sing combined` checks this on two stand-in models, at 44.1 and 48 kHz: noise through either comes back in place,
+each part alone is its own tone, the four add up to the song, none of the first model's vocals is left with them at 0,
+and a window's time is both models'. `build/sing both` runs the real two on a song with known parts (`vocals.wav`,
+`drums.wav`, `bass.wav`, `other.wav`). On one 6.8 s MUSDB18 preview on the CPU (2026-12-23), the song without the part,
+in dB:
+
+| | vocals | drums | bass | rest |
+|---|---|---|---|---|
+| Instruments | 15.58 | 10.94 | 8.27 | 9.29 |
+| Combined | 17.09 | 11.06 | 8.38 | 9.42 |
+
+Its speed and heat on an iPhone are not measured. With Combined the log has a line at most once a minute, `sing: Combined
+over`, with the median and slowest time of each model, the memory and the thermal state.
 
 ### How often a window starts
 
@@ -300,6 +335,42 @@ connection. 2026-12-22:
 | 0.7 s | at once | 3.5 s |
 | 1.2 s | at once | 6.4 s |
 | 0.28 s | at 1.5 times playing speed | 5.2 s |
+
+## What is kept of a song (`SGSingCache.m`, `SGSingMasks.m`)
+
+A song sung before plays from what the model found in it, without the model. The checks `store`, `kept`, `kept-seek`,
+`kept-next`, `kept-48`, `kept-quiet` and `kept-races` need no model; `settings.sh` runs `songs.m`, which checks when Sing.x wants one.
+
+    build/sing store
+    build/sing kept
+    build/sing save <separator-ane.mlmodelc> <song> <dir> && build/sing again <song> <dir>
+
+The last line is the voice model's own work through the app's code: the song sung from 0 to 16 s and from 12 to 34 s, kept,
+and played in a new process without the model against what the model's two runs played. On seven previews of MUSDB18 in a row
+(2026-12-23, Best quality): 27.3 dB from 4 to 31 s, 24.6 dB or more in every second but one, 20.6 dB in that one, where the kept part ended
+and the model went on, and the vocals 0 frames out of place throughout.
+
+What to keep was measured on 2026-12-23 on 50 songs' previews of 6.8 s and 2 whole songs of MUSDB18, with the Best quality
+model on the Mac. The numbers are medians, the song without its vocals against the true one and against what the model
+gave; the sizes are for four minutes.
+
+| Kept | Size | Against the true one | Against the model |
+| --- | --- | --- | --- |
+| nothing, the model itself | | 15.45 dB | |
+| how loud each band is, 256 bands | 1.45 MB | 13.94 dB | |
+| loudness and phase, every bin, steps of 1/8 | 12.84 MB | 15.37 dB | 32.6 dB |
+| the same, 512 bands asked for | 3.64 MB | 15.15 dB | 28.8 dB |
+| the same, 256 bands | 1.82 MB | 14.81 dB | 25.0 dB |
+| 592 bands, a byte each (the one used) | 2.52 MB | not measured | 30.2 dB |
+
+Loudness alone loses 1.1 to 1.5 dB at any size, so the phase is kept. For the Instruments model's three parts 512 bands take
+8.3 MB unpacked to a byte; about 5.5 MB is estimated for the layout used.
+
+Out of place by 1 ms the result loses 0.02 dB, by 5 ms 0.16 dB, by 10 ms 0.5 dB and by 50 ms 4.4 dB. Spotify's position is not
+that exact, so the place is found by the sound: over 2 s it was found within 2 samples for the same sound, 6 dB softer,
+through 48 kHz and back, and through Vorbis at 96 and 320 kbit/s and AAC at 128. The same recording is at most 0.19 dB a group
+from its print (0.66 through Vorbis at 96), another song at best 1.12; kFound and kSame stand between. The Light and Combined
+models were not measured.
 
 ## Who sings when (`parts/`)
 
@@ -358,7 +429,7 @@ play past, and read the log:
 
 `sing: the vocals stay in: another part is sung (42.28 s into the song)` is logged as they are left in, and `sing: the
 vocals go` as they are lowered, within 0.2 s of the time the rules give. Every 30 s a line gives the windows so far:
-`sing: ..., 8 windows at 40 ms each and 4 passed in breaks`, passed being those the model rested through. Note the
+`sing: ..., 8 windows at 40 ms each and 4 passed in breaks and silence`, passed being those the model rested through. Note the
 count before a break and after it.
 
 Then put the settings back, and launch Spotify again:
@@ -448,13 +519,30 @@ left alone by the launch's cleanup, switches to the full model and back with no 
 removal and its own each leave the other alone. Before that it sets the key directly, as a settings import would
 (Light must read missing, not its folder unchecked), and stops Light's download mid-weights by switching to the full
 model and removes Light at once (the stop's late resume data must not bring a file of it back); built on the code
-before these fixes (a663fcf8), both fail. Every mode starts on the full model: the defaults outlive the
+before these fixes (a663fcf8), both fail. `drops` needs no network: a server
+in the harness breaks the connection four times, which ends the download, and the next one must carry on from there.
+Every mode starts on the full model: the defaults outlive the
 `CFFIXED_USER_HOME` folder.
 
     download/build.sh && CFFIXED_USER_HOME="$(mktemp -d)" build/download 0.2
     download/build.sh && CFFIXED_USER_HOME="$(mktemp -d)" build/download update
     download/build.sh && CFFIXED_USER_HOME="$(mktemp -d)" build/download dev
     download/build.sh && CFFIXED_USER_HOME="$(mktemp -d)" build/download light
+    download/build.sh && CFFIXED_USER_HOME="$(mktemp -d)" build/download drops
+
+Those runs keep the requests in the process. In the tweak iOS runs them, so that a download goes on while Spotify is suspended
+or iOS has closed it, and two more checks cover that, against a server of their own on this Mac (`download/background/server.py`, no network):
+
+    download/background/check.sh
+    THEOS=$HOME/theos download/background/sim.sh <udid of a booted simulator> [own]
+
+`check.sh` runs a Mac app launch after launch: left partway and opened again (its progress goes on from what came in meanwhile,
+and the file is asked for once), opened after the file is in, started for a session's events, paused after a relaunch and
+carried on from there, closed between Combined's two models, and with another model chosen in between. `sim.sh` builds
+`SGModelBackground.x` onto an app delegate with the name of Spotify's and lets iOS start the app: in the background once both
+models are in, with iOS told after they are in place. Neither suspends an app the way an iPhone
+does. A connection that breaks does not end such a download: iOS asks for the rest itself, a little later each time (measured on
+macOS 27, five breaks in 36 s), so the four breaks of `drops` count only where the downloads are the app's own (LiveContainer).
 
 2026-10-12, with the choice of model: every mode passes. `light`: Light's size reads 30.8 MB, the full model's 210.4
 MB; the five files come in from Hugging Face and are checked against their pins.

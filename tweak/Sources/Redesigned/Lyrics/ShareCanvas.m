@@ -30,10 +30,10 @@ static const NSTimeInterval kKept = 60 * 60;
 void SGRShareCanvasFor(SPTPlayerTrack *track, void (^done)(NSURL *file)) {
     NSURL *canvas = SGMotionCanvasIn(track.metadata);
     if (canvas) {
-        SGMotionFile(canvas, done);
+        SGMotionFile(canvas, NO, done);
         return;
     }
-    SGMotionServiceCanvas(SGURIString(track.URI), ^(NSURL *found) { SGMotionFile(found, done); });
+    SGMotionServiceCanvas(SGURIString(track.URI), ^(NSURL *found) { SGMotionFile(found, NO, done); });
 }
 
 // The video track of `file`, nil when it has none worth playing, with the asset it lives in. `done` runs on a queue of
@@ -44,7 +44,7 @@ static void loadVideo(NSURL *file, void (^done)(AVURLAsset *asset, AVAssetTrack 
         AVAssetTrack *track = tracks.firstObject;
         CGSize size = track ? track.naturalSize : CGSizeZero;
         BOOL usable = size.width >= 1 && size.height >= 1 && CMTimeGetSeconds(track.timeRange.duration) >= kLeastLoop;
-        if (!usable) SGLog(@"share canvas: no video in %@ (%@)", file.lastPathComponent, error.localizedDescription);
+        if (!usable) SGLog(@"share canvas: no video in %@ (%@)", file.lastPathComponent, SGErrorCode(error));
         done(asset, usable ? track : nil);
     }];
 }
@@ -154,7 +154,8 @@ static void loadVideo(NSURL *file, void (^done)(AVURLAsset *asset, AVAssetTrack 
 - (void)syncWith:(SGRShareCanvasView *)card ahead:(double)ahead call:(NSUInteger)call looks:(int)looks {
     if (call != _syncs || looks <= 0) return;
     if (!self.loaded || !card.loaded) {
-        __weak SGRShareCanvasView *weakSelf = self, *weakCard = card;
+        __weak SGRShareCanvasView *weakSelf = self;
+        __weak SGRShareCanvasView *weakCard = card;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 10), dispatch_get_main_queue(), ^{
             SGRShareCanvasView *other = weakCard;
             if (other) [weakSelf syncWith:other ahead:ahead call:call looks:looks - 1];
@@ -415,7 +416,7 @@ static BOOL writePass(AVAsset *asset, AVAssetTrack *track, Parts parts, SGRShare
         }
     }
     BOOL whole = !more || reader.status == AVAssetReaderStatusCompleted;
-    if (ok && !whole) SGLog(@"share canvas: reading stopped: %@", reader.error.localizedDescription);
+    if (ok && !whole) SGLog(@"share canvas: reading stopped: %@", SGErrorCode(reader.error));
     [reader cancelReading];
     return ok && any && whole;
 }
@@ -467,7 +468,7 @@ static void writeVideo(AVAsset *asset, AVAssetTrack *track, UIImage *backdrop, U
     CGImageRelease(parts.backdrop);
     CGPathRelease(parts.inside);
     if (!ok) {
-        SGLog(@"share canvas: not written: %@", writer.error.localizedDescription);
+        SGLog(@"share canvas: not written: %@", SGErrorCode(writer.error));
         if (writer.status == AVAssetWriterStatusWriting) [writer cancelWriting];
         done(NO);
         return;
@@ -476,7 +477,7 @@ static void writeVideo(AVAsset *asset, AVAssetTrack *track, UIImage *backdrop, U
     [writer endSessionAtSourceTime:CMTimeMakeWithSeconds(passes * length, kScale)];
     [writer finishWritingWithCompletionHandler:^{
         BOOL written = writer.status == AVAssetWriterStatusCompleted;
-        if (!written) SGLog(@"share canvas: not finished: %@", writer.error.localizedDescription);
+        if (!written) SGLog(@"share canvas: not finished: %@", SGErrorCode(writer.error));
         done(written);
     }];
 }

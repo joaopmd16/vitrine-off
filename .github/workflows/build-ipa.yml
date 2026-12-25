@@ -16,8 +16,7 @@ env:
 
 jobs:
   build:
-    # Intel, which GitHub has free sooner; brew builds its tools from source there, for 24 minutes.
-    runs-on: macos-15-intel
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v5
 
@@ -34,6 +33,15 @@ jobs:
           path: theos
           submodules: recursive
 
+      - name: Install tools
+        run: |
+          brew install make
+          python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git@740d3716dcd98c20c000f12cdb88f1f0b2a533a4
+          # cyan brings an ldid for each kind of Mac. Homebrew's is compiled on an Intel one, OpenSSL with it, for half an hour.
+          ln -s "$(python3 -c 'import cyan; print(cyan.__path__[0])')/tools/Darwin/$(uname -m)/ldid" /usr/local/bin/ldid
+          command -v ldid
+          command -v lzma
+
       # Inputs reach the shell through the environment, never pasted into the script, so a link cannot run code.
       - name: Download IPA
         env:
@@ -42,13 +50,6 @@ jobs:
           mkdir -p ipa
           curl -fsSL "$IPA_URL" -o ipa/spotify.ipa
           case "$(file --mime-type -b ipa/spotify.ipa)" in application/zip|application/x-ios-app) ;; *) echo "::error::Not an IPA: the link returned $(file --brief ipa/spotify.ipa). Use a direct download link, not a share page."; exit 1 ;; esac
-
-      - name: Install tools
-        run: |
-          # On Intel, brew can exit 1 only because openssl@3 fails to link over the image's own copy.
-          brew install make dpkg ldid || brew link --overwrite openssl@3
-          command -v gmake dpkg-deb ldid
-          python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git
 
       # Beat This! (MIT), read from its own repositories at fixed commits, checked and converted for Core ML, once.
       - uses: actions/cache@v4
@@ -77,4 +78,3 @@ jobs:
           name: vitrine.ipa
           path: out/*.ipa
           if-no-files-found: error
-

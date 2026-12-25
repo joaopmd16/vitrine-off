@@ -1,7 +1,7 @@
 // The stem mode's way from one song into the next, on the Mac: the engine, SGSingMashup.m and the beat as the tweak compiles them,
 // two made-up songs, a Spotify that takes a while to skip, and a separator that takes a while and calls fixed shares of the sound
-// its parts. What was played is looked at afterward: no silence, the new song's beats on the old one's, its bars on the bars,
-// and the parts handed over at the start of bars.
+// its parts. What was played is looked at afterward: no silence, the old song on its own beat until its end, the new song in at the
+// mark with its beats on the old one's; by itself from the first song to the second, and asked for from the second to the third.
 //     stems/build.sh [folder with VitrineBeat.mlmodelc]; then build/stems/stems
 #import <Foundation/Foundation.h>
 #import <mach/mach_time.h>
@@ -12,7 +12,7 @@
 #import "Shared/Sing/SGSingMashup.h"
 #import "SGPrefs.h"
 
-enum { kRate = 44100, kSlice = 512, kSeconds = 78 };
+enum { kRate = 44100, kSlice = 512, kSeconds = 82 };
 static NSInteger sg_cross = 1, sg_key = 2;
 NSInteger SGInt(NSString *key, NSInteger fallback) {
     if ([key isEqualToString:SGKeyStemCross]) return sg_cross;
@@ -111,8 +111,11 @@ static void after(double seconds, void (^does)(void)) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), does);
 }
 
-static void skipTo(int track) {
-    printf("asked for song %d: ready to go over %d, it does %d\n", track, SGSingMashupCanCross(), SGSingMashupLeave());
+static double sg_began;
+static atomic_bool sg_skips;
+static void skipTo(int track, SGSingLeave how) {
+    printf("%.1f s: asked for song %d (%d): ready to go over %d, it does %d\n", now() - sg_began, track, (int)how, SGSingMashupCanCross(), SGSingMashupLeave(how));
+    atomic_store(&sg_skips, true);
     SGSingEngineFlush(sg_engine);
     SGSingEngineSetLeadCap(sg_engine, 0);
     after(0.7, ^{ atomic_store(&sg_next, track); });
@@ -120,7 +123,24 @@ static void skipTo(int track) {
         SGSingMashupSongBegan(SGSingEngineWhere(sg_engine).written, [NSString stringWithFormat:@"song %d", track]);
         SGSingEngineLanded(sg_engine, atomic_load(&sg_place) / (double)kRate);
         SGSingEngineSetLeadCap(sg_engine, INFINITY);
+        atomic_store(&sg_skips, false);
     });
+}
+
+void SGSingMashupGo(id track, SGSingLeave how) { if (atomic_load(&sg_track) == 0) skipTo(MIN(atomic_load(&sg_track) + 1, 2), how); }
+void SGKaraokeSeekTo(double seconds) {}
+
+// What Sing.x tells twice a second, and the bar as the player draws it.
+static void clocks(void) {
+    static int count;
+    if (!atomic_load(&sg_skips) && SGSingMashupPhase() != SGSingStemCrossing) {
+        SGSingEnginePlace at = SGSingEngineWhere(sg_engine);
+        SGSingMashupClock(fmax(0, atomic_load(&sg_place) / (double)kRate - (at.written - (double)at.played) / kRate), 180);
+    }
+    SGSingStemBar bar = SGSingMashupBar();
+    if (++count % 4 == 0) printf("%.1f s: phase %d, bar %.1f of %.1f, mark %.1f, old parts %d%d%d%d, share %.2f\n", now() - sg_began, (int)SGSingMashupPhase(), bar.at, bar.to, bar.mark,
+                                 SGSingMashupFromBase(0), SGSingMashupFromBase(1), SGSingMashupFromBase(2), SGSingMashupFromBase(3), SGSingMashupShare());
+    after(0.5, ^{ clocks(); });
 }
 
 // How loud a tone is in 30 ms from `at`.
@@ -156,14 +176,11 @@ int main(void) {
         SGSingMashupStart(sg_engine, @"song 0");
         pthread_t thread;
         pthread_create(&thread, NULL, play, NULL);
-        after(17.3, ^{ skipTo(1); });
-        after(47, ^{ skipTo(2); });
-        // A part given back by hand in the second mix.
-        after(60, ^{
-            printf("phase %ld, parts from the old one: %d %d %d %d\n", (long)SGSingMashupPhase(), SGSingMashupFromBase(0), SGSingMashupFromBase(1), SGSingMashupFromBase(2), SGSingMashupFromBase(3));
-            SGSingMashupSetFromBase(SGSingMixDrums, YES);
-        });
-        after(72, ^{ SGSingMashupFinish(); });
+        sg_began = now();
+        clocks();
+        after(42, ^{ skipTo(2, SGSingLeaveMash); });
+        after(54, ^{ SGSingMashupHearSong(0); });
+        after(56, ^{ SGSingMashupHearSong(-1); });
         while (!atomic_load(&sg_done)) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         int bad = 0;
         // Silence: nothing at all for longer than a beat of the slowest and a little.
@@ -175,7 +192,7 @@ int main(void) {
         printf("longest silence %.3f s, ending at %.2f s\n", longest / (double)kRate, where / (double)kRate);
         bad += longest > kRate * 0.45;
         static Hit one[600], two[600];
-        const double spans[2][2] = {{17, 45}, {47, 77}};
+        const double spans[2][2] = {{12, 40}, {42, 79}};
         for (int c = 0; c < 2; c++) {
             int a = hits(kSongs[c].tone, spans[c][0], spans[c][1], one), b = hits(kSongs[c + 1].tone, spans[c][0], spans[c][1], two);
             printf("going over %d: the old song's beats:", c);
@@ -190,8 +207,13 @@ int main(void) {
                 for (int k = 0; k < a; k++) if (fabs(one[k].at - two[i].at) < fabs(near)) near = one[k].at - two[i].at;
                 if (fabs(near) < 0.2) worst = fmax(worst, fabs(near)), both++;
             }
+            // The old one keeps its beat through the skip, up to where the new one comes in.
+            double off = 0;
+            for (int i = 1; i < a && b && one[i].at < two[0].at - 4; i++) off = fmax(off, fabs(one[i].at - one[i - 1].at - 60 / kSongs[c].bpm));
+            printf("\nthe new one in at %.1f s, the old one over at %.1f s, off its beat by %.0f ms at most before", b ? two[0].at : -1, a ? one[a - 1].at : -1, off * 1000);
+            bad += off > 0.02 || !b || (c == 0 && (fabs(two[0].at - 22) > 3 || fabs(one[a - 1].at - 34) > 3));
             printf("\n%d beats of both, %.0f ms apart at most\n", both, worst * 1000);
-            bad += both < 6 || worst > 0.025;
+            bad += both < 16 || worst > 0.03;
         }
         printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);
         return bad != 0;

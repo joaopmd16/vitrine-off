@@ -10,6 +10,10 @@ void SGSingMashupStart(SGSingEngine *engine, NSString *track);
 void SGSingMashupStop(void);
 // Spotify reports another song, which begins at this position of the engine's.
 void SGSingMashupSongBegan(uint64_t position, NSString *track);
-// A skip is about to go out: the last bars of this song play on until the next one is in. From any thread, before the sound held is
+// A skip is about to go out: this song plays on until its end while the next one comes in. From any thread, before the sound held is
 // dropped. NO, and nothing done, where there is nothing to go over with.
-BOOL SGSingMashupLeave(void);
+BOOL SGSingMashupLeave(SGSingLeave how);
+// Where the song that plays is, as heard, in seconds, and how long it is. Now and then while it plays, and no seek or skip is on its way.
+void SGSingMashupClock(double heard, double duration);
+// Sing.x's: Spotify asked to go to this second of the song.
+void SGKaraokeSeekTo(double seconds);

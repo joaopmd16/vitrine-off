@@ -15,6 +15,12 @@ Make a simulator of your own (`xcrun simctl create`) and address it by UDID. `ma
 (`redesign`, `warning`, `keep`, `bars`, `rtl`, `legacy`) and the actions: `toggle=<section>.<row>` flips a switch the way a tap does,
 `cancel` closes the alert it brings up, `bottom` scrolls to the end, and `dump` logs the rows of every section.
 
+`pixie` and `clover` load that extra as a dylib, in the order they are named: Pixie's settings pages as
+`harness/pixie-settings` builds them, and Clover's `Host.m`, which adds its row. `more=<titles>` logs `more ok` when the last
+section is More with exactly these rows:
+
+    xcrun simctl launch --console-pty <udid> com.vitrine.modsettingsharness redesign clover pixie more="Listening stats,About,Pixie Download Manager,Clover"
+
 `sampler` pushes a page with one of every kind of row under a pinned preview, `scroll=<points>` scrolls it, `search`
 opens the settings search (the real `App/ModSearchPage.m`) and `type=<text>` types into it. `bars` adds stand-ins for the
 tab bar and the now playing bar:
@@ -59,7 +65,7 @@ It logs how long the page took to lay out, without the cards, which fill in as t
 2026-10-06, iPhone 17 Pro on iOS 27.0: the warning row leads; then Redesigned UI (glowing, with its ⓘ), Appearance
 and Tab bar; Player, Lyrics, Albums and Artists (Home & Library in the native look); Sing, Spatial voice (Stage since), Audio
 effects, Vibrations, Live Activity, AirPods gestures and Listening stats; Lock screen and Premium, ads & privacy; Labs and
-All flags; Mod with the version. Flipping Redesigned UI on in the native look offers the restart and swaps Home &
+All flags; Mod with the version. Flipping Redesigned UI on in the native look brings up the restart bar and swaps Home &
 Library for Albums and Artists in place.
 
 `App/About/Signing.m` is the real one. A free Apple ID's "Signed until" row joins the top section once the
