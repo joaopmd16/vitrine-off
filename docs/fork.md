@@ -29,7 +29,8 @@ nada de link do Drive, chave, senha ou Apple ID em arquivo, commit ou log.
 | "Tela limpa" no ⋯ do player: some tudo menos a capa, os nomes e a letra, para tirar print; um toque traz de volta | `playerItems` em `PlayerMenu.m`, `SGRPlayerSetClean` em `PlayerLyrics.x` |
 | Pular para um trecho que já tocou, sem esperar o modelo: o que foi separado da música atual fica na memória (até 64 MB) e é achado pelo próprio som | `SGSingMemory.{h,m}`, `followMemory` em `SGSingEngine.m` |
 | Mover e aumentar o card na prévia, sincronizar os vídeos, mandar o card solto, link da música no story | `ShareCard.m`, `ShareCanvas.m` |
-| Modo stem, o botão dos dois círculos ao lado da seta: a capa vira duas bolas que se fundem, sem janela. A música vira para a próxima da fila na batida, por partes (bateria, baixo e melodia, voz), 20 s antes do fim ou no toque da bola pequena; arrastar a bola pequena escolhe outra da fila; as 4 partes abrem ali mesmo | `PlayerStems.m`, `PlayerMashup.m`, `SGSingMashup.m`, `playTail` em `SGSingEngine.m` |
+| Modo stem, o botão dos dois círculos no alto do player: um player próprio, só com o disco, os nomes, 5 ícones, a barra e os botões de tocar. O fundo vira o estático. A barra é de um trecho da música, com a capa da próxima na marca em que ela entra e um aviso nos 6 s antes; no fim da barra a nova fica sozinha. Tipos: curta, equilibrada, inteira e sem transição. Botão do disco: mistura na hora (voz da atual com o resto da próxima). Segurar um disco: só aquela música | `PlayerStems.m`, `PlayerStemBar.m`, `PlayerMashup.m`, `SGRPlayerStemsFade` em `PlayerLyrics.x`, `SGSingMashup.m`, `playTail` e `mashGains` em `SGSingEngine.m` |
+| As partes passam em fade, a capa junto com o som, e o baixo troca de uma vez num compasso. 3 jeitos, pelo tom das duas | `kWays` em `SGSingMashup.m`, `SGSingEngineSetMashFade` |
 | "Modo stem" no ⋯ liga e desliga tudo isso de uma vez: botão, microfones, sliders e o Karaokê | `SGRPlayerSetStemMode` em `PlayerMixButton.m`, `SGKeyStemMode` |
 | Batida e compasso por um modelo aberto (Beat This!, MIT, 21 MB dentro do app), acertados nos ataques do som. O build baixa e converte; não fica no repositório. BPM e tom ficam guardados por música, e a mistura feita à mão, por par | `scripts/beat-model.py`, `SGSingBeatModel.m`, `SGSingBeat.m`, `harness/sing/stems/` |
 | Modelo da voz sempre o principal, no Neural Engine primeiro; o Instrumentos só acrescenta bateria e baixo, e é o que sai quando pesa. "Roda em" no card, com onde cada modelo está | `SGSingLoader.m`, `partsURL` em `Sing.x`, `showRuns` em `PlayerMixSheet.m` |
@@ -48,8 +49,8 @@ entrada em Objective-C.
 ## Build
 
 Não há Mac: o IPA só sai pelo GitHub Actions, em `.github/workflows/build-ipa.yml` ("Build IPA from your own Spotify IPA"), que
-recebe o link direto do IPA em `ipa_url` (escondido no log). Peça o link ao João. Roda em Mac Intel e leva de 30 a 55 minutos, quase tudo
-instalando ferramentas (24 min no brew). Em Apple silicon (`macos-15`) elas já vêm prontas, mas a fila é maior. O código compila só no fim.
+recebe o link direto do IPA em `ipa_url` (escondido no log). Peça o link ao João. Roda em Mac Intel, com o `ldid` que
+vem no cyan, sem compilar nada no brew. O código compila só no fim.
 
 - Antes de subir: `python3 scripts/check-languages.py tweak/Sources`, `sh scripts/check-layers.sh tweak/Sources` e
   `sh scripts/check-traps.sh tweak/Sources`. O código compila com `-Wall -Werror`, sem SDK para testar antes, então releia como
@@ -63,14 +64,21 @@ dá `no_app_root`. Com Apple ID grátis o app vence em 7 dias.
 
 ## Atualizar com o Vitrine
 
-A base é a versão em `version.txt` (1.0.0-beta.25, junto em 23/12/2026). O histórico daqui não tem o deles, então o merge é
+**Antes de cada IPA, olhe se saiu beta nova** (passo 1) e, se saiu, junte antes de mexer em qualquer coisa: o João pediu isso em
+25/12/2026.
+
+A base é a versão em `version.txt` (1.0.0-beta.28, junto em 25/12/2026). O histórico daqui não tem o deles, então o merge é
 feito à parte:
 
 1. `git fetch https://github.com/My-Name-Is-Jeff/vitrine 'refs/tags/*:refs/up/tags/*'`
 2. Num worktree separado, um commit com a árvore atual e a tag antiga como pai (`git commit-tree HEAD^{tree} -p <tag antiga>`),
    e nele `git merge --no-commit <tag nova>`.
-3. Resolver, tirar de novo o que fica de fora (acima), procurar imports e símbolos que só existiam no que saiu, rodar os três
+3. Resolver, tirar de novo o que fica de fora (acima; e `HomePreviews.m`, que só vale com o bloqueio de anúncios), procurar imports e símbolos que só existiam no que saiu, rodar os três
    scripts e gravar a árvore como um commit só em `main`.
+
+Do Karaokê deles ficaram de fora, de propósito, o cache em disco das músicas já cantadas (`SGSingCache`, `SGSingMasks`) e o modelo
+"Combined": o motor daqui é outro (memória, modo stem) e já junta os dois modelos quando o Instrumentos está escolhido. O polonês
+tem as linhas só nossas em inglês. "Privacidade" e "Podcasts" nos ajustes são páginas nossas, em `App/Pages.m`.
 
 ## A fazer
 
@@ -83,5 +91,7 @@ feito à parte:
   bateria 10,21 e 9,27; baixo 7,58 e 7,46; melodia 7,19 e 6,00. Testar no branch `inspect-share`. A licença é desconhecida: os
   pesos não entram neste repositório.
 - **Modo stem:** o ícone é nosso: ele pediu a cruz de pontos do stem.fm, que é o logo deles. As 4 partes precisam do Feature Beta.
-  Nada de copiar código, ícone ou modelo do StemFM. O fim da música antiga é um loop dos últimos 8 compassos, porque o Spotify só
-  entrega o som de uma música por vez.
+  Nada de copiar código, ícone ou modelo do StemFM. O Spotify só entrega o som de uma música por vez, então a música atual é lida e
+  separada até uns 28 s à frente e segue dali enquanto a próxima carrega. É por isso que a mistura feita no botão dura no máximo
+  isso, e que a tela bloqueada mostra a próxima alguns segundos antes.
+- **Cache das músicas já separadas** (o do Vitrine): juntar com o nosso motor, para o modo stem não separar de novo.

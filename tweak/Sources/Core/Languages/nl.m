@@ -1,6 +1,22 @@
 // Dutch: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_nl[] = {
+    "The stem mode's beat model", "Beatmodel van de stemmodus",
+    "Beat This! · MIT License", "Beat This! · MIT-licentie",
+    "The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song.", "Het nummer wordt een schijf en de balk toont waar het volgende invalt. Daar worden de twee op de maat gemixt tot alleen het nieuwe over is. De knop op de schijf mixt ze meteen, en een vinger op een schijf speelt alleen dat nummer.",
+    "Coming in", "Valt in",
+    "Song position", "Positie in het nummer",
+    "Mix with the next song", "Mixen met het volgende nummer",
+    "Mix type", "Soort mix",
+    "Hold to hear only this song", "Houd vast om alleen dit nummer te horen",
+    "The next song after about half a minute", "Het volgende na ongeveer een halve minuut",
+    "Balanced", "Gebalanceerd",
+    "The next song after about a minute", "Het volgende na ongeveer een minuut",
+    "Full song", "Heel nummer",
+    "The next song near the end of this one", "Het volgende tegen het einde",
+    "No transition", "Geen overgang",
+    "Each song plays to its end", "Elk nummer speelt tot het einde",
+    "Each model is downloaded and kept on its own, and Karaoke needs only the chosen one. A switch takes effect without restarting Spotify: the model loads in a few seconds, and the song plays as it is until it is in.", "Elk model wordt apart gedownload en bewaard, en Karaoke heeft alleen het gekozen model nodig. Een wissel werkt zonder Spotify te herstarten: het model laadt in een paar seconden en het nummer speelt door zoals het is tot het model erin zit.",
     "Another mix", "Andere mix",
     "At once", "Meteen",
     "Both: the CPU starts, and the Neural Engine takes over once it is ready", "Beide: de CPU begint en de Neural Engine neemt het over zodra die klaar is",

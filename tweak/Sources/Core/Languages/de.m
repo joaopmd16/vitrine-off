@@ -1,6 +1,22 @@
 // German: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_de[] = {
+    "The stem mode's beat model", "Beat-Modell des Stem-Modus",
+    "Beat This! · MIT License", "Beat This! · MIT-Lizenz",
+    "The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song.", "Der Titel wird zur Scheibe, und die Leiste zeigt, wo der nächste einsetzt. Dort werden beide im Takt gemischt, bis der neue allein läuft. Die Taste auf der Scheibe mischt sofort, und ein Finger auf einer Scheibe spielt nur diesen Titel.",
+    "Coming in", "Setzt ein",
+    "Song position", "Titelposition",
+    "Mix with the next song", "Mit dem nächsten Titel mischen",
+    "Mix type", "Art der Mischung",
+    "Hold to hear only this song", "Halten, um nur diesen Titel zu hören",
+    "The next song after about half a minute", "Der nächste Titel nach etwa einer halben Minute",
+    "Balanced", "Ausgewogen",
+    "The next song after about a minute", "Der nächste Titel nach etwa einer Minute",
+    "Full song", "Ganzer Titel",
+    "The next song near the end of this one", "Der nächste Titel kurz vor dem Ende",
+    "No transition", "Kein Übergang",
+    "Each song plays to its end", "Jeder Titel läuft bis zum Ende",
+    "Each model is downloaded and kept on its own, and Karaoke needs only the chosen one. A switch takes effect without restarting Spotify: the model loads in a few seconds, and the song plays as it is until it is in.", "Jedes Modell wird einzeln geladen und behalten, und Karaoke braucht nur das gewählte. Ein Wechsel gilt ohne Neustart von Spotify: Das Modell lädt in wenigen Sekunden, und der Song läuft bis dahin unverändert.",
     "Another mix", "Andere Mischung",
     "At once", "Sofort",
     "Both: the CPU starts, and the Neural Engine takes over once it is ready", "Beide: Die CPU beginnt, und die Neural Engine übernimmt, sobald sie bereit ist",

@@ -1,6 +1,22 @@
 // Brazilian Portuguese: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_pt_BR[] = {
+    "The stem mode's beat model", "Modelo de batida do modo stem",
+    "Beat This! · MIT License", "Beat This! · Licença MIT",
+    "The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song.", "A música vira um disco, e a barra mostra onde a próxima entra. Ali as duas se misturam na batida até sobrar só a nova. O botão no disco mistura na hora, e segurar o dedo num disco toca só aquela música.",
+    "Coming in", "Entrando em",
+    "Song position", "Posição na música",
+    "Mix with the next song", "Misturar com a próxima",
+    "Mix type", "Tipo de mixagem",
+    "Hold to hear only this song", "Segure para ouvir só esta música",
+    "The next song after about half a minute", "A próxima depois de uns 30 segundos",
+    "Balanced", "Equilibrada",
+    "The next song after about a minute", "A próxima depois de uns 60 segundos",
+    "Full song", "Música inteira",
+    "The next song near the end of this one", "A próxima perto do fim desta",
+    "No transition", "Sem transição",
+    "Each song plays to its end", "Cada música toca até o fim",
+    "Each model is downloaded and kept on its own, and Karaoke needs only the chosen one. A switch takes effect without restarting Spotify: the model loads in a few seconds, and the song plays as it is until it is in.", "Cada modelo é baixado e guardado separadamente, e o Karaokê precisa só do escolhido. A troca vale sem reiniciar o Spotify: o modelo carrega em poucos segundos, e a música toca como está até ele entrar.",
     "Another mix", "Outra mistura",
     "At once", "Na hora",
     "Both: the CPU starts, and the Neural Engine takes over once it is ready", "Os dois: a CPU começa, e o Neural Engine assume quando fica pronto",

@@ -1,6 +1,22 @@
 // Simplified Chinese: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_zh_Hans[] = {
+    "The stem mode's beat model", "分轨模式的节拍模型",
+    "Beat This! · MIT License", "Beat This! · MIT 许可证",
+    "The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song.", "歌曲变成一张唱片，进度条显示下一首进入的位置。两首歌在那里按节拍混合，直到只剩新歌。唱片上的按钮可立即混合，手指按住某张唱片时只播放那首歌。",
+    "Coming in", "即将进入",
+    "Song position", "歌曲位置",
+    "Mix with the next song", "与下一首混合",
+    "Mix type", "混音类型",
+    "Hold to hear only this song", "按住只听这首歌",
+    "The next song after about half a minute", "约半分钟后进入下一首",
+    "Balanced", "均衡",
+    "The next song after about a minute", "约一分钟后进入下一首",
+    "Full song", "整首歌",
+    "The next song near the end of this one", "在本曲接近结尾时进入下一首",
+    "No transition", "无过渡",
+    "Each song plays to its end", "每首歌都播放到结尾",
+    "Each model is downloaded and kept on its own, and Karaoke needs only the chosen one. A switch takes effect without restarting Spotify: the model loads in a few seconds, and the song plays as it is until it is in.", "每个模型都单独下载和保存，Karaoke 只需要所选的那一个。切换后无需重新启动 Spotify 即可生效：模型几秒内加载完成，在此之前歌曲照常播放。",
     "Another mix", "换一种混音",
     "At once", "立即",
     "Both: the CPU starts, and the Neural Engine takes over once it is ready", "两者：先用 CPU，神经网络引擎就绪后接手",

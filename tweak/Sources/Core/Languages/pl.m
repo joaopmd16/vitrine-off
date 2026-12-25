@@ -1,6 +1,22 @@
 // Polish: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_pl[] = {
+    "The stem mode's beat model", "Model rytmu trybu stem",
+    "Beat This! · MIT License", "Beat This! · Licencja MIT",
+    "The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song.", "Utwór staje się dyskiem, a pasek pokazuje, gdzie wchodzi następny. Tam oba miksują się w rytmie, aż zostanie tylko nowy. Przycisk na dysku miksuje je od razu, a palec przytrzymany na dysku odtwarza tylko ten utwór.",
+    "Coming in", "Wchodzi za",
+    "Song position", "Pozycja w utworze",
+    "Mix with the next song", "Miksuj z następnym utworem",
+    "Mix type", "Rodzaj miksu",
+    "Hold to hear only this song", "Przytrzymaj, aby słyszeć tylko ten utwór",
+    "The next song after about half a minute", "Następny po około pół minuty",
+    "Balanced", "Zrównoważony",
+    "The next song after about a minute", "Następny po około minucie",
+    "Full song", "Cały utwór",
+    "The next song near the end of this one", "Następny pod koniec utworu",
+    "No transition", "Bez przejścia",
+    "Each song plays to its end", "Każdy utwór gra do końca",
+    "Each model is downloaded and kept on its own, and Karaoke needs only the chosen one. A switch takes effect without restarting Spotify: the model loads in a few seconds, and the song plays as it is until it is in.", "Each model is downloaded and kept on its own, and Karaoke needs only the chosen one. A switch takes effect without restarting Spotify: the model loads in a few seconds, and the song plays as it is until it is in.",
     "%@ of videos and model copies are deleted. They come back as you use them, and Karaoke takes longer to start once. Your downloaded songs, voice models and lyrics stay.", "%@ of videos and model copies are deleted. They come back as you use them, and Karaoke takes longer to start once. Your downloaded songs, voice models and lyrics stay.",
     "A small model for older iPhones. The music dips under the voice", "A small model for older iPhones. The music dips under the voice",
     "A still picture is used instead.", "A still picture is used instead.",

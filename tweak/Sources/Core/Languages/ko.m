@@ -1,6 +1,22 @@
 // Korean: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_ko[] = {
+    "The stem mode's beat model", "스템 모드의 비트 모델",
+    "Beat This! · MIT License", "Beat This! · MIT 라이선스",
+    "The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song.", "노래가 디스크가 되고 막대에 다음 노래가 들어오는 지점이 표시됩니다. 그 지점에서 두 곡이 박자에 맞춰 섞이고 마지막에는 새 노래만 남습니다. 디스크의 버튼을 누르면 바로 섞이고, 디스크에 손가락을 대고 있으면 그 노래만 재생됩니다.",
+    "Coming in", "곧 시작",
+    "Song position", "재생 위치",
+    "Mix with the next song", "다음 노래와 섞기",
+    "Mix type", "믹스 유형",
+    "Hold to hear only this song", "길게 누르면 이 노래만 들립니다",
+    "The next song after about half a minute", "약 30초 후 다음 노래",
+    "Balanced", "균형",
+    "The next song after about a minute", "약 1분 후 다음 노래",
+    "Full song", "전체 노래",
+    "The next song near the end of this one", "노래가 끝날 무렵 다음 노래",
+    "No transition", "전환 없음",
+    "Each song plays to its end", "각 노래를 끝까지 재생",
+    "Each model is downloaded and kept on its own, and Karaoke needs only the chosen one. A switch takes effect without restarting Spotify: the model loads in a few seconds, and the song plays as it is until it is in.", "모델은 각각 따로 다운로드해 보관하며, Karaoke는 선택한 모델 하나만 있으면 돼요. 바꿔도 Spotify를 다시 시작할 필요가 없어요. 모델이 몇 초 만에 로드되고, 로드되기 전까지는 곡이 그대로 재생돼요.",
     "Another mix", "다른 믹스",
     "At once", "바로",
     "Both: the CPU starts, and the Neural Engine takes over once it is ready", "둘 다: CPU로 시작하고 준비되면 Neural Engine이 이어받습니다",

@@ -2,6 +2,22 @@
 // Russian: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // scripts/check-languages.py reads this file.
 const char *const SGLanguage_ru[] = {
+    "The stem mode's beat model", "Модель ритма режима стемов",
+    "Beat This! · MIT License", "Beat This! · Лицензия MIT",
+    "The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song.", "Песня превращается в диск, а полоса показывает, где вступит следующая. Там они смешиваются в такт, пока не останется только новая. Кнопка на диске смешивает их сразу, а палец, удерживаемый на диске, включает только эту песню.",
+    "Coming in", "Вступает через",
+    "Song position", "Позиция в песне",
+    "Mix with the next song", "Смешать со следующей песней",
+    "Mix type", "Тип микса",
+    "Hold to hear only this song", "Удерживайте, чтобы слышать только эту песню",
+    "The next song after about half a minute", "Следующая примерно через полминуты",
+    "Balanced", "Сбалансированный",
+    "The next song after about a minute", "Следующая примерно через минуту",
+    "Full song", "Вся песня",
+    "The next song near the end of this one", "Следующая ближе к концу",
+    "No transition", "Без перехода",
+    "Each song plays to its end", "Каждая песня играет до конца",
+    "Each model is downloaded and kept on its own, and Karaoke needs only the chosen one. A switch takes effect without restarting Spotify: the model loads in a few seconds, and the song plays as it is until it is in.", "Каждая модель скачивается и хранится отдельно, а для работы караоке нужна только выбранная. Переключение работает без перезапуска Spotify: модель загружается за несколько секунд, а до тех пор трек играет без изменений.",
     "Another mix", "Другой микс",
     "At once", "Сразу",
     "Both: the CPU starts, and the Neural Engine takes over once it is ready", "Оба: начинает CPU, а Neural Engine подхватывает, когда готов",

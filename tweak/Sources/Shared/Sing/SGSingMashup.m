@@ -779,6 +779,7 @@ void SGSingMashupStart(SGSingEngine *engine, NSString *track) {
         SGSingEngineSetMash(engine, true);
         SGSingEngineMashFrom(engine, 0);   // as sung from here on, whatever the mix was
         sg_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, sg_queue);
+        // repeats: what the engine has separated and played is only there to be read; ends with the stem mode (letGo)
         dispatch_source_set_timer(sg_timer, DISPATCH_TIME_NOW, (uint64_t)(kEvery * NSEC_PER_SEC), (uint64_t)(kEvery / 5 * NSEC_PER_SEC));
         dispatch_source_set_event_handler(sg_timer, ^{ tick(); });
         dispatch_resume(sg_timer);

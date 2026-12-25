@@ -1,6 +1,22 @@
 // Japanese: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_ja[] = {
+    "The stem mode's beat model", "ステムモードのビートモデル",
+    "Beat This! · MIT License", "Beat This! · MITライセンス",
+    "The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song.", "曲がディスクになり、バーに次の曲が入る位置が表示されます。そこで2曲が拍に合わせてミックスされ、最後は新しい曲だけになります。ディスクのボタンですぐにミックスでき、ディスクに指を置くとその曲だけが流れます。",
+    "Coming in", "まもなく",
+    "Song position", "再生位置",
+    "Mix with the next song", "次の曲とミックス",
+    "Mix type", "ミックスの種類",
+    "Hold to hear only this song", "長押しでこの曲だけを再生",
+    "The next song after about half a minute", "約30秒で次の曲へ",
+    "Balanced", "バランス",
+    "The next song after about a minute", "約1分で次の曲へ",
+    "Full song", "フル再生",
+    "The next song near the end of this one", "曲の終わり近くで次の曲へ",
+    "No transition", "トランジションなし",
+    "Each song plays to its end", "各曲を最後まで再生",
+    "Each model is downloaded and kept on its own, and Karaoke needs only the chosen one. A switch takes effect without restarting Spotify: the model loads in a few seconds, and the song plays as it is until it is in.", "各モデルは個別にダウンロードして保持され、カラオケは選んだものだけを使います。スイッチはSpotifyを再起動せずに反映されます。モデルは数秒で読み込まれ、読み込みが終わるまでは曲がそのまま再生されます。",
     "Another mix", "別のミックス",
     "At once", "すぐに",
     "Both: the CPU starts, and the Neural Engine takes over once it is ready", "両方：CPUで始め、準備ができたらNeural Engineに切り替えます",

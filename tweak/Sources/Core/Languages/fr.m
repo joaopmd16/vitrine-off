@@ -1,6 +1,22 @@
 // French: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_fr[] = {
+    "The stem mode's beat model", "Modèle de rythme du mode stem",
+    "Beat This! · MIT License", "Beat This! · Licence MIT",
+    "The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song.", "Le titre devient un disque et la barre montre où entre le suivant. Là, les deux se mélangent en rythme jusqu’à ce que le nouveau soit seul. Le bouton du disque les mélange tout de suite, et un doigt posé sur un disque ne joue que ce titre.",
+    "Coming in", "Entre dans",
+    "Song position", "Position dans le titre",
+    "Mix with the next song", "Mélanger avec le titre suivant",
+    "Mix type", "Type de mix",
+    "Hold to hear only this song", "Maintenir pour n’entendre que ce titre",
+    "The next song after about half a minute", "Le titre suivant après environ 30 secondes",
+    "Balanced", "Équilibré",
+    "The next song after about a minute", "Le titre suivant après environ une minute",
+    "Full song", "Titre entier",
+    "The next song near the end of this one", "Le titre suivant vers la fin",
+    "No transition", "Sans transition",
+    "Each song plays to its end", "Chaque titre est joué jusqu’au bout",
+    "Each model is downloaded and kept on its own, and Karaoke needs only the chosen one. A switch takes effect without restarting Spotify: the model loads in a few seconds, and the song plays as it is until it is in.", "Chaque modèle est téléchargé et conservé séparément, et Karaoke n'a besoin que de celui choisi. Un changement prend effet sans redémarrer Spotify : le modèle se charge en quelques secondes, et le titre se joue tel quel jusqu'à ce qu'il soit prêt.",
     "Another mix", "Un autre mélange",
     "At once", "Tout de suite",
     "Both: the CPU starts, and the Neural Engine takes over once it is ready", "Les deux : le CPU commence, puis le Neural Engine prend le relais dès qu'il est prêt",

@@ -1,6 +1,22 @@
 // Vietnamese: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_vi[] = {
+    "The stem mode's beat model", "Mô hình nhịp của chế độ stem",
+    "Beat This! · MIT License", "Beat This! · Giấy phép MIT",
+    "The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song.", "Bài hát trở thành một đĩa, và thanh cho thấy chỗ bài tiếp theo vào. Ở đó hai bài được trộn theo nhịp cho đến khi chỉ còn bài mới. Nút trên đĩa trộn ngay, và giữ ngón tay trên một đĩa chỉ phát bài đó.",
+    "Coming in", "Sắp vào",
+    "Song position", "Vị trí bài hát",
+    "Mix with the next song", "Trộn với bài tiếp theo",
+    "Mix type", "Kiểu trộn",
+    "Hold to hear only this song", "Giữ để chỉ nghe bài này",
+    "The next song after about half a minute", "Bài tiếp theo sau khoảng nửa phút",
+    "Balanced", "Cân bằng",
+    "The next song after about a minute", "Bài tiếp theo sau khoảng một phút",
+    "Full song", "Cả bài",
+    "The next song near the end of this one", "Bài tiếp theo gần cuối bài này",
+    "No transition", "Không chuyển tiếp",
+    "Each song plays to its end", "Mỗi bài phát đến hết",
+    "Each model is downloaded and kept on its own, and Karaoke needs only the chosen one. A switch takes effect without restarting Spotify: the model loads in a few seconds, and the song plays as it is until it is in.", "Mỗi mô hình được tải và lưu riêng, và Karaoke chỉ cần mô hình đã chọn. Đổi mô hình có hiệu lực mà không cần khởi động lại Spotify: mô hình tải trong vài giây, và bài hát vẫn phát như cũ cho đến khi mô hình sẵn sàng.",
     "Another mix", "Bản trộn khác",
     "At once", "Ngay lập tức",
     "Both: the CPU starts, and the Neural Engine takes over once it is ready", "Cả hai: CPU bắt đầu, và Neural Engine tiếp quản khi sẵn sàng",

@@ -592,6 +592,7 @@ typedef NS_ENUM(NSInteger, SGRMixAct) {
     }
     if (_listen) return;
     __weak typeof(self) weakSelf = self;
+    // repeats: the parts' loudness is read off the sound, which tells nobody; ends with stopListening, as the card goes
     _listen = [NSTimer timerWithTimeInterval:kListen repeats:YES block:^(NSTimer *timer) { [weakSelf readLevels]; }];
     _listen.tolerance = kListen / 10;
     [NSRunLoop.mainRunLoop addTimer:_listen forMode:NSRunLoopCommonModes];
