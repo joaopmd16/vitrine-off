@@ -10,7 +10,7 @@
 //
 // Moving a fader or picking a preset turns Karaoke on; its switch turns it off and keeps the mix, which stays editable,
 // dimmed. As it comes there are two faders, the vocals and the melody with everything else in it, which move the same level
-// as the mic's quick slider. Future Beta, the switch at the foot, has all four parts, by the Instruments model
+// as the mic's quick slider. Feature Beta, the switch at the foot, has all four parts, by the Instruments model
 // (SGSingMixBeta). Until the model for the parts shown is here they are locked, and a card between the presets and the
 // faders says why and has the button that gets it. Nothing is downloaded but at that button.
 //
@@ -19,6 +19,9 @@
 //
 // The landscape player has a window of its own (PlayerLandscape.x), which closes when something is presented in the one
 // under it: the card goes up in its anchor's window. On its side the faders stand beside the rest, and there is a cross.
+//
+// A finger that rests on a fader hears that part alone until it lifts, and the mix is then as it was. A double tap does
+// the same and stays.
 //
 // The card follows SGSingChangedNotification only while it is on screen, and leaves a fader under a finger alone.
 // Threading: main thread only.
@@ -39,7 +42,7 @@ static const CGFloat kTouch = 44, kChipHeight = 36, kChipGap = 8, kChipSide = 14
 static const CGFloat kTrackWidest = 64;                     // the Karaoke page's column
 static const CGFloat kTrack = 190, kTrackLeast = 110, kTrackMost = 320;
 static const CGFloat kSlop = 4;                             // a finger moved less than this is a tap
-static const CFTimeInterval kTapLasts = 0.3, kTapsApart = 0.35;
+static const CFTimeInterval kTapLasts = 0.25, kTapsApart = 0.35;   // a finger still down after kTapLasts holds
 static const float kVoiceOverStep = 0.05f;
 static const CGFloat kOffAlpha = 0.55, kLockedAlpha = 0.35; // a disabled glyph button's
 static const NSTimeInterval kListen = 0.5;
@@ -86,6 +89,8 @@ static NSString *percent(double share) {
 @property (nonatomic, copy) void (^moved)(float level);
 @property (nonatomic, copy) void (^letGo)(void);
 @property (nonatomic, copy) void (^doubleTapped)(void);
+@property (nonatomic, readonly) BOOL held;                // the finger on it holds, and moves nothing until it lifts
+@property (nonatomic, copy) void (^holds)(BOOL down);     // a hold began, and it ended, however it did
 @property (nonatomic, copy) void (^refused)(void);        // tapped while locked
 - (void)setLevel:(float)level animated:(BOOL)animated;
 - (void)setFonts;
@@ -110,6 +115,7 @@ static UIFont *nameFont(void) {
     CGFloat _startY, _lastY;
     float _raw;                      // the level under the finger, before it is rounded
     BOOL _dragged;
+    NSTimer *_hold;                  // runs out into a hold
     CFTimeInterval _landed, _tapped; // when the finger landed, and when a single tap last ended
 }
 
@@ -233,10 +239,13 @@ static UIFont *nameFont(void) {
             _startY = y;
             _landed = CACurrentMediaTime();
             [_feedback prepare];
+            [self waitForHold];
             break;
         case UIGestureRecognizerStateChanged:
+            if (_held) return;
             if (!_dragged) {
                 if (fabs(y - _startY) < kSlop) return;
+                [_hold invalidate];
                 _dragged = YES;
                 _lastY = y;
                 _raw = _level;
@@ -251,6 +260,13 @@ static UIFont *nameFont(void) {
         case UIGestureRecognizerStateCancelled:
         case UIGestureRecognizerStateFailed: {
             _tracking = NO;
+            [_hold invalidate];
+            if (_held) {
+                _held = NO;
+                _tapped = 0;
+                if (self.holds) self.holds(NO);
+                break;
+            }
             CFTimeInterval now = CACurrentMediaTime();
             BOOL tap = drag.state == UIGestureRecognizerStateEnded && !_dragged && now - _landed < kTapLasts;
             BOOL second = tap && _landed - _tapped < kTapsApart;
@@ -262,6 +278,19 @@ static UIFont *nameFont(void) {
         default:
             break;
     }
+}
+
+- (void)waitForHold {
+    [_hold invalidate];
+    __weak typeof(self) weakSelf = self;
+    _hold = [NSTimer timerWithTimeInterval:kTapLasts repeats:NO block:^(NSTimer *timer) { [weakSelf holdBegan]; }];
+    [NSRunLoop.mainRunLoop addTimer:_hold forMode:NSRunLoopCommonModes];
+}
+
+- (void)holdBegan {
+    if (!_tracking || _dragged || _locked || !self.holds) return;
+    _held = YES;
+    self.holds(YES);
 }
 
 - (void)setAndSend:(float)level {
@@ -328,7 +357,7 @@ typedef NS_ENUM(NSInteger, SGRMixAct) {
     UILabel *_needTitle, *_needNote;
     UIProgressView *_progress;
     UIButton *_needButton, *_instead;
-    UIView *_betaCard;               // Future Beta's row at the foot
+    UIView *_betaCard;               // Feature Beta's row at the foot
     UILabel *_betaTitle, *_betaNote;
     UISwitch *_betaToggle;
     BOOL _beta;                      // what is shown is laid out for four parts
@@ -341,6 +370,9 @@ typedef NS_ENUM(NSInteger, SGRMixAct) {
     NSArray *_chipsShown;            // what the presets were last drawn from
     BOOL _stripPlaced, _shown;
     CFTimeInterval _restartsUntil;
+    // While a finger holds a fader: that part, and Sing's own levels, Karaoke's switch and the double tap's solo from before.
+    BOOL _holding, _holdApart, _holdWasOn, _holdSoloed;
+    float _holdVocals, _holdDrums, _holdBass, _holdOther;
     // Sing's own levels from before a part was soloed, for the double tap that undoes it.
     BOOL _soloed, _soloedApart, _soloing;   // _soloing: the levels are being written now
     SGSingMixPreset _solo;
@@ -417,6 +449,7 @@ typedef NS_ENUM(NSInteger, SGRMixAct) {
         fader.moved = ^(float level) { [weakSelf part:part movedTo:level]; };
         fader.letGo = ^{ [weakSelf refresh]; };
         fader.doubleTapped = ^{ [weakSelf solo:part]; };
+        fader.holds = ^(BOOL down) { [weakSelf part:part held:down]; };
         fader.refused = ^{ [weakSelf pointAtNeed]; };
         [_scroll addSubview:fader];
         [faders addObject:fader];
@@ -456,14 +489,14 @@ typedef NS_ENUM(NSInteger, SGRMixAct) {
     [_scroll addSubview:_need];
 }
 
-// Future Beta: a row as the lyrics sheet's, its words and a switch.
+// Feature Beta: a row as the lyrics sheet's, its words and a switch.
 - (void)makeBeta {
     _betaCard = [UIView new];
     _betaCard.backgroundColor = cardFill();
     _betaCard.layer.cornerRadius = SGRRadiusCard;
     _betaCard.layer.cornerCurve = kCACornerCurveContinuous;
     _betaTitle = [UILabel new];
-    _betaTitle.text = SGL(@"Future Beta");
+    _betaTitle.text = SGL(@"Feature Beta");
     _betaTitle.textColor = SGRPrimary();
     _betaNote = [UILabel new];
     _betaNote.text = SGL(@"Drums, bass and melody on their own. Still rough.");
@@ -508,6 +541,7 @@ typedef NS_ENUM(NSInteger, SGRMixAct) {
 
 - (void)viewDidDisappear:(BOOL)animated {
     [super viewDidDisappear:animated];
+    if (_holding) [self part:SGSingMixVocals held:NO];   // the card went from under the finger
     _shown = NO;
     [self stopListening];
     // By name: UIKit's own observers of the controller stay.
@@ -598,7 +632,7 @@ static UIButtonConfiguration *look(NSString *title, UIColor *fill, UIColor *ink,
     [self.view setNeedsLayout];
 }
 
-// Future Beta's row at `y`, or only its height with `place` NO.
+// Feature Beta's row at `y`, or only its height with `place` NO.
 - (CGFloat)arrangeBetaAt:(CGFloat)x y:(CGFloat)y width:(CGFloat)width place:(BOOL)place {
     CGSize toggle = _betaToggle.intrinsicContentSize;
     CGFloat words = MAX(1, width - 2 * SGRSideMargin - toggle.width - kGap);
@@ -615,7 +649,7 @@ static UIButtonConfiguration *look(NSString *title, UIColor *fill, UIColor *ink,
 
 // Lays the card out in `room`, or only measures it with `place` NO; the height of all of it. With no height in `room` the
 // faders are as tall as they are meant to be, else they take what is left, within limits. On a phone on its side
-// (`compact`) the faders stand beside the rest, Reset and Future Beta go under it and the cross comes in at the top.
+// (`compact`) the faders stand beside the rest, Reset and Feature Beta go under it and the cross comes in at the top.
 - (CGFloat)arrangeIn:(CGSize)room compact:(BOOL)compact place:(BOOL)place {
     UIEdgeInsets safe = self.view.safeAreaInsets;
     CGFloat side = SGRSideMargin + MAX(safe.left, safe.right);
@@ -664,7 +698,7 @@ static UIButtonConfiguration *look(NSString *title, UIColor *fill, UIColor *ink,
 
     CGFloat left = compact ? x + lead + kPaneGap : x, top = compact ? kTop : y, width = x + inner - left;
     CGFloat labels = [SGRMixFader labelsHeight], under = 2 * SGRGrid, track = kTrack;
-    // Upright, Future Beta's row under the faders.
+    // Upright, Feature Beta's row under the faders.
     CGFloat foot = compact ? 0 : kGap + [self arrangeBetaAt:left y:0 width:width place:NO];
     if (room.height > 0) track = MAX(kTrackLeast, MIN(room.height - top - labels - under - foot, kTrackMost));
     if (place) {
@@ -781,13 +815,14 @@ static BOOL untouched(void) {
         BOOL locked = !model;
         fader.locked = locked;
         fader.lockedHint = _needTitle.text;
-        if (!fader.tracking) [fader setLevel:SGSingMixLevel(fader.part) animated:live];
+        if (!fader.tracking || fader.held) [fader setLevel:SGSingMixLevel(fader.part) animated:live];
         [self fade:fader to:locked ? kLockedAlpha : on ? 1 : kOffAlpha];
     }
     [self showChips:need];
     [self fade:_strip to:on ? 1 : kOffAlpha];
     BOOL changed = can && !untouched();
     if (_reset.enabled != changed) _reset.enabled = changed;
+    SGRPlayerMixRefreshSliders();   // the player's, seen over the card
 }
 
 - (void)fade:(UIView *)view to:(CGFloat)alpha {
@@ -941,19 +976,54 @@ static void turnOn(void) {
 
 // Levels changed elsewhere since the solo, or another model: what was there before it is no longer the one to go back to.
 - (void)forgetSolo {
-    if (_soloed && !_soloing && (SGSingMixPresetNow() != _solo || SGStagePartsApart() != _soloedApart)) _soloed = NO;
+    if (_soloed && !_soloing && !_holding && (SGSingMixPresetNow() != _solo || SGStagePartsApart() != _soloedApart)) _soloed = NO;
+}
+
+static SGSingMixPreset aloneOf(SGSingMixPart part) {
+    switch (part) {
+        case SGSingMixVocals: return SGSingMixVocalsOnly;
+        case SGSingMixDrums: return SGSingMixDrumsOnly;
+        case SGSingMixBass: return SGSingMixBassOnly;
+        case SGSingMixMelody: return SGSingMixBeta() ? SGSingMixMelodyOnly : SGSingMixNoVocals;
+    }
+    return SGSingMixOriginal;
+}
+
+// The part alone for as long as a finger holds its fader; then everything as it was, Karaoke's switch with it.
+- (void)part:(SGSingMixPart)part held:(BOOL)down {
+    if (down == _holding) return;
+    if (down) {
+        _holdApart = SGStagePartsApart();
+        _holdWasOn = SGSingOn();
+        _holdSoloed = _soloed;
+        _holdVocals = SGSingLevel();
+        _holdDrums = SGSingInstrument(SGKeySingDrums);
+        _holdBass = SGSingInstrument(SGKeySingBass);
+        _holdOther = SGSingInstrument(SGKeySingOther);
+        _holding = YES;
+        [_feedback selectionChanged];
+        SGSingMixApply(aloneOf(part));
+        turnOn();
+        [self refresh];
+        return;
+    }
+    SGSetSingLevel(_holdVocals);
+    // Another model chosen meanwhile has levels of its own.
+    if (_holdApart && SGStagePartsApart()) {
+        SGSetSingInstrument(SGKeySingDrums, _holdDrums);
+        SGSetSingInstrument(SGKeySingBass, _holdBass);
+        SGSetSingInstrument(SGKeySingOther, _holdOther);
+    }
+    if (!_holdWasOn && SGSingOn()) SGSetSingOn(NO);
+    _holding = NO;
+    _soloed = _holdSoloed;
+    [self refresh];
 }
 
 // The part alone, or, alone already, what was there before: Sing's own levels put back as they were stored. From one
 // part's solo to another's, what was there before the first stays the one to come back to.
 - (void)solo:(SGSingMixPart)part {
-    SGSingMixPreset alone = SGSingMixVocalsOnly;
-    switch (part) {
-        case SGSingMixVocals: alone = SGSingMixVocalsOnly; break;
-        case SGSingMixDrums: alone = SGSingMixDrumsOnly; break;
-        case SGSingMixBass: alone = SGSingMixBassOnly; break;
-        case SGSingMixMelody: alone = SGSingMixBeta() ? SGSingMixMelodyOnly : SGSingMixNoVocals; break;
-    }
+    SGSingMixPreset alone = aloneOf(part);
     [_feedback selectionChanged];
     BOOL apart = SGStagePartsApart();
     [self forgetSolo];

@@ -59,7 +59,7 @@ static void store(const float levels[kSGSingMixParts]) {
 
 #pragma mark - the model
 
-// The model to go back to as Future Beta goes off, an SGSingModelKind.
+// The model to go back to as Feature Beta goes off, an SGSingModelKind.
 static NSString *const kBeforeBeta = @"spotifyglass.sing.beta.before";
 static NSString *const kTwoParts = @"spotifyglass.sing.twoParts";
 
@@ -81,7 +81,7 @@ void SGSingMixMoveToTwoParts(void) {
     // The stage places the drums and the bass: who uses it keeps the model that finds them.
     if (SGInt(SGKeySingModel, SGSingModelFull) != SGSingModelStems || SGStageOn()) return;
     SGSetInt(SGKeySingModel, SGSingModelFull);
-    SGLog(@"sing: the mix has two parts now, by Best quality; Instruments is under Future Beta");
+    SGLog(@"sing: the mix has two parts now, by Best quality; Instruments is under Feature Beta");
 }
 
 SGSingMixNeed SGSingMixNeeds(void) {

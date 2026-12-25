@@ -96,7 +96,7 @@ void SGSingEngineSetPaused(SGSingEngine *engine, bool paused);
 void SGSingEngineSetLeadCap(SGSingEngine *engine, double seconds);
 // Whether what plays waits for separated sound rather than going on as the song has it: after a flush (a seek, a skip,
 // another song) and when the separated sound runs out, it is silent, the song held where it is and Spotify's sound read
-// up to four times as fast as it plays, until the first window is in. After 6 s of that the song plays as it is. For a
+// up to eight times as fast as it plays, until the first window is in. After 6 s of that the song plays as it is. For a
 // mix that is not the song's own, which would else be heard whole until then.
 void SGSingEngineSetHold(SGSingEngine *engine, bool hold);
 // Separating with the hold on.
@@ -108,6 +108,9 @@ void SGSingEngineLanded(SGSingEngine *engine, double seconds);
 // (`from` may be behind it): windows all inside it go by without the model, their vocals silence. One at a time, the last
 // one set; none with `to` not after `from`, and a flush ends it. Not for a level or a place given to anything but the vocals, which the model alone can tell.
 void SGSingEngineSetBreak(SGSingEngine *engine, double from, double to);
+// What was separated of the song that plays is kept in memory, so a seek back into it plays separated almost at once
+// (SGSingMemory.h). Another song plays: all but its own is let go; with `all` everything is, for memory or another model. The bytes let go of.
+size_t SGSingEngineForget(SGSingEngine *engine, bool all);
 // Drops the sound held ahead, at the next render; the lead reads as dropped from now.
 void SGSingEngineFlush(SGSingEngine *engine);
 // The rate of Spotify's sound, 44100 until told otherwise, or 48000: every second the engine reports or is told is in frames of it,
@@ -136,6 +139,7 @@ typedef struct {
     unsigned long long written, played;   // frames pulled from Spotify's mixer and played, since the engine was made
     bool mixing;               // the vocals are turned down now (the hysteresis in SGSingEngine.m)
     double budgetSpent;        // seconds short of vocals since they were last in, of the 8 s it gives up after
+    double recalled;           // seconds taken from what was separated before, since the engine was made
     bool budgetHeld;           // none spent while a faster copy loads (SGSingEngineHoldBudget)
 } SGSingEngineStats;
 SGSingEngineStats SGSingEngineReadStats(SGSingEngine *engine);

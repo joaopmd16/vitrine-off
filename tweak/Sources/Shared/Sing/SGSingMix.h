@@ -27,7 +27,7 @@ typedef NS_ENUM(NSInteger, SGSingMixPreset) {
 enum { kSGSingMixPresets = 6 };
 
 // Two parts or four. As it comes the mix has two, the vocals and the melody (everything else, the drums and the bass with
-// it), by the model chosen for the vocals. Future Beta has all four, by the Instruments model: it is on exactly while that
+// it), by the model chosen for the vocals. Feature Beta has all four, by the Instruments model: it is on exactly while that
 // is the model chosen, so the Karaoke page's Voice model and the card's switch are one setting. Switching it downloads
 // nothing, and off goes back to the model chosen before. The instruments' own levels are kept for when it is on again.
 BOOL SGSingMixBeta(void);

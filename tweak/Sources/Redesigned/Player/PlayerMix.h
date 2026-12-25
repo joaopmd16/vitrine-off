@@ -1,9 +1,10 @@
-// The player's mix: a mic in the footer's row, its quick slider, and the card with the song's parts, two or, under Future Beta, four
+// The player's mix: a mic in the footer's row, its quick slider, and the card with the song's parts, two or, under Feature Beta, four
 // (Shared/Sing/SGSingMix.h). A tap turns Karaoke on when it is off and brings up the quick slider, the vocals from gone
 // to alone, over the glyph; a tap while the slider is up puts it away. A hold brings up the card, a Liquid Glass sheet
 // with presets, a fader for each part and the switch that turns it all off. Turning off keeps the mix for the next time.
 //     PlayerMixButton.m   the glyph and the quick slider
 //     PlayerMixSheet.m    the card
+//     PlayerMixSlider.m   the horizontal slider in the title row and beside the lyrics
 // Threading: main thread only.
 #import <UIKit/UIKit.h>
 
@@ -24,6 +25,19 @@ void SGRPlayerMixPutSliderAway(void);
 BOOL SGRPlayerMixSliderUp(void);
 // SGRPlayerLitColor has another answer: the lit mics take it.
 void SGRPlayerMixLitColorChanged(void);
+
+// The horizontal slider: the vocals alone at the left, the song as it is in the middle, the rest alone at the right. Whoever
+// has it places it, 44 pt tall. `glass` puts it on a capsule of glass; without it, it is bare.
+@interface SGRMixSlider : UIView
+- (instancetype)initWithGlass:(BOOL)glass;
+@property (nonatomic) BOOL tucked;   // gone, its glass by its effect, in the caller's animation
+- (void)refresh;
+@end
+// The level was moved at one of the sliders or in the card, which announces nothing: the others on screen follow.
+void SGRPlayerMixLevelChanged(void);
+void SGRPlayerMixRefreshSliders(void);   // the horizontal ones alone
+// Whether Karaoke can be on; if not, it says what stands in the way, with the way past it.
+BOOL SGRPlayerMixReady(void);
 
 // The card over `anchor`'s window. Does nothing when it is up already.
 void SGRPlayerMixPresent(UIView *anchor);

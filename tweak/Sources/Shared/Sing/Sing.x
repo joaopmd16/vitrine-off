@@ -308,7 +308,7 @@ static BOOL neuralWanted(void) {
 }
 
 // What Core ML keeps a compiled model for: this iOS, this install and the model's folder. Kept for each model, so going
-// from one to another and back (Future Beta) does not forget the first.
+// from one to another and back (Feature Beta) does not forget the first.
 static NSString *neuralCompiled(NSURL *model) {
     return [NSString stringWithFormat:@"%@ %@ %@", osBuild(), NSBundle.mainBundle.bundlePath, model.path];
 }
@@ -388,7 +388,7 @@ static void loaderChanged(void) {
 static const NSTimeInterval kPrepareAfter = 15;
 
 // The model chosen first, then the other of the two the mix goes between, where it is on the iPhone (Best quality, and
-// Instruments under Future Beta), so neither starts on the CPU for its first minute. nil for none left.
+// Instruments under Feature Beta), so neither starts on the CPU for its first minute. nil for none left.
 static NSURL *toPrepare(NSSet<NSURL *> *failed) {
     NSURL *chosen = SGSingModelURL();
     if (chosen && !neuralReady(chosen) && ![failed containsObject:chosen]) return chosen;
@@ -1294,6 +1294,13 @@ static void logAheadStops(SGSingEngine *engine) {
 }
 
 
+// What was separated and kept for a seek back (SGSingMemory.h): all of it, or only what is not the song's that plays.
+static void forget(NSString *why, BOOL all) {
+    SGSingEngine *engine = atomic_load(&sg_engine);
+    size_t bytes = engine ? SGSingEngineForget(engine, all) : 0;
+    if (bytes) SGLog(@"sing: %@, %.0f MB of separated sound let go", why, bytes / 1048576.0);
+}
+
 static void flush(NSString *why) {
     SGSingEngine *engine = atomic_load(&sg_engine);
     double lead = SGSingHeldLead();
@@ -1482,10 +1489,10 @@ static void tick(void) {
             : [NSString stringWithFormat:@"Neural Engine copy %@, %llu at %.0f ms",
                @[@"not started", @"loading", @"ready", @"skipped", @"failed", @"timed out"][(NSUInteger)SGSingLoaderFastState()], copies.windows[1], copies.averageMS[1]];
         NSString *last = copies.windows[0] + copies.windows[1] == 0 ? @"none run yet" : copies.fast ? @"the last on the Neural Engine" : @"the last on the CPU";
-        SGLog(@"sing: %@, %llu windows at %.0f ms each and %llu passed in breaks (1750 ms keeps up; CPU copy %llu at %.0f ms, %@, %llu redone on the CPU, %@), "
+        SGLog(@"sing: %@, %llu windows at %.0f ms each and %llu passed in breaks, %.1f s from memory (1750 ms keeps up; CPU copy %llu at %.0f ms, %@, %llu redone on the CPU, %@), "
               @"lead %.2f s of %.2f s (the clock's %.2f s), %.2f s separated ahead, %llu frames dry, %.1f s dropped, %.1f s of 8 s short%@, %llu failures, Spotify %@, "
               @"thermal state %s, %@, Runs on %@%@",
-              textOf(state), stats.windows, stats.averageMS, stats.rested, copies.windows[0], copies.averageMS[0], fastPart,
+              textOf(state), stats.windows, stats.averageMS, stats.rested, stats.recalled, copies.windows[0], copies.averageMS[0], fastPart,
               copies.fallbacks, last, stats.lead, stats.targetLead, player ? SGSingLeadOf(player) : 0, stats.ready,
               stats.dryFrames, stats.dropped, stats.budgetSpent, stats.budgetHeld ? @" (held while the Neural Engine copy loads)" : @"", stats.failures, sg_active ? @"active" : @"not active", SGSingThermalName(),
               SGSingMemoryText(), [runsOnName() stringByAppendingString:SGSingLoaderVoiceReady() ? @", the vocals by Best quality" : @""],
@@ -1540,6 +1547,7 @@ static void watch(void) {
         // A track Sing kept up with to its end clears the count of falls behind.
         if (!sg_stopped && sg_sangThisTrack) sg_giveUps = 0;
         sg_sangThisTrack = NO;
+        forget(@"another song plays", NO);
         retry(@"a new track", YES);
     }
 }
@@ -1713,6 +1721,7 @@ static void readHeat(void) {
         }];
         // Low on memory, the model goes at once, before iOS closes Spotify for it.
         [center addObserverForName:UIApplicationDidReceiveMemoryWarningNotification object:nil queue:NSOperationQueue.mainQueue usingBlock:^(NSNotification *note) {
+            forget(@"iOS warned that memory is low", YES);
             if (SGHidden(SGKeySingIgnoreMemory)) {
                 SGLog(@"sing: iOS warned that memory is low; the model is kept (Ignore memory warnings)");
                 return;
@@ -1727,7 +1736,12 @@ static void readHeat(void) {
             announce();
         }];
         [center addObserverForName:SGSingChangedNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
-            // The model chosen may be another, with or without the instruments apart.
+            // The model chosen may be another, with or without the instruments apart: what the last one found is its own.
+            static SGSingModelKind kind = -1;
+            if (kind != SGSingChosenModel()) {
+                if (kind != -1) forget(@"another model was chosen", YES);
+                kind = SGSingChosenModel();
+            }
             applyInstruments(atomic_load(&sg_engine));
             applyStage(atomic_load(&sg_engine));
             updateRest();

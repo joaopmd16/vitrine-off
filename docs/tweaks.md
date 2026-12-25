@@ -956,7 +956,7 @@ Redesigned:
                   and brings up the vocals' slider over it, from gone through as sung to the vocals alone, which goes at a
                   second tap or 2.5 s after the last touch. A hold brings up the mix card (PlayerMixSheet.m), a glass sheet with
                   Karaoke's switch, presets (Original, No vocals, Vocals only, Drums only, Bass only, Melody only), Reset, and two
-                  faders, the vocals and the melody with everything else in it, on the slider's one level. Future Beta at its
+                  faders, the vocals and the melody with everything else in it, on the slider's one level. Feature Beta at its
                   foot chooses the Instruments model (SGSingMixBeta) and shows all four parts, with the presets of one
                   instrument alone, which are there only then; a double tap on a fader plays that part alone,
                   and a second brings the others back. Moving anything on the card turns Karaoke on, and turning it off keeps the

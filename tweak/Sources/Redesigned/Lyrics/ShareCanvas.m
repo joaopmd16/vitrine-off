@@ -20,8 +20,8 @@ static const double kFPS = 30;
 static const double kSlack = 1;
 // A tick that 24, 25, 30 and 60 fps all land on.
 static const int32_t kScale = 600;
-// The card's most height, as a share of the frame's.
-static const CGFloat kCardTallest = 0.8;
+// Two previews not both loaded after this many looks, a tenth of a second apart, run as they are.
+static const int kSyncLooks = 50;
 // About 8 Mbit/s at this size.
 static const double kBitsPerPixel = 4;
 // How long a written video is kept: an app it was shared to may still be reading it.
@@ -56,6 +56,7 @@ static void loadVideo(NSURL *file, void (^done)(AVURLAsset *asset, AVAssetTrack 
     AVPlayerLayer *_clip;
     AVQueuePlayer *_player;
     AVPlayerLooper *_looper;
+    NSUInteger _syncs;   // counts SGRShareCanvasSync's calls, so an earlier one still waiting gives up
 }
 
 - (instancetype)initWithFile:(NSURL *)file {
@@ -138,7 +139,42 @@ static void loadVideo(NSURL *file, void (^done)(AVURLAsset *asset, AVAssetTrack 
     else [_player pause];
 }
 
+- (BOOL)loaded {
+    return _player.currentItem.status == AVPlayerItemStatusReadyToPlay && CMTIME_IS_NUMERIC(_player.currentItem.duration);
+}
+
+// From `share` of a pass, at the host clock's `when`.
+- (void)startAt:(double)share when:(CMTime)when {
+    if (_player.rate == 0) return;   // Reduce Motion, or away
+    _player.automaticallyWaitsToMinimizeStalling = NO;   // setRate:time:atHostTime: asks for it
+    CMTime at = CMTimeMultiplyByFloat64(_player.currentItem.duration, share);
+    [_player setRate:1 time:at atHostTime:when];
+}
+
+- (void)syncWith:(SGRShareCanvasView *)card ahead:(double)ahead call:(NSUInteger)call looks:(int)looks {
+    if (call != _syncs || looks <= 0) return;
+    if (!self.loaded || !card.loaded) {
+        __weak SGRShareCanvasView *weakSelf = self, *weakCard = card;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 10), dispatch_get_main_queue(), ^{
+            SGRShareCanvasView *other = weakCard;
+            if (other) [weakSelf syncWith:other ahead:ahead call:call looks:looks - 1];
+        });
+        return;
+    }
+    CMTime when = CMTimeAdd(CMClockGetTime(CMClockGetHostTimeClock()), CMTimeMakeWithSeconds(0.1, kScale));
+    [self startAt:0 when:when];
+    [card startAt:ahead when:when];
+}
+
+- (void)syncWith:(SGRShareCanvasView *)card ahead:(double)ahead {
+    [self syncWith:card ahead:ahead call:++_syncs looks:kSyncLooks];
+}
+
 @end
+
+void SGRShareCanvasSync(SGRShareCanvasView *behind, SGRShareCanvasView *card, double ahead) {
+    if (behind && card) [behind syncWith:card ahead:ahead];
+}
 
 #pragma mark - Writing
 
@@ -164,16 +200,13 @@ static CGContextRef newContext(size_t width, size_t height, void *data, size_t b
     return context;
 }
 
-// The card at the size it has in the video, on whole pixels, and its place there. Drawn once, so a frame only lays it
-// on: the card itself can be larger and in a wide color format.
-static CGImageRef newCard(UIImage *card, CGFloat share, CGRect *place) CF_RETURNS_RETAINED {
+// The card at the size it has in the video, on whole pixels, and its place there, counted up from the bottom. Drawn once,
+// so a frame only lays it on: the card itself can be larger and in a wide color format.
+static CGImageRef newCard(UIImage *card, CGRect *place) CF_RETURNS_RETAINED {
     CGImageRef picture = card.CGImage;
     if (!picture || !CGImageGetWidth(picture)) return NULL;
-    CGFloat aspect = (CGFloat)CGImageGetHeight(picture) / CGImageGetWidth(picture);
-    CGFloat width = kWidth * MIN(MAX(share, 0.05), 1);
-    width = MIN(width, kHeight * kCardTallest / aspect);
-    CGFloat w = MAX(round(width), 1), h = MAX(round(width * aspect), 1);
-    *place = CGRectMake(floor((kWidth - w) / 2), floor((kHeight - h) / 2), w, h);
+    CGFloat w = MAX(round(place->size.width), 1), h = MAX(round(place->size.height), 1);
+    *place = CGRectMake(floor(place->origin.x), floor(kHeight - place->origin.y - h), w, h);
     CGContextRef context = newContext((size_t)w, (size_t)h, NULL, 0);
     if (!context) return NULL;
     CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
@@ -216,14 +249,90 @@ typedef struct {
     CGAffineTransform fillCard;
 } Parts;
 
-// `from`, a decoded frame, and the card into `into`, a frame of the video.
-static BOOL drawFrame(CVPixelBufferRef from, CVPixelBufferRef into, Parts parts) {
-    if (CVPixelBufferLockBaseAddress(from, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) return NO;
-    // The buffer's own size, which can differ from the track's; it is drawn to the track's.
+// The frames of the Canvas in the card where they are not the ones behind it: read a second time, `ahead` seconds on,
+// from the start again past `length`.
+@interface SGRShareCanvasAhead : NSObject
+- (instancetype)initWithAsset:(AVAsset *)asset track:(AVAssetTrack *)track ahead:(double)ahead length:(double)length;
+// The frame for `at` seconds into a pass, asked in order; the caller releases it. NULL when a read failed.
+- (CVPixelBufferRef)newFrameAt:(double)at CF_RETURNS_RETAINED;
+@end
+
+@implementation SGRShareCanvasAhead {
+    AVAsset *_asset;
+    AVAssetTrack *_track;
+    double _ahead, _length, _last;
+    AVAssetReader *_reader;
+    AVAssetReaderTrackOutput *_output;
+    CMSampleBufferRef _shown, _next;
+}
+
+- (instancetype)initWithAsset:(AVAsset *)asset track:(AVAssetTrack *)track ahead:(double)ahead length:(double)length {
+    if (!(self = [super init])) return nil;
+    _asset = asset;
+    _track = track;
+    _ahead = ahead;
+    _length = length;
+    return self;
+}
+
+- (void)letGo {
+    if (_shown) CFRelease(_shown);
+    if (_next) CFRelease(_next);
+    _shown = _next = NULL;
+    [_reader cancelReading];
+    _reader = nil;
+    _output = nil;
+}
+
+- (void)dealloc {
+    [self letGo];
+}
+
+- (BOOL)open {
+    [self letGo];
+    _reader = [AVAssetReader assetReaderWithAsset:_asset error:nil];
+    _output = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:_track outputSettings:@{
+        (id)kCVPixelBufferPixelFormatTypeKey: @(kCVPixelFormatType_32BGRA),
+    }];
+    _output.alwaysCopiesSampleData = NO;
+    if (!_reader || ![_reader canAddOutput:_output]) return NO;
+    [_reader addOutput:_output];
+    if (![_reader startReading]) return NO;
+    _shown = [_output copyNextSampleBuffer];
+    _next = _shown ? [_output copyNextSampleBuffer] : NULL;
+    return _shown != NULL;
+}
+
+- (CVPixelBufferRef)newFrameAt:(double)at {
+    double wanted = fmod(at + _ahead, _length);
+    if ((!_reader || wanted < _last) && ![self open]) return NULL;
+    _last = wanted;
+    double begins = CMTimeGetSeconds(_track.timeRange.start);
+    while (_next && CMTimeGetSeconds(CMSampleBufferGetPresentationTimeStamp(_next)) - begins <= wanted + 0.002) {
+        CFRelease(_shown);
+        _shown = _next;
+        _next = [_output copyNextSampleBuffer];
+    }
+    CVPixelBufferRef frame = CMSampleBufferGetImageBuffer(_shown);
+    return frame ? CVPixelBufferRetain(frame) : NULL;
+}
+@end
+
+// `from`'s pixels as a picture, good only while it stays locked.
+static CGImageRef newPicture(CVPixelBufferRef from) CF_RETURNS_RETAINED {
     CGContextRef source = newContext(CVPixelBufferGetWidth(from), CVPixelBufferGetHeight(from),
                                      CVPixelBufferGetBaseAddress(from), CVPixelBufferGetBytesPerRow(from));
     CGImageRef picture = source ? CGBitmapContextCreateImage(source) : NULL;
     CGContextRelease(source);
+    return picture;
+}
+
+// `from`, a decoded frame, and the card into `into`, a frame of the video; `inCard`, when there is one, is the card's own.
+static BOOL drawFrame(CVPixelBufferRef from, CVPixelBufferRef inCard, CVPixelBufferRef into, Parts parts) {
+    if (CVPixelBufferLockBaseAddress(from, kCVPixelBufferLock_ReadOnly) != kCVReturnSuccess) return NO;
+    BOOL two = inCard && CVPixelBufferLockBaseAddress(inCard, kCVPixelBufferLock_ReadOnly) == kCVReturnSuccess;
+    // The buffer's own size, which can differ from the track's; it is drawn to the track's.
+    CGImageRef picture = newPicture(from), cardPicture = two ? newPicture(inCard) : NULL;
     BOOL drawn = NO;
     if (picture && CVPixelBufferLockBaseAddress(into, 0) == kCVReturnSuccess) {
         CGContextRef context = newContext(kWidth, kHeight, CVPixelBufferGetBaseAddress(into), CVPixelBufferGetBytesPerRow(into));
@@ -245,7 +354,7 @@ static BOOL drawFrame(CVPixelBufferRef from, CVPixelBufferRef into, Parts parts)
                 CGContextAddPath(context, parts.inside);
                 CGContextClip(context);
                 CGContextConcatCTM(context, parts.fillCard);
-                CGContextDrawImage(context, (CGRect){CGPointZero, parts.size}, picture);
+                CGContextDrawImage(context, (CGRect){CGPointZero, parts.size}, cardPicture ?: picture);
                 CGContextRestoreGState(context);
             }
             if (parts.card) CGContextDrawImage(context, parts.place, parts.card);
@@ -255,6 +364,8 @@ static BOOL drawFrame(CVPixelBufferRef from, CVPixelBufferRef into, Parts parts)
         CVPixelBufferUnlockBaseAddress(into, 0);
     }
     CGImageRelease(picture);
+    CGImageRelease(cardPicture);
+    if (two) CVPixelBufferUnlockBaseAddress(inCard, kCVPixelBufferLock_ReadOnly);
     CVPixelBufferUnlockBaseAddress(from, kCVPixelBufferLock_ReadOnly);
     // The colors are the Canvas's own values, so they are named as its video names them and nothing converts them.
     CVBufferSetAttachment(into, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, kCVAttachmentMode_ShouldPropagate);
@@ -264,7 +375,7 @@ static BOOL drawFrame(CVPixelBufferRef from, CVPixelBufferRef into, Parts parts)
 }
 
 // The Canvas once through, its first `length` seconds, timed from `start`. NO when a read or a write failed.
-static BOOL writePass(AVAsset *asset, AVAssetTrack *track, Parts parts, double start, double length,
+static BOOL writePass(AVAsset *asset, AVAssetTrack *track, Parts parts, SGRShareCanvasAhead *second, double start, double length,
                       AVAssetWriter *writer, AVAssetWriterInput *input, AVAssetWriterInputPixelBufferAdaptor *adaptor) {
     AVAssetReader *reader = [AVAssetReader assetReaderWithAsset:asset error:nil];
     AVAssetReaderTrackOutput *output = [AVAssetReaderTrackOutput assetReaderTrackOutputWithTrack:track outputSettings:@{
@@ -291,12 +402,13 @@ static BOOL writePass(AVAsset *asset, AVAssetTrack *track, Parts parts, double s
                 // Past a gap the schedule starts again, rather than keeping a burst of frames to catch up.
                 due = due + 1 / kFPS < at ? at + 0.5 / kFPS : due + 1 / kFPS;
                 while (!input.readyForMoreMediaData && writer.status == AVAssetWriterStatusWriting) [NSThread sleepForTimeInterval:0.002];
-                CVPixelBufferRef into = NULL;
+                CVPixelBufferRef into = NULL, inCard = [second newFrameAt:at];
                 ok = writer.status == AVAssetWriterStatusWriting && adaptor.pixelBufferPool
                     && CVPixelBufferPoolCreatePixelBuffer(NULL, adaptor.pixelBufferPool, &into) == kCVReturnSuccess
-                    && drawFrame(from, into, parts)
+                    && drawFrame(from, inCard, into, parts)
                     && [adaptor appendPixelBuffer:into withPresentationTime:CMTimeMakeWithSeconds(start + at, kScale)];
                 CVPixelBufferRelease(into);
+                CVPixelBufferRelease(inCard);
                 any = YES;
             }
             CFRelease(sample);
@@ -309,7 +421,7 @@ static BOOL writePass(AVAsset *asset, AVAssetTrack *track, Parts parts, double s
 }
 
 // Off the main thread, which it holds for the whole write. `done` runs on any thread.
-static void writeVideo(AVAsset *asset, AVAssetTrack *track, UIImage *backdrop, UIImage *card, CGFloat width, CGFloat corner, NSURL *file, void (^done)(BOOL ok)) {
+static void writeVideo(AVAsset *asset, AVAssetTrack *track, UIImage *backdrop, UIImage *card, CGRect place, CGFloat corner, double ahead, NSURL *file, void (^done)(BOOL ok)) {
     AVAssetWriter *writer = [AVAssetWriter assetWriterWithURL:file fileType:AVFileTypeMPEG4 error:nil];
     AVAssetWriterInput *input = [AVAssetWriterInput assetWriterInputWithMediaType:AVMediaTypeVideo outputSettings:@{
         AVVideoCodecKey: AVVideoCodecTypeH264,
@@ -334,10 +446,10 @@ static void writeVideo(AVAsset *asset, AVAssetTrack *track, UIImage *backdrop, U
     }
     [writer addInput:input];
     writer.shouldOptimizeForNetworkUse = YES;
-    Parts parts = {.size = track.naturalSize};
+    Parts parts = {.size = track.naturalSize, .place = place};
     parts.fill = fillBox(parts.size, track.preferredTransform, CGRectMake(0, 0, kWidth, kHeight));
     if (backdrop) parts.backdrop = newBackdrop(backdrop);
-    if (card) parts.card = newCard(card, width, &parts.place);
+    if (card) parts.card = newCard(card, &parts.place);
     if (parts.card && corner >= 0) {
         CGFloat radius = MIN(corner * parts.place.size.width, MIN(parts.place.size.width, parts.place.size.height) / 2);
         parts.inside = CGPathCreateWithRoundedRect(parts.place, radius, radius, NULL);
@@ -348,8 +460,9 @@ static void writeVideo(AVAsset *asset, AVAssetTrack *track, UIImage *backdrop, U
     // Whole passes only, so the video ends where it began.
     double length = MIN(CMTimeGetSeconds(track.timeRange.duration), kMostSeconds);
     int passes = MAX((int)ceil((SGRShareCanvasSeconds - kSlack) / length), 1);
+    SGRShareCanvasAhead *second = parts.inside && ahead > 0 ? [[SGRShareCanvasAhead alloc] initWithAsset:asset track:track ahead:ahead * length length:length] : nil;
     if (ok) [writer startSessionAtSourceTime:kCMTimeZero];
-    for (int i = 0; ok && i < passes; i++) ok = writePass(asset, track, parts, i * length, length, writer, input, adaptor);
+    for (int i = 0; ok && i < passes; i++) ok = writePass(asset, track, parts, second, i * length, length, writer, input, adaptor);
     CGImageRelease(parts.card);
     CGImageRelease(parts.backdrop);
     CGPathRelease(parts.inside);
@@ -368,7 +481,7 @@ static void writeVideo(AVAsset *asset, AVAssetTrack *track, UIImage *backdrop, U
     }];
 }
 
-void SGRShareCanvasWrite(NSURL *file, UIImage *backdrop, UIImage *card, CGFloat width, CGFloat corner, void (^done)(NSURL *video)) {
+void SGRShareCanvasWrite(NSURL *file, UIImage *backdrop, UIImage *card, CGRect place, CGFloat corner, double ahead, void (^done)(NSURL *video)) {
     if (!file) {
         dispatch_async(dispatch_get_main_queue(), ^{ done(nil); });
         return;
@@ -380,7 +493,7 @@ void SGRShareCanvasWrite(NSURL *file, UIImage *backdrop, UIImage *card, CGFloat 
                 if (video && !ok) [NSFileManager.defaultManager removeItemAtURL:video error:nil];
                 dispatch_async(dispatch_get_main_queue(), ^{ done(ok ? video : nil); });
             };
-            if (track) writeVideo(asset, track, backdrop, card, width, corner, video, finish);
+            if (track) writeVideo(asset, track, backdrop, card, place, corner, ahead, video, finish);
             else finish(NO);
         });
     });

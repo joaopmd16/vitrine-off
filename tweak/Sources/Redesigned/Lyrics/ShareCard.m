@@ -2,6 +2,9 @@
 // Each has its own choice of a color, a photo or its song's Canvas, which plays; one strip under the frame
 // changes whichever of the two is picked over it.
 //
+// The card is dragged and pinched in the frame, and a double tap puts it back; a picture or a video made here has it there.
+// With the video in the card and behind it, both show the same moment, or, with Sync videos off, moments half a pass apart.
+//
 // Stories hands Instagram the card as a sticker over its background, the way Spotify's own lyrics card goes there;
 // More hands both to the system share sheet as one picture or video. Spotify opens Spotify's own share sheet for the
 // song, friends and all, with the lines Spotify picks: it takes none from here. Its Edit lyrics opens Spotify's line
@@ -11,6 +14,7 @@
 #import "Settings/SGPageStyle.h"
 #import "Shared/Lyrics/Lyrics.h"
 #import "Shared/LyricsTranslation/LyricsTranslation.h"
+#import "Shared/Player/PlayerState.h"
 #import "Redesigned/Kit/SGRAccent.h"
 #import "Redesigned/Kit/SGRGlass.h"
 #import "Redesigned/Kit/SGRPhotoPick.h"
@@ -38,6 +42,10 @@ static const CGFloat kPickedSide = 1440;   // a photo from the library, at most,
 static CGFloat sg_size = 28;
 static NSInteger sg_weight = 2, sg_alignment = 0;
 static BOOL sg_translated;
+static BOOL sg_apart;   // Sync videos off
+static BOOL sg_loose;   // a card with the video goes to Instagram as a still sticker, which can be moved there
+// The card's size in the frame, as a share of the size it comes with.
+static const CGFloat kScaleLeast = 0.4, kScaleMost = 1.6;
 
 @implementation SGRShareCard
 @end
@@ -119,8 +127,16 @@ static UIImage *thumbnail(UIImage *photo) {
     }];
 }
 
-// A whole story: `photo`, or `color` without one, with `card` in the middle; nil leaves the background bare. Any thread.
-static UIImage *storyPicture(UIColor *color, UIImage *photo, UIImage *card) {
+// Where a card of `size` is in a story, `moved` by shares of its width and height off the middle.
+static CGRect cardPlace(CGSize size, CGFloat scale, CGPoint moved) {
+    if (size.width <= 0 || size.height <= 0) return CGRectZero;
+    CGFloat fit = MIN(kStoryWidth * kCardShare / size.width, kStoryHeight * kCardTallest / size.height) * scale;
+    CGFloat width = size.width * fit, height = size.height * fit;
+    return CGRectMake((kStoryWidth - width) / 2 + moved.x * kStoryWidth, (kStoryHeight - height) / 2 + moved.y * kStoryHeight, width, height);
+}
+
+// A whole story: `photo`, or `color` without one, with `card` at `place`; nil leaves the background bare. Any thread.
+static UIImage *storyPicture(UIColor *color, UIImage *photo, UIImage *card, CGRect place) {
     CGRect whole = CGRectMake(0, 0, kStoryWidth, kStoryHeight);
     UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat new];
     format.scale = 1;
@@ -129,10 +145,7 @@ static UIImage *storyPicture(UIColor *color, UIImage *photo, UIImage *card) {
         [color setFill];
         [context fillRect:whole];
         [photo drawInRect:filling(photo.size, whole)];
-        if (!card) return;
-        CGFloat fit = MIN(kStoryWidth * kCardShare / card.size.width, kStoryHeight * kCardTallest / card.size.height);
-        CGFloat width = card.size.width * fit, height = card.size.height * fit;
-        [card drawInRect:CGRectMake((kStoryWidth - width) / 2, (kStoryHeight - height) / 2, width, height)];
+        [card drawInRect:place];
     }];
 }
 
@@ -360,6 +373,9 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     return look;
 }
 
+@interface SGRShareCardPage () <UIGestureRecognizerDelegate>
+@end
+
 @implementation SGRShareCardPage {
     SGRShareCard *_card;
     // The card's background: the photo, or the paper without one.
@@ -374,7 +390,11 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     NSURL *_canvas;         // nil until found
     UIImage *_canvasStill;  // its first frame, nil until read
 
-    UIView *_frame;
+    UIView *_frame, *_holder;   // _holder has the card, and is what a drag and a pinch move
+    CGFloat _scale, _pinchedFrom;
+    CGPoint _moved, _draggedFrom;   // shares of the frame's width and height
+    UIStackView *_videoRow;
+    UIButton *_sync, *_loose;
     UIImageView *_photoView, *_preview;
     SGRShareCanvasView *_canvasView, *_cardVideo;   // the story's, and the card's under _preview
     UISegmentedControl *_part, *_weight, *_alignment;
@@ -395,6 +415,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     if (!(self = [super initWithNibName:nil bundle:nil])) return nil;
     _card = card;
     _paper = surface(card.color, 0.70);
+    _scale = 1;
     self.title = SGL(@"Share Lyrics");
     return self;
 }
@@ -404,6 +425,10 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     [self.navigationController setNavigationBarHidden:NO animated:animated];
 }
 
+- (void)dealloc {
+    [NSNotificationCenter.defaultCenter removeObserver:self];
+}
+
 #pragma mark - the page
 
 - (void)viewDidLoad {
@@ -411,7 +436,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithBarButtonSystemItem:UIBarButtonSystemItemClose target:self action:@selector(close)];
 
     UIView *stage = [self makeStage];
-    UIStackView *controls = [[UIStackView alloc] initWithArrangedSubviews:@[[self makePartRow], [self makeStrip], [self makeSizeRow], [self makeTextRow]]];
+    UIStackView *controls = [[UIStackView alloc] initWithArrangedSubviews:@[[self makePartRow], [self makeStrip], [self makeVideoRow], [self makeSizeRow], [self makeTextRow]]];
     controls.axis = UILayoutConstraintAxisVertical;
     controls.spacing = kGap;
     controls.translatesAutoresizingMaskIntoConstraints = NO;
@@ -456,6 +481,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     [self offerPart];
     [self redraw];
     [self findBackgrounds];
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(cameBack) name:UIApplicationDidBecomeActiveNotification object:nil];
 }
 
 // The room for the story, and the story in the middle of it.
@@ -473,14 +499,23 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     _preview = [UIImageView new];
     _preview.contentMode = UIViewContentModeScaleAspectFit;
     [stage addSubview:_frame];
-    for (UIImageView *view in @[_photoView, _preview]) {
+    _holder = [UIView new];
+    for (UIView *view in @[_photoView, _holder, _preview]) {
         // Placed by the frame alone, whatever the size of the picture.
         for (NSNumber *axis in @[@(UILayoutConstraintAxisHorizontal), @(UILayoutConstraintAxisVertical)]) {
             [view setContentCompressionResistancePriority:1 forAxis:axis.integerValue];
             [view setContentHuggingPriority:1 forAxis:axis.integerValue];
         }
         view.translatesAutoresizingMaskIntoConstraints = NO;
-        [_frame addSubview:view];
+        [(view == _preview ? _holder : _frame) addSubview:view];
+    }
+    UIPanGestureRecognizer *drag = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(dragged:)];
+    UIPinchGestureRecognizer *pinch = [[UIPinchGestureRecognizer alloc] initWithTarget:self action:@selector(pinched:)];
+    UITapGestureRecognizer *back = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(putBack)];
+    back.numberOfTapsRequired = 2;
+    for (UIGestureRecognizer *recognizer in @[drag, pinch, back]) {
+        recognizer.delegate = self;
+        [_frame addGestureRecognizer:recognizer];
     }
     _frame.translatesAutoresizingMaskIntoConstraints = NO;
     NSLayoutConstraint *tall = [_frame.heightAnchor constraintEqualToAnchor:stage.heightAnchor];
@@ -496,12 +531,58 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
         [_photoView.bottomAnchor constraintEqualToAnchor:_frame.bottomAnchor],
         [_photoView.leadingAnchor constraintEqualToAnchor:_frame.leadingAnchor],
         [_photoView.trailingAnchor constraintEqualToAnchor:_frame.trailingAnchor],
-        [_preview.centerXAnchor constraintEqualToAnchor:_frame.centerXAnchor],
-        [_preview.centerYAnchor constraintEqualToAnchor:_frame.centerYAnchor],
-        [_preview.widthAnchor constraintEqualToAnchor:_frame.widthAnchor multiplier:kCardShare],
-        [_preview.heightAnchor constraintEqualToAnchor:_frame.heightAnchor multiplier:kCardTallest],
+        [_holder.centerXAnchor constraintEqualToAnchor:_frame.centerXAnchor],
+        [_holder.centerYAnchor constraintEqualToAnchor:_frame.centerYAnchor],
+        [_holder.widthAnchor constraintEqualToAnchor:_frame.widthAnchor multiplier:kCardShare],
+        [_holder.heightAnchor constraintEqualToAnchor:_frame.heightAnchor multiplier:kCardTallest],
+        [_preview.topAnchor constraintEqualToAnchor:_holder.topAnchor],
+        [_preview.bottomAnchor constraintEqualToAnchor:_holder.bottomAnchor],
+        [_preview.leadingAnchor constraintEqualToAnchor:_holder.leadingAnchor],
+        [_preview.trailingAnchor constraintEqualToAnchor:_holder.trailingAnchor],
     ]];
     return stage;
+}
+
+#pragma mark moving the card
+
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other {
+    return recognizer.view == _frame && other.view == _frame;
+}
+
+// The sheet's own pan would take a drag down for closing it.
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldBeRequiredToFailByGestureRecognizer:(UIGestureRecognizer *)other {
+    return [recognizer isKindOfClass:UIPanGestureRecognizer.class] && [other isKindOfClass:UIPanGestureRecognizer.class] && other.view != _frame;
+}
+
+- (void)moveHolder {
+    CGSize size = _frame.bounds.size;
+    _holder.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(_scale, _scale),
+                                                CGAffineTransformMakeTranslation(_moved.x * size.width, _moved.y * size.height));
+}
+
+- (void)dragged:(UIPanGestureRecognizer *)drag {
+    CGSize size = _frame.bounds.size;
+    if (size.width < 1 || size.height < 1) return;
+    if (drag.state == UIGestureRecognizerStateBegan) _draggedFrom = _moved;
+    CGPoint by = [drag translationInView:_frame];
+    // The card's middle stays in the frame, so there is always some of it to take hold of.
+    _moved = CGPointMake(MAX(-0.5, MIN(_draggedFrom.x + by.x / size.width, 0.5)), MAX(-0.5, MIN(_draggedFrom.y + by.y / size.height, 0.5)));
+    // Near the middle it holds there.
+    if (fabs(_moved.x) < 0.02) _moved.x = 0;
+    if (fabs(_moved.y) < 0.012) _moved.y = 0;
+    [self moveHolder];
+}
+
+- (void)pinched:(UIPinchGestureRecognizer *)pinch {
+    if (pinch.state == UIGestureRecognizerStateBegan) _pinchedFrom = _scale;
+    _scale = MAX(kScaleLeast, MIN(_pinchedFrom * pinch.scale, kScaleMost));
+    [self moveHolder];
+}
+
+- (void)putBack {
+    _scale = 1;
+    _moved = CGPointZero;
+    SGRAnimate(SGRMotionLayout, ^{ [self moveHolder]; }, nil);
 }
 
 // A row of controls, in from the page's sides: the strip alone runs out to them.
@@ -528,6 +609,46 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     [_translation.heightAnchor constraintEqualToConstant:36].active = YES;
     [_translation addTarget:self action:@selector(translationTapped) forControlEvents:UIControlEventTouchUpInside];
     return [self row:@[_part, _translation]];
+}
+
+// What there is to choose once the Canvas plays in the card: offerVideo shows the row and its two buttons.
+- (UIView *)makeVideoRow {
+    _sync = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_sync addTarget:self action:@selector(syncTapped) forControlEvents:UIControlEventTouchUpInside];
+    _loose = [UIButton buttonWithType:UIButtonTypeSystem];
+    [_loose addTarget:self action:@selector(looseTapped) forControlEvents:UIControlEventTouchUpInside];
+    for (UIButton *button in @[_sync, _loose]) [button.heightAnchor constraintEqualToConstant:36].active = YES;
+    _videoRow = [self row:@[_sync, _loose]];
+    _videoRow.distribution = UIStackViewDistributionFillProportionally;
+    _videoRow.hidden = YES;
+    return _videoRow;
+}
+
+- (void)offerVideo {
+    BOOL both = _cardMoves && _story == SGRShareTileCanvas;
+    _videoRow.hidden = !_cardMoves;
+    _sync.hidden = !both;
+    _sync.configuration = chip(SGL(@"Sync videos"), @"link", !sg_apart);
+    _loose.configuration = chip(SGL(@"Move in Instagram"), @"hand.draw", sg_loose);
+    _sync.accessibilityTraits = UIAccessibilityTraitButton | (sg_apart ? 0 : UIAccessibilityTraitSelected);
+    _loose.accessibilityTraits = UIAccessibilityTraitButton | (sg_loose ? UIAccessibilityTraitSelected : 0);
+    _loose.accessibilityHint = SGL(@"The card goes as a still picture you can move and resize there.");
+    if (both) SGRShareCanvasSync(_canvasView, _cardVideo, sg_apart ? 0.5 : 0);
+}
+
+- (void)syncTapped {
+    sg_apart = !sg_apart;
+    [self offerVideo];
+}
+
+- (void)looseTapped {
+    sg_loose = !sg_loose;
+    [self offerVideo];
+}
+
+// The two videos start again as Spotify comes back, each by itself.
+- (void)cameBack {
+    [self offerVideo];
 }
 
 - (UIView *)makeStrip {
@@ -733,6 +854,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
             _story = tile.kind;
             [self showStory];
             [self ring];
+            [self offerVideo];
             return;
     }
 }
@@ -756,6 +878,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
         _storyColor = color;
         [self showStory];
         [self ring];
+        [self offerVideo];
         return;
     }
     _paper = color;
@@ -771,6 +894,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
         _storyPhoto = photo;
         [self showStory];
         [self ring];
+        [self offerVideo];
         return;
     }
     if (photo == _cardPhoto) return;
@@ -923,7 +1047,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     }
     if (!_cardVideo) {
         _cardVideo = [[SGRShareCanvasView alloc] initWithFile:_canvas];
-        [_frame insertSubview:_cardVideo belowSubview:_preview];
+        [_holder insertSubview:_cardVideo belowSubview:_preview];
     }
     [self placeCardVideo];
 }
@@ -933,6 +1057,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     CGSize card = _preview.image.size;
     if (!_cardVideo || card.width <= 0 || card.height <= 0) return;
     [_frame layoutIfNeeded];
+    [_holder layoutIfNeeded];
     CGRect box = _preview.frame;
     CGFloat fit = MIN(box.size.width / card.width, box.size.height / card.height);
     CGFloat width = card.width * fit, height = card.height * fit;
@@ -943,6 +1068,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
     [self placeCardVideo];
+    [self moveHolder];
 }
 
 // The story's color: the one picked, or a step off the card's.
@@ -956,6 +1082,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     _automatic.tintColor = inkOn(_automatic.backgroundColor);
     [self showStory];
     [self ring];
+    [self offerVideo];
 }
 
 - (void)showStory {
@@ -966,7 +1093,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
         _canvasView = [[SGRShareCanvasView alloc] initWithFile:_canvas];
         _canvasView.frame = _frame.bounds;
         _canvasView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        [_frame insertSubview:_canvasView belowSubview:_cardVideo ? (UIView *)_cardVideo : _preview];
+        [_frame insertSubview:_canvasView belowSubview:_holder];
     } else {
         [_canvasView removeFromSuperview];
         _canvasView = nil;
@@ -1043,9 +1170,10 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
 // The whole story as a video, with the card in it: the Canvas is the card's background, the story's, or both's.
 - (void)writeWhole:(void (^)(NSURL *video))done {
     UIImage *photo = _story == SGRShareTilePhoto ? _storyPhoto.image : nil;
-    UIImage *backdrop = _story == SGRShareTileCanvas ? nil : storyPicture([self field], photo, nil);
+    UIImage *backdrop = _story == SGRShareTileCanvas ? nil : storyPicture([self field], photo, nil, CGRectZero);
     UIImage *card = _cardMoves ? [self cardOverVideo:3] : [self cardAsSticker:YES scale:3];
-    SGRShareCanvasWrite(_canvas, backdrop, card, kCardShare, _cardMoves ? kCardCorner / kCardWidth : -1, done);
+    SGRShareCanvasWrite(_canvas, backdrop, card, cardPlace(card.size, _scale, _moved), _cardMoves ? kCardCorner / kCardWidth : -1,
+                        !backdrop && sg_apart ? 0.5 : 0, done);
 }
 
 // The picture behind the card, where the video could not be made or is not wanted.
@@ -1053,16 +1181,17 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     return _story == SGRShareTilePhoto ? _storyPhoto.image : _story == SGRShareTileCanvas ? _canvasStill : nil;
 }
 
-// The card alone over a background no one picked; else the whole story.
+// The card alone over a background no one picked and in a place no one moved it from; else the whole story.
 - (void)share {
-    if (_story == SGRShareTileAutomatic && !_cardMoves) {
+    if (_story == SGRShareTileAutomatic && !_cardMoves && _scale == 1 && CGPointEqualToPoint(_moved, CGPointZero)) {
         [self hand:[self cardAsSticker:NO scale:3] file:nil];
         return;
     }
     UIImage *card = [self cardAsSticker:YES scale:3];
+    CGRect place = cardPlace(card.size, _scale, _moved);
     UIColor *field = [self field];
     if (_story != SGRShareTileCanvas && !_cardMoves) {
-        [self hand:storyPicture(field, _story == SGRShareTilePhoto ? _storyPhoto.image : nil, card) file:nil];
+        [self hand:storyPicture(field, _story == SGRShareTilePhoto ? _storyPhoto.image : nil, card, place) file:nil];
         return;
     }
     [self busy:_more];
@@ -1079,7 +1208,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
             return;
         }
         UIImage *still = [page storyStill];
-        [page sayStill:^{ [weakSelf hand:storyPicture(field, still, card) file:nil]; }];
+        [page sayStill:^{ [weakSelf hand:storyPicture(field, still, card, place) file:nil]; }];
     }];
 }
 
@@ -1099,13 +1228,13 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
 - (void)story {
     UIImage *card = [self cardAsSticker:YES scale:3];
     UIColor *field = [self field];
-    if (_story != SGRShareTileCanvas && !_cardMoves) {
+    BOOL whole = _cardMoves && !sg_loose;
+    if (_story != SGRShareTileCanvas && !whole) {
         [self send:card photo:_story == SGRShareTilePhoto ? _storyPhoto.image : nil video:nil field:field];
         return;
     }
     [self busy:_stories];
     __weak SGRShareCardPage *weakSelf = self;
-    BOOL whole = _cardMoves;
     void (^written)(NSURL *) = ^(NSURL *video) {
         SGRShareCardPage *page = weakSelf;
         [page busy:nil];
@@ -1120,25 +1249,30 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
         UIImage *still = [page storyStill];
         [page sayStill:^{ [weakSelf send:card photo:still video:nil field:field]; }];
     };
-    // A sticker is a still picture, so a card with a video in it goes as part of the story. Else the Canvas goes bare, and
+    // A sticker is a still picture, so a card with a video in it goes as part of the story, unless Move in Instagram has
+    // it go still. Else the Canvas goes bare, and
     // Instagram gets the card beside it, as a sticker that can be moved.
     if (whole) [self writeWhole:written];
-    else SGRShareCanvasWrite(_canvas, nil, nil, kCardShare, -1, written);
+    else SGRShareCanvasWrite(_canvas, nil, nil, CGRectZero, -1, 0, written);
 }
 
 // Instagram takes the sticker and what is behind it from the pasteboard as its story editor opens: a video, a
 // picture, or two colors. No sticker with a nil `card`, which the video has in it. Without Instagram the system sheet comes up instead.
 - (void)send:(UIImage *)card photo:(UIImage *)photo video:(NSURL *)video field:(UIColor *)field {
     [self busy:_stories];
+    // Where a tap on the story's "Listen on Spotify" goes; without it Spotify opens at Home.
+    NSString *uri = SGURIString(_card.track.URI), *kind = @"spotify:track:";
+    NSString *link = [uri hasPrefix:kind] ? [@"https://open.spotify.com/track/" stringByAppendingString:[uri substringFromIndex:kind.length]] : nil;
     __weak SGRShareCardPage *weakSelf = self;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSMutableDictionary<NSString *, id> *item = [NSMutableDictionary dictionary];
         if (card) item[@"com.instagram.sharedSticker.stickerImage"] = UIImagePNGRepresentation(card);
+        if (link) item[@"com.instagram.sharedSticker.contentURL"] = link;
         if (video) {
             item[@"com.instagram.sharedSticker.backgroundVideo"] = [NSData dataWithContentsOfURL:video];
             [NSFileManager.defaultManager removeItemAtURL:video error:nil];
         } else if (photo) {
-            item[@"com.instagram.sharedSticker.backgroundImage"] = UIImageJPEGRepresentation(storyPicture(field, photo, nil), 0.9);
+            item[@"com.instagram.sharedSticker.backgroundImage"] = UIImageJPEGRepresentation(storyPicture(field, photo, nil, CGRectZero), 0.9);
         }
         if (!item[@"com.instagram.sharedSticker.backgroundVideo"] && !item[@"com.instagram.sharedSticker.backgroundImage"]) {
             item[@"com.instagram.sharedSticker.backgroundTopColor"] = hex(field);

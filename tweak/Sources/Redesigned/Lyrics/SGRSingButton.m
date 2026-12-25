@@ -4,6 +4,7 @@
 #import "Redesigned/Kit/SGRAccent.h"
 #import "Redesigned/Kit/SGRGlass.h"
 #import "Redesigned/Kit/SGRTokens.h"
+#import "Redesigned/Player/PlayerMix.h"
 #import "SGRSingButton.h"
 
 static const CGFloat kGlyph = 17, kRingWidth = 2.5, kRingInset = 1.5;
@@ -335,6 +336,7 @@ static void tell(NSString *message, NSString *action, void (^then)(void)) {
     if (caught && !_caught) [_feedback selectionChanged];
     _caught = caught;
     SGSetSingLevel(roundf(_slider.value / kLevelStep) * kLevelStep);
+    SGRPlayerMixRefreshSliders();
     [self showLevel];
 }
 

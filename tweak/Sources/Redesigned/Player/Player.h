@@ -214,6 +214,9 @@ void SGRPlayerLandscapeBackgroundChanged(void);
 // What the landscape screen takes from the portrait player, which goes on under it:
 // SPTNowPlayingView, where Spotify's own buttons are looked up; nil until the player has laid out (PlayerLyrics.x).
 UIView *SGRPlayerSpotifyView(void);
+// The eye in the header: only the picture, the names and the lyrics stay, for a screenshot, until a tap (PlayerLyrics.x).
+BOOL SGRPlayerClean(void);
+void SGRPlayerSetClean(BOOL clean, BOOL animated);
 // A sheet, a menu or an alert over the player (PlayerLyrics.x).
 BOOL SGRPlayerCoveredBySheet(void);
 // Spotify's music video is on in the player (PlayerMotion.x).

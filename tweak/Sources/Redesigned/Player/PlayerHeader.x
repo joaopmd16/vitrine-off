@@ -10,6 +10,8 @@
 // (trees/continuous/1.txt, 2026-09-17: shapes at {-10, -22} and {320, -22}; the close button is at {12, 0}
 // in the unit's view, so its circle belonged at {14, 2}).
 //
+// Between the name and the ⋯ the mod adds a third circle, the eye that clears the player for a screenshot.
+//
 // The add button keeps no circle: its glyph is a circle of its own, green and filled once the track is
 // saved, and on glass it read as a disc on a disc (device test, 2026-09-17).
 //
@@ -111,9 +113,70 @@ static void glassInside(UIViewController *unit, NSArray<NSArray<NSString *> *> *
     }
 }
 
+// The eye beside the ⋯, a circle as its two neighbors are: it clears the player for a screenshot (SGRPlayerSetClean). It
+// lies on the unit's view, in no stack of Spotify's, and the playlist's name fades out before it.
+static char kEyeKey, kEyeGlassKey;
+static const CGFloat kEyeGap = 6, kNameFade = 16;
+
+static void clipName(UIView *name, CGFloat width) {
+    CGRect bounds = name.bounds;
+    if (width >= bounds.size.width || bounds.size.width < 1) {
+        if (name.layer.mask) name.layer.mask = nil;
+        return;
+    }
+    width = MAX(width, kNameFade);
+    CAGradientLayer *mask = [name.layer.mask isKindOfClass:CAGradientLayer.class] ? (CAGradientLayer *)name.layer.mask : nil;
+    if (!mask) {
+        mask = [CAGradientLayer layer];
+        mask.colors = @[(id)UIColor.whiteColor.CGColor, (id)UIColor.whiteColor.CGColor, (id)UIColor.clearColor.CGColor];
+        mask.startPoint = CGPointMake(0, 0.5);
+        mask.endPoint = CGPointMake(1, 0.5);
+        name.layer.mask = mask;
+    }
+    CGRect frame = CGRectMake(0, 0, width, bounds.size.height);
+    if (CGRectEqualToRect(frame, mask.frame)) return;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    mask.frame = frame;
+    mask.locations = @[@0, @((width - kNameFade) / width), @1];
+    [CATransaction commit];
+}
+
+static void placeEye(UIView *host) {
+    UIView *more = SGRFindByIdentifier(host, @"Context menu", &kMoreKey);
+    if (!more || more.bounds.size.width < 1) return;
+    CGRect beside = SGFrameIn(more, host);
+    // Not in a row too narrow for a third button, nor in one laid out from right to left, where the ⋯ is at the other end.
+    if (host.bounds.size.width < 300 || CGRectGetMidX(beside) < CGRectGetMidX(host.bounds)) return;
+    SGRGlyphButton *eye = objc_getAssociatedObject(host, &kEyeKey);
+    if (!eye) {
+        eye = [SGRGlyphButton buttonWithSymbol:@"eye" pointSize:17 title:SGL(@"Hide the controls")];
+        eye.glyph.tintColor = UIColor.whiteColor;
+        eye.onTap = ^{ SGRPlayerSetClean(YES, YES); };
+        objc_setAssociatedObject(host, &kEyeKey, eye, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [host addSubview:eye];
+        pressFrom(eye, NO);
+    }
+    CGRect frame = CGRectOffset(beside, -(SGRGlassCircleSize + kEyeGap), 0);
+    if (!CGRectEqualToRect(eye.frame, frame)) eye.frame = frame;
+    UIView *circle = SGRGlassInside(eye, &kGlassKey, SGRGlassCircleSize);
+    SGRDarkenGlass(circle, &kEyeGlassKey, SGRGlassCircleSize / 2, SGRBarDim);
+    // What the row has between its two buttons is the name: the view that holds it and not the ⋯.
+    UIView *between = nil;
+    for (UIView *row = more; row && row != host && !between; row = row.superview) {
+        for (UIView *view in row.superview.subviews) {
+            if (view == row || view == eye || view.hidden || view.bounds.size.width < 1) continue;
+            CGRect at = SGFrameIn(view, host);
+            if (CGRectContainsPoint(at, CGPointMake(CGRectGetMidX(host.bounds), CGRectGetMidY(beside)))) between = view;
+        }
+    }
+    if (between && ![more isDescendantOfView:between]) clipName(between, CGRectGetMinX(frame) + (frame.size.width - SGRGlassCircleSize) / 2 - SGRGrid - CGRectGetMinX(SGFrameIn(between, host)));
+}
+
 static void glassHeader(UIViewController *unit, void (*watchMenu)(UIView *)) {
     static const void *keys[] = {&kCloseKey, &kMoreKey};
     glassInside(unit, @[@[@"now-playing-minimize-button", @"mobile-nowplaying-close-button"], @[@"Context menu"]], keys, watchMenu);
+    if (unit.viewIfLoaded) placeEye(unit.viewIfLoaded);
 }
 
 %hook _TtC20NowPlaying_ModesImpl18HeaderElementsUnit

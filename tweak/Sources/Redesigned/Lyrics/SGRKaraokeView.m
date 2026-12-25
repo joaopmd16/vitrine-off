@@ -16,6 +16,7 @@
 #import "MeaningSheet.h"
 #import "ShareLyrics.h"
 #import "LyricsShare.h"
+#import "Redesigned/Player/PlayerMix.h"
 #import "SGRSingButton.h"
 #import "Shared/Sing/Sing.h"
 #import "Shared/LyricsPiP/LyricsPiP.h"
@@ -47,6 +48,7 @@ static const CGFloat kCreditSize = 12, kCreditGap = 12, kCreditSlop = 8;
 // mic's across from it, so it is drawn smaller to weigh the same: 14 pt is about the mic's 17 pt in area.
 static const CGFloat kExtrasSide = 44, kExtrasBottom = 12, kExtrasGlyph = 14, kShareGlyph = 17;
 static char kExtrasGlassKey;
+static const CGFloat kMixGap = 18, kMixWidest = 260, kMixLeast = 130;
 static const NSTimeInterval kRestyleFade = 0.3;   // the lines crossfading to a new style
 static const NSTimeInterval kReducedMove = 0.45;   // the stack moving on under Reduce Motion, unstaggered and undamped
 static const NSTimeInterval kBrowseHold = 3;   // after scrolling by hand, how long until it follows the song again
@@ -255,6 +257,7 @@ static BOOL hasWords(SGKaraokeLine *line) {
     UIButton *_extras;
     NSArray<SGKaraokeLine *> *_translating;   // the lines a translator is translating, nil while it is not
     SGRSingButton *_sing;   // across from _extras
+    SGRMixSlider *_mix;     // between the two, nil without showsMix
     CGFloat _builtWidth, _placedHeight;
     BOOL _showing;
     CAGradientLayer *_fade;
@@ -345,6 +348,34 @@ static BOOL hasWords(SGKaraokeLine *line) {
     _sing.hidden = !SGSingButtonShown();
 }
 
+- (void)setShowsMix:(BOOL)shows {
+    if (shows == _showsMix) return;
+    _showsMix = shows;
+    [_mix removeFromSuperview];
+    _mix = nil;
+    if (shows) {
+        _mix = [[SGRMixSlider alloc] initWithGlass:YES];
+        [self addSubview:_mix];
+        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(setNeedsLayout) name:SGRPlayerMixShownDidChangeNotification object:nil];
+    }
+    [self setNeedsLayout];
+}
+
+- (BOOL)onMix:(CGPoint)point {
+    return _mix && !_mix.hidden && CGRectContainsPoint(_mix.frame, point);
+}
+
+// Between the two buttons, whose own room it leaves clear so the three panes of glass stay apart; nearer the mic where
+// there is more room than it takes. It keeps its place as the button on the left goes with the controls.
+- (void)placeMix {
+    if (!_mix) return;
+    CGFloat right = _sing && !_sing.hidden ? CGRectGetMinX(_sing.frame) - kMixGap : self.bounds.size.width - _margin;
+    CGFloat left = _extrasBox && !_extrasBox.hidden ? CGRectGetMaxX(_extrasBox.frame) + kMixGap : _margin;
+    CGFloat width = MIN(right - left, kMixWidest);
+    _mix.hidden = !SGRPlayerMixShown() || width < kMixLeast;
+    if (!_mix.hidden) _mix.frame = CGRectMake(right - width, self.bounds.size.height - kExtrasSide - kExtrasBottom, width, kExtrasSide);
+}
+
 - (void)refreshCreditStyle {
     _credit.font = [[UIFontMetrics metricsForTextStyle:UIFontTextStyleCaption1]
         scaledFontForFont:[UIFont systemFontOfSize:kCreditSize weight:UIFontWeightSemibold] maximumPointSize:17];
@@ -417,6 +448,7 @@ static BOOL hasWords(SGKaraokeLine *line) {
     *explains = NO;
     if (_extrasBox && !_extrasBox.hidden && CGRectContainsPoint(_extrasBox.frame, point)) return nil;
     if (_sing.userInteractionEnabled && [_sing pointInside:[self convertPoint:point toView:_sing] withEvent:nil]) return nil;
+    if ([self onMix:point]) return nil;
     CGPoint inScroll = [self convertPoint:point toView:_scroll];
     if (_creditLinks.count && !_credit.hidden
         && CGRectContainsPoint(CGRectInset(_credit.frame, -kCreditSlop, -MAX(kCreditSlop, (44 - _credit.frame.size.height) / 2)), inScroll)) {
@@ -510,6 +542,7 @@ static BOOL hasWords(SGKaraokeLine *line) {
     // The mic has a hold of its own, and the corner button a menu.
     if (_extrasBox && !_extrasBox.hidden && CGRectContainsPoint(_extrasBox.frame, point)) return;
     if (_sing.userInteractionEnabled && [_sing pointInside:[self convertPoint:point toView:_sing] withEvent:nil]) return;
+    if ([self onMix:point]) return;
     SGKaraokeLineView *view = [self lineAt:[hold locationInView:_scroll]];
     if (!view || !hasWords(view.line)) return;
     SGPlayFeedback(SGFeedbackSkip);
@@ -578,15 +611,26 @@ static BOOL hasWords(SGKaraokeLine *line) {
 // In the caller's animation: the glass dematerializes by its effect and the glyph fades by its alpha, the
 // one view of the two with no glass in it.
 - (void)setExtrasHidden:(BOOL)hidden {
-    [self stir];
     _extrasHidden = hidden;
+    [self showBottomRow];
+}
+
+- (void)setBare:(BOOL)bare {
+    _bare = bare;
+    [self showBottomRow];
+}
+
+- (void)showBottomRow {
+    [self stir];
+    BOOL hidden = _extrasHidden || _bare;
     if (_extrasBox) {
         UIView *extrasGlass = SGRGlassInside(_extrasBox, &kExtrasGlassKey, kExtrasSide);
         SGRShowGlass(extrasGlass, !hidden);
         _extras.alpha = hidden ? 0 : 1;
         _extrasBox.userInteractionEnabled = !hidden;
     }
-    _sing.tucked = hidden && !_keepsSing;
+    _sing.tucked = _bare || (_extrasHidden && !_keepsSing);
+    _mix.tucked = _bare;
 }
 
 - (void)scrollViewDidScroll:(UIScrollView *)scrollView {
@@ -771,8 +815,9 @@ static BOOL hasWords(SGKaraokeLine *line) {
     _sing.frame = CGRectMake(self.bounds.size.width - _margin - kExtrasSide, self.bounds.size.height - kExtrasSide - kExtrasBottom, kExtrasSide, kExtrasSide);
     if (_extrasBox && !_extrasBox.hidden) {
         _extrasBox.frame = CGRectMake(_margin, self.bounds.size.height - kExtrasSide - kExtrasBottom, kExtrasSide, kExtrasSide);
-        SGRShowGlass(SGRGlassInside(_extrasBox, &kExtrasGlassKey, kExtrasSide), !_extrasHidden);
+        SGRShowGlass(SGRGlassInside(_extrasBox, &kExtrasGlassKey, kExtrasSide), !_extrasHidden && !_bare);
     }
+    [self placeMix];
     [self clearBottomRow];
     if (_lines && self.bounds.size.width != _builtWidth) {
         [self rebuild];
@@ -806,7 +851,7 @@ static BOOL hasWords(SGKaraokeLine *line) {
     CGFloat height = self.bounds.size.height;
     if (height <= 0) return;
     CGFloat floor = height;
-    for (UIView *view in @[_sing ?: NSNull.null, _extrasBox ?: NSNull.null]) {
+    for (UIView *view in @[_sing ?: NSNull.null, _extrasBox ?: NSNull.null, _mix ?: NSNull.null]) {
         if ([view isKindOfClass:UIView.class] && !view.hidden && view.superview) floor = MIN(floor, CGRectGetMinY(view.frame) - 8);
     }
     CGFloat clear = MAX(0, MIN(1, (height - floor) / height));
@@ -1477,6 +1522,7 @@ static BOOL sweeps(SGKaraokeLine *run, BOOL sweepsEstimates) {
     for (NSNumber *key in [[_shown allKeys] sortedArrayUsingSelector:@selector(compare:)]) [elements addObject:_shown[key]];
     if (_extrasBox && !_extrasBox.hidden) [elements addObject:_extrasBox];
     if (!_credit.hidden) [elements addObject:_credit];
+    if (_mix && !_mix.hidden) [elements addObject:_mix];
     if (_sing && !_sing.hidden) [elements addObject:_sing];
     return elements;
 }

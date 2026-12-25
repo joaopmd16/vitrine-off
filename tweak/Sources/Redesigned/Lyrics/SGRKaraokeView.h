@@ -23,6 +23,11 @@
 // The mic stays when the extras go, for a host that lets it take its own touches while its controls are
 // hidden (the player's lines on their own, Redesigned/Player/PlayerLyrics.x), so Sing is always in reach.
 @property (nonatomic) BOOL keepsSing;
+// The mix's slider (Redesigned/Player/PlayerMix.h) in the bottom row, left of the mic, for the player's own lines. Like the
+// mic of a host that keeps it, it stays when the extras go.
+@property (nonatomic) BOOL showsMix;
+// Nothing but the lines: the extras, the mic and the mix's slider all gone, for a screenshot.
+@property (nonatomic) BOOL bare;
 // Pauses the display link whenever the Now Playing player is minimized (PlayerLyrics.x sets YES on its view).
 @property (nonatomic) BOOL pausesWhenPlayerClosed;
 // Where the sung line rests, from the view's top; 0 is SGKaraokeAnchor of the height. A host that moves or resizes the

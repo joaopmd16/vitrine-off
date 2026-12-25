@@ -152,6 +152,35 @@ static void tell(NSString *message, NSString *action, void (^then)(void)) {
     [SGTopController() presentViewController:alert animated:YES completion:nil];
 }
 
+// Whether Karaoke can be on; what stands in the way is said, with the way past it, as the lyrics' mic says it.
+BOOL SGRPlayerMixReady(void) {
+    switch (SGSingCurrentState()) {
+        case SGSingStateUnavailable:
+            tell(SGSingMissing(), nil, nil);
+            return NO;
+        case SGSingStateNoModel: {
+            NSString *offer = [NSString stringWithFormat:SGL(@"Karaoke turns the vocals down with a voice model that runs on this iPhone. Download it now (%@)? It is best over Wi-Fi."),
+                               SGSingModelSizeText()];
+            NSString *error = SGSingModelError();
+            if (error) offer = [[NSString stringWithFormat:SGL(@"The last try failed: %@\n\n"), error] stringByAppendingString:offer];
+            tell(offer, SGL(@"Download"), ^{
+                SGSingDownloadModel();
+                // Downloaded for the mic, so the mic is on once it is in.
+                SGSetSingOn(YES);
+            });
+            return NO;
+        }
+        case SGSingStateDownloading:
+            tell(SGSingStatusDetail(), SGL(@"Stop the download"), ^{ SGSingCancelModelDownload(); });
+            return NO;
+        case SGSingStateFailed:
+            tell(SGSingStatusDetail(), SGL(@"Turn off"), ^{ SGSetSingOn(NO); });
+            return NO;
+        default:
+            return YES;
+    }
+}
+
 #pragma mark - the button
 
 @interface SGRMixButton : SGRGlyphButton
@@ -359,7 +388,7 @@ static NSHashTable<SGRMixButton *> *sg_buttons;   // every mic there is, held we
     UIAccessibilityCustomAction *power = [[UIAccessibilityCustomAction alloc] initWithName:SGSingOn() ? SGL(@"Turn off") : SGL(@"Turn on")
                                                                              actionHandler:^BOOL(UIAccessibilityCustomAction *action) {
         if (SGSingOn()) SGSetSingOn(NO);
-        else if ([weakSelf ready]) SGSetSingOn(YES);
+        else if (SGRPlayerMixReady()) SGSetSingOn(YES);
         return YES;
     }];
     return @[mix, power];
@@ -367,41 +396,12 @@ static NSHashTable<SGRMixButton *> *sg_buttons;   // every mic there is, held we
 
 #pragma mark the tap and the hold
 
-// Whether Karaoke can be on; what stands in the way is said, with the way past it, as the lyrics' mic says it.
-- (BOOL)ready {
-    switch (SGSingCurrentState()) {
-        case SGSingStateUnavailable:
-            tell(SGSingMissing(), nil, nil);
-            return NO;
-        case SGSingStateNoModel: {
-            NSString *offer = [NSString stringWithFormat:SGL(@"Karaoke turns the vocals down with a voice model that runs on this iPhone. Download it now (%@)? It is best over Wi-Fi."),
-                               SGSingModelSizeText()];
-            NSString *error = SGSingModelError();
-            if (error) offer = [[NSString stringWithFormat:SGL(@"The last try failed: %@\n\n"), error] stringByAppendingString:offer];
-            tell(offer, SGL(@"Download"), ^{
-                SGSingDownloadModel();
-                // Downloaded for the mic, so the mic is on once it is in.
-                SGSetSingOn(YES);
-            });
-            return NO;
-        }
-        case SGSingStateDownloading:
-            tell(SGSingStatusDetail(), SGL(@"Stop the download"), ^{ SGSingCancelModelDownload(); });
-            return NO;
-        case SGSingStateFailed:
-            tell(SGSingStatusDetail(), SGL(@"Turn off"), ^{ SGSetSingOn(NO); });
-            return NO;
-        default:
-            return YES;
-    }
-}
-
 - (void)tappedMic {
     if (_shown) {
         [self putAwayAnimated:YES];
         return;
     }
-    if (![self ready]) return;
+    if (!SGRPlayerMixReady()) return;
     if (!SGSingOn()) SGSetSingOn(YES);
     [self showSlider];
 }
@@ -560,7 +560,10 @@ static NSHashTable<SGRMixButton *> *sg_buttons;   // every mic there is, held we
     if (caught && !_caught) [_feedback selectionChanged];
     _caught = caught;
     float level = roundf(_slider.value / kLevelStep) * kLevelStep;
-    if (fabsf(level - SGSingLevel()) > 0.001f) SGSetSingLevel(level);
+    if (fabsf(level - SGSingLevel()) > 0.001f) {
+        SGSetSingLevel(level);
+        SGRPlayerMixRefreshSliders();
+    }
     [self showLevel];
 }
 
@@ -644,5 +647,10 @@ BOOL SGRPlayerMixSliderUp(void) {
 }
 
 void SGRPlayerMixLitColorChanged(void) {
+    SGRPlayerMixLevelChanged();
+}
+
+void SGRPlayerMixLevelChanged(void) {
     for (SGRMixButton *button in sg_buttons.allObjects) [button singChanged];
+    SGRPlayerMixRefreshSliders();
 }

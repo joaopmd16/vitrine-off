@@ -46,6 +46,7 @@ BOOL SGVersionIsNewer(NSString *candidate, NSString *current);   // semantic ver
 NSString *SGUpdateStatus(void);
 void SGCheckForUpdate(BOOL force);
 UIViewController *SGUpdatePage(void);   // UpdatePage.m: the state and the changelog
+UIViewController *SGStoragePage(void);  // Storage.m: what is kept on this iPhone, and the button that frees it
 UIViewController *SGLicensesPage(void); // Licenses.m: the mod's license and the third-party ones it ships
 
 // UpdateNotice.m: the sheet a release newer than this build brings on its own, a few seconds after

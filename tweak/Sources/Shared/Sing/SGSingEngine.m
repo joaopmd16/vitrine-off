@@ -3,6 +3,7 @@
 #import <pthread.h>
 #import <stdatomic.h>
 #import "SGSingEngine.h"
+#import "SGSingMemory.h"
 #import "SGSingSeparator.h"
 #import "SGSingStage.h"
 
@@ -38,8 +39,16 @@ static const uint64_t kBudget = kSGSingRate * 8;
 // much faster than it plays the mixer is read, the most of a new song's start kept from before it was reported, and how
 // long the sound takes to go and to come back, so neither clicks.
 static const uint64_t kMostWait = kSGSingRate * 6, kMostKept = kSGSingRate;
-enum { kWaitPace = 4, kHushFrames = 256 };
+enum { kWaitPace = 8, kHushFrames = 256 };
 static const float kSwellSeconds = 0.02f;
+// While what plays waits, the first window need not be whole: it lands with this much more than the model takes, in seconds,
+// for the next one to land in time, silence before it making up the two seconds. Never less than a second of sound.
+static const double kFirstSpare = 0.61, kFirstLeast = 1;
+// What was separated of the song that plays is kept, up to this much memory (about six minutes of the vocals alone, two of the
+// vocals, the drums and the bass), so a seek back into it plays at once (SGSingMemory.h). A look that finds nothing is tried again this much further in, a
+// few times over; and the song is followed in pieces of at least kPiece.
+static const size_t kMemoryBytes = 64u << 20;
+enum { kLookAgain = 4096, kLooks = 4, kPiece = 1024, kRecallPoll = 4000, kRecallPatience = 3000000 / kRecallPoll };
 // The loudness the Sing page draws: per tenth of a second of the song, kept for the last kLevelSlots of them.
 enum { kLevelBlock = kSGSingRate / 10, kLevelSlots = 128 };
 // How often the worker looks for a new window; and after this many looks at a `written` that has not moved (0.5 s,
@@ -116,6 +125,21 @@ struct SGSingEngine {
     AVAudioConverter *toModel, *fromModel;
     AVAudioPCMBuffer *song, *model, *modelStem, *songStems[kSGSingMostStems];
 
+    // What was separated before, and who separates the sound of `ownedGeneration`, all under `memoryLock`: held by the worker
+    // while it writes the rings, by the recall thread while it looks and writes, never by the render.
+    pthread_t recall;
+    dispatch_semaphore_t recallWake;   // slept on with nothing to look for; a flush, a render after a pause and Destroy signal it
+    atomic_bool recallSleeping;
+    pthread_mutex_t memoryLock;
+    SGSingMemory *memory;
+    enum { kNobody, kWorker, kRecall, kHandedOver } owner;
+    unsigned ownedGeneration;
+    uint64_t handedStart, handedEnd;   // where the worker takes over: its window's start, and where the stems recalled end
+    SGSingPlace handedPlace;
+    uint64_t kept;                     // up to where the sound of this generation is in the memory
+    _Atomic uint64_t sure;             // frames past `ready` the memory has too
+    _Atomic uint64_t recalled;         // frames played from it, for the stats
+
     _Atomic uint64_t windows, rested, failures, dryFrames, averageMicroseconds;
 
     // The worker's loudness of the vocals and the instruments per block, the block's number written last; and the next
@@ -150,7 +174,10 @@ static void startOver(SGSingEngine *engine, uint64_t kept) {
     atomic_fetch_add(&engine->stalled, kept);
     atomic_store(&engine->played, written - kept);
     atomic_store(&engine->base, written - kept);
+    atomic_store(&engine->sure, 0);
+    atomic_store(&engine->ready, written - kept);
     atomic_fetch_add(&engine->generation, 1);
+    dispatch_semaphore_signal(engine->recallWake);
     engine->amount = 0;
     engine->established = false;
     atomic_store(&engine->mixing, false);
@@ -183,13 +210,16 @@ static void gainsFor(float level, float *vocals, float *other) {
 // reserve they go back and a window can land late; never more than kReturn. The window lands once the sound it takes
 // is in, at the pace the mixer has given it since the rings started over (up to twice what plays, less where Spotify
 // decodes slowly), and the model has run.
+// With sound ahead that the memory has (`sure`), that window comes after it, and what is separated already need only be kept up.
 static int64_t startsAt(SGSingEngine *engine, uint64_t written, uint64_t played, uint64_t ready, UInt32 frames) {
-    uint64_t base = atomic_load_explicit(&engine->base, memory_order_relaxed);
+    uint64_t base = atomic_load_explicit(&engine->base, memory_order_relaxed), sure = atomic_load_explicit(&engine->sure, memory_order_relaxed);
+    int64_t least = (int64_t)kReserve * 2 + frames;
     if (!atomic_load_explicit(&engine->windows, memory_order_relaxed) || written <= base) return kReturn;
     double pace = (double)(written - base) / (double)MAX(played - base, 1), window = (double)kSGSingWindowFrames / kSGSingRate * engine->renderRate;
-    double missing = fmax(0, (double)ready + window - (double)written) / fmax(pace, 1);
+    if (sure) pace = fmin(pace, 2);
+    double missing = fmax(0, (double)(ready + sure) + window - (double)written) / fmax(pace, 1);
     double model = atomic_load_explicit(&engine->averageMicroseconds, memory_order_relaxed) / 1e6 * engine->renderRate;
-    return MIN((int64_t)kReturn, (int64_t)(missing + model) + (int64_t)kReserve * 2 + frames);
+    return MAX(least, MIN((int64_t)kReturn, (int64_t)(missing + model) + least - (int64_t)sure));
 }
 
 // `written` moved on, and the worker woken if it sleeps on it.
@@ -198,6 +228,7 @@ static void setWritten(SGSingEngine *engine, uint64_t written, bool moved) {
     // threads sees the other's write, so a worker going to sleep as this moves `written` is never left asleep.
     atomic_store(&engine->written, written);
     if (moved && atomic_load(&engine->sleeping) && atomic_exchange(&engine->sleeping, false)) dispatch_semaphore_signal(engine->wake);
+    if (moved && atomic_load(&engine->recallSleeping) && atomic_exchange(&engine->recallSleeping, false)) dispatch_semaphore_signal(engine->recallWake);
 }
 
 // An entry in `history` where what Spotify's clock had counted past what plays changed.
@@ -482,19 +513,19 @@ static void updateTarget(SGSingEngine *engine, double modelSeconds, unsigned rat
     atomic_store(&engine->targetLead, (unsigned)fmax(kShortestLead, fmin(lead, kLongestLead)));
 }
 
-// The loudness (RMS of both channels) of the vocals and of each instrument, per block not measured yet from `start`, where
-// the window just separated begins, to `ready`; read from the worker's own copy of the window and its stems, as the
-// render may have pulled new sound over the rings there while the model ran.
-static void measureLevels(SGSingEngine *engine, int stems, uint64_t start, uint64_t ready) {
+// The loudness (RMS of both channels) of the vocals and of each instrument, per block not measured yet from `start` to
+// `ready`; read from the worker's own copy of the window and its stems, `start` at `offset` in them, as the render may have
+// pulled new sound over the rings there while the model ran. Under `memoryLock`.
+static void measureLevels(SGSingEngine *engine, float *const song[2], float *const from[][2], int stems, uint64_t offset, uint64_t start, uint64_t ready) {
     engine->nextLevel = MAX(engine->nextLevel, (start + kLevelBlock - 1) / kLevelBlock);
     for (; (engine->nextLevel + 1) * kLevelBlock <= ready; engine->nextLevel++) {
         double vocals = 0, instruments[kInstruments] = {0};
         for (uint64_t p = engine->nextLevel * kLevelBlock; p < (engine->nextLevel + 1) * kLevelBlock; p++) {
-            uint64_t i = p - start;
-            float v = engine->stems[0][0][i], w = engine->stems[0][1][i], x = engine->window[0][i] - v, y = engine->window[1][i] - w;
+            uint64_t i = p - start + offset;
+            float v = from[0][0][i], w = from[0][1][i], x = song[0][i] - v, y = song[1][i] - w;
             vocals += v * v + w * w;
             for (int s = 1; s < stems; s++) {
-                v = engine->stems[s][0][i], w = engine->stems[s][1][i];
+                v = from[s][0][i], w = from[s][1][i];
                 instruments[s - 1] += v * v + w * w;
                 x -= v, y -= w;
             }
@@ -557,6 +588,148 @@ static void writeRing(float *ring, const float *stem, uint64_t start, uint64_t s
     }
 }
 
+// `count` frames of the ring from `position` on.
+static void readRing(const float *ring, uint64_t position, uint64_t count, float *to) {
+    uint64_t index = position % kRing, run = MIN(count, kRing - index);
+    memcpy(to, ring + index, run * sizeof(float));
+    memcpy(to + run, ring, (count - run) * sizeof(float));
+}
+
+// The rings of `generation` are nobody's yet, by whichever thread sees it first. Under `memoryLock`.
+static void takeUp(SGSingEngine *engine, unsigned generation) {
+    if (engine->ownedGeneration == generation) return;
+    engine->ownedGeneration = generation;
+    engine->owner = kNobody;
+    engine->kept = atomic_load(&engine->base);
+    engine->nextLevel = (engine->kept + kLevelBlock - 1) / kLevelBlock;
+    SGSingMemoryBreak(engine->memory);
+}
+
+#pragma mark - the recall thread
+
+// What of `generation` from `at` on the memory has is written into the rings as the sound comes in, until it has no more or the
+// sound is another; then the worker takes over from there.
+static void followMemory(SGSingEngine *engine, unsigned generation, float *song[2], float *stems[][2]) {
+    const float *const heard[2] = {song[0], song[1]};
+    uint64_t overlap = (uint64_t)(kSGSingWindowFrames - kSGSingEngineHop) * atomic_load(&engine->rate) / kSGSingRate;
+    uint64_t at = atomic_load(&engine->base), from = at, still = 0, last = 0;
+    int looks = 0;
+    bool following = false;
+    SGSingPlace place = {0};
+    pthread_mutex_lock(&engine->memoryLock);
+    if (atomic_load(&engine->generation) == generation) takeUp(engine, generation);
+    pthread_mutex_unlock(&engine->memoryLock);
+    for (;; usleep(kRecallPoll)) {
+        if (!atomic_load(&engine->alive) || atomic_load(&engine->generation) != generation) return;
+        bool works = atomic_load(&engine->on) && !atomic_load(&engine->paused) && atomic_load(&engine->hasSeparator);
+        uint64_t written = atomic_load_explicit(&engine->written, memory_order_acquire);
+        still = written == last ? still + 1 : 0;
+        last = written;
+        bool over = !works || (!following && (looks >= kLooks || still >= kRecallPatience));
+        if (following && !over && still >= kRecallPatience) {
+            // Paused: nothing to do until a render moves `written`.
+            atomic_store(&engine->recallSleeping, true);
+            if (atomic_load(&engine->written) == written) dispatch_semaphore_wait(engine->recallWake, DISPATCH_TIME_FOREVER);
+            atomic_store(&engine->recallSleeping, false);
+            still = 0;
+            continue;
+        }
+        if (!over && !following) {
+            if (written < from + kSGSingMemoryLook) continue;
+            for (int c = 0; c < 2; c++) readRing(c ? engine->right : engine->left, from, kSGSingMemoryLook, song[c]);
+            pthread_mutex_lock(&engine->memoryLock);
+            bool mine = atomic_load(&engine->generation) == generation && engine->owner != kWorker;
+            bool found = mine && SGSingMemoryFind(engine->memory, (const float **)heard, &place) && place.frame >= from - at;
+            if (found) {
+                engine->owner = kRecall;
+                place.frame -= from - at;
+                following = true;
+            }
+            pthread_mutex_unlock(&engine->memoryLock);
+            if (!mine) return;
+            if (!found) {
+                looks++;
+                from += kLookAgain;
+                continue;
+            }
+        }
+        while (!over && written > at) {
+            uint64_t count = MIN(written - at, (uint64_t)kSGSingMemoryLook);
+            if (count < kPiece && atomic_load(&engine->sure)) break;
+            for (int c = 0; c < 2; c++) readRing(c ? engine->right : engine->left, at, count, song[c]);
+            pthread_mutex_lock(&engine->memoryLock);
+            if (atomic_load(&engine->generation) != generation) {
+                pthread_mutex_unlock(&engine->memoryLock);
+                return;
+            }
+            uint64_t left = SGSingMemoryLeft(engine->memory, place);
+            count = MIN(count, left);
+            // Before the look that found it, the first of a sound its decoder has only just begun may differ.
+            if (!count || !SGSingMemoryRead(engine->memory, &place, (const float **)heard, stems, count, at < from)) {
+                over = true;
+            } else {
+                for (int s = 0; s < kSGSingMostStems; s++) {
+                    for (int c = 0; c < 2; c++) {
+                        for (uint64_t i = 0; i < count; i++) engine->stemRings[s][c][(at + i) % kRing] = stems[s][c][i];
+                    }
+                }
+                engine->gaveInstruments = true;
+                measureLevels(engine, song, stems, kSGSingMostStems, 0, at, at + count);
+                at += count;
+                left -= count;
+                // The last of it stays unplayed until the worker's first window is in, which it goes over into.
+                uint64_t end = at + left, playable = end > overlap ? end - overlap : 0;
+                uint64_t ready = MAX(atomic_load(&engine->ready), MIN(at, playable));
+                atomic_store(&engine->sure, playable > ready ? playable - ready : 0);
+                atomic_store_explicit(&engine->ready, ready, memory_order_release);
+                atomic_fetch_add(&engine->recalled, count);
+                over = !left;
+            }
+            pthread_mutex_unlock(&engine->memoryLock);
+        }
+        if (!over) continue;
+        pthread_mutex_lock(&engine->memoryLock);
+        if (atomic_load(&engine->generation) == generation && engine->owner == kRecall) {
+            engine->owner = kHandedOver;
+            engine->handedStart = atomic_load(&engine->ready);
+            engine->handedEnd = engine->kept = at;
+            engine->handedPlace = place;
+            atomic_store(&engine->sure, 0);
+        }
+        pthread_mutex_unlock(&engine->memoryLock);
+        return;
+    }
+}
+
+static void *recall(void *argument) {
+    SGSingEngine *engine = argument;
+    pthread_setname_np("spotifyglass.sing.recall");
+    float *song[2], *stems[kSGSingMostStems][2];
+    float *room = malloc((2 + 2 * kSGSingMostStems) * kSGSingMemoryLook * sizeof(float));
+    if (!room) return NULL;
+    for (int c = 0; c < 2; c++) {
+        song[c] = room + c * kSGSingMemoryLook;
+        for (int s = 0; s < kSGSingMostStems; s++) stems[s][c] = room + (2 + 2 * s + c) * kSGSingMemoryLook;
+    }
+    unsigned generation = atomic_load(&engine->generation);
+    while (atomic_load(&engine->alive)) {
+        unsigned now = atomic_load(&engine->generation);
+        if (now == generation) {
+            dispatch_semaphore_wait(engine->recallWake, DISPATCH_TIME_FOREVER);
+            continue;
+        }
+        generation = now;
+        pthread_mutex_lock(&engine->memoryLock);
+        bool empty = SGSingMemoryEmpty(engine->memory);
+        pthread_mutex_unlock(&engine->memoryLock);
+        if (!empty) followMemory(engine, generation, song, stems);
+    }
+    free(room);
+    return NULL;
+}
+
+#pragma mark - the worker's loop
+
 static void *work(void *argument) {
     SGSingEngine *engine = argument;
     pthread_setname_np("spotifyglass.sing");
@@ -564,6 +737,8 @@ static void *work(void *argument) {
     uint64_t start = 0, previousEnd = 0, lastWritten = 0;
     unsigned rate = kSGSingRate;
     uint64_t span = kSGSingWindowFrames, hop = kSGSingEngineHop;   // a window and the hop, in frames at `rate`
+    uint64_t lead = 0;   // of the window that is next, the frames of silence before `start`, for a first one that is not whole
+    bool begun = false;
     while (atomic_load(&engine->alive)) {
         unsigned now = atomic_load(&engine->generation);
         if (now != generation) {
@@ -573,8 +748,10 @@ static void *work(void *argument) {
             span = (uint64_t)kSGSingWindowFrames * rate / kSGSingRate;
             hop = (uint64_t)kSGSingEngineHop * rate / kSGSingRate;
             start = previousEnd = atomic_load(&engine->base);
-            engine->nextLevel = (start + kLevelBlock - 1) / kLevelBlock;
-            atomic_store_explicit(&engine->ready, start, memory_order_release);
+            begun = false;
+            pthread_mutex_lock(&engine->memoryLock);
+            if (atomic_load(&engine->generation) == generation) takeUp(engine, generation);
+            pthread_mutex_unlock(&engine->memoryLock);
         }
         SGSingSeparator *separator = currentSeparator(engine);
         uint64_t written = atomic_load_explicit(&engine->written, memory_order_acquire);
@@ -583,7 +760,33 @@ static void *work(void *argument) {
             dispatch_semaphore_wait(engine->wake, DISPATCH_TIME_FOREVER);
             continue;
         }
-        if (written < start + span) {
+        double model = atomic_load(&engine->averageMicroseconds) / 1e6;
+        bool recalls = false;
+        if (!begun) {
+            lead = 0;
+            if (atomic_load(&engine->hold) && atomic_load(&engine->windows)) {
+                uint64_t first = (uint64_t)(fmax(kFirstLeast, model + kFirstSpare) * rate);
+                lead = first < span ? span - first : 0;
+            }
+            pthread_mutex_lock(&engine->memoryLock);
+            if (engine->ownedGeneration == generation) {
+                if (engine->owner == kHandedOver) {
+                    engine->owner = kWorker;
+                    start = engine->handedStart;
+                    previousEnd = engine->handedEnd;
+                    SGSingMemoryResume(engine->memory, engine->handedPlace);
+                    lead = 0;
+                    begun = true;
+                } else if (engine->owner == kRecall) {
+                    recalls = true;
+                } else if (written >= start + span - lead) {
+                    engine->owner = kWorker;
+                    begun = true;
+                }
+            }
+            pthread_mutex_unlock(&engine->memoryLock);
+        }
+        if (recalls || !begun || written < start + span - lead) {
             if (written != lastWritten) {
                 lastWritten = written;
                 still = 0;
@@ -599,20 +802,24 @@ static void *work(void *argument) {
         }
         // Fallen behind what plays, past the part this window would still be in time for: it starts where the sound is, with
         // nothing to crossfade with. At a start the first window is behind by the time its two seconds are in, and in time.
-        uint64_t model = atomic_load(&engine->averageMicroseconds) * rate / 1000000;
-        if (start < played && start + hop <= played + model) start = previousEnd = played;
-        if (written < start + span) continue;
+        if (start < played && start + hop - lead <= played + (uint64_t)(model * rate)) {
+            start = previousEnd = played;
+            lead = 0;
+            pthread_mutex_lock(&engine->memoryLock);
+            if (engine->ownedGeneration == generation) SGSingMemoryBreak(engine->memory), engine->kept = start;
+            pthread_mutex_unlock(&engine->memoryLock);
+        }
+        uint64_t sound = span - lead;   // the window's frames of the song
+        if (written < start + sound) continue;
         for (int c = 0; c < 2; c++) {
-            const float *ring = c ? engine->right : engine->left;
-            uint64_t index = start % kRing, run = MIN(span, kRing - index);
-            memcpy(engine->window[c], ring + index, run * sizeof(float));
-            memcpy(engine->window[c] + run, ring, (span - run) * sizeof(float));
+            memset(engine->window[c], 0, lead * sizeof(float));
+            readRing(c ? engine->right : engine->left, start, sound, engine->window[c] + lead);
         }
         CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
         NSError *error;
         BOOL separated = YES;
         int stems = separator.stems;
-        bool rests = inBreak(engine, generation, start, span);
+        bool rests = inBreak(engine, generation, start, sound);
         if (rests) {
             for (int c = 0; c < 2 * stems; c++) memset(engine->stems[c / 2][c % 2], 0, span * sizeof(float));
         } else @autoreleasepool {
@@ -645,15 +852,40 @@ static void *work(void *argument) {
             atomic_fetch_add(&engine->windows, 1);
             updateTarget(engine, average / 1e6, rate);
         }
-        if (atomic_load(&engine->generation) != generation) continue;   // flushed meanwhile: the window is gone
+        pthread_mutex_lock(&engine->memoryLock);
+        if (atomic_load(&engine->generation) != generation) {   // flushed meanwhile: the window is gone
+            pthread_mutex_unlock(&engine->memoryLock);
+            continue;
+        }
         engine->gaveInstruments |= stems > 1;
         for (int s = 0; s < (engine->gaveInstruments ? kSGSingMostStems : 1); s++) {
-            for (int c = 0; c < 2; c++) writeRing(engine->stemRings[s][c], s < stems ? engine->stems[s][c] : NULL, start, span, previousEnd);
+            for (int c = 0; c < 2; c++) writeRing(engine->stemRings[s][c], s < stems ? engine->stems[s][c] + lead : NULL, start, sound, previousEnd);
         }
-        if (atomic_load(&engine->generation) == generation) atomic_store_explicit(&engine->ready, start + hop, memory_order_release);
-        measureLevels(engine, stems, start, start + hop);
-        previousEnd = start + span;
-        start += hop;
+        uint64_t end = start + hop - lead;
+        atomic_store_explicit(&engine->ready, end, memory_order_release);
+        measureLevels(engine, engine->window, engine->stems, stems, lead, start, end);
+        if (rests) {
+            // Silence because nobody sings there by the lyrics, which another setting may not go by: not kept.
+            SGSingMemoryBreak(engine->memory);
+            engine->kept = start + sound;
+        } else if (engine->kept < end) {
+            // As the rings have it, crossfaded; `kept` can be past `start`, where the last window or the memory had it.
+            uint64_t from = MAX(engine->kept, start), count = end - from;
+            const float *song[2], *parts[kSGSingMostStems][2];
+            for (int c = 0; c < 2; c++) {
+                song[c] = engine->window[c] + lead + (from - start);
+                for (int s = 0; s < stems; s++) {
+                    readRing(engine->stemRings[s][c], from, count, engine->stems[s][c]);
+                    parts[s][c] = engine->stems[s][c];
+                }
+            }
+            SGSingMemoryAdd(engine->memory, song, parts, stems, count);
+            engine->kept = end;
+        }
+        pthread_mutex_unlock(&engine->memoryLock);
+        previousEnd = start + sound;
+        start = end;
+        lead = 0;
     }
     return NULL;
 }
@@ -665,9 +897,13 @@ SGSingEngine *SGSingEngineCreate(void) {
     if (!engine) return NULL;
     engine->lock = OS_UNFAIR_LOCK_INIT;
     engine->wake = dispatch_semaphore_create(0);
+    engine->recallWake = dispatch_semaphore_create(0);
+    pthread_mutex_init(&engine->memoryLock, NULL);
+    engine->memory = SGSingMemoryCreate(kMemoryBytes);
+    engine->ownedGeneration = UINT_MAX;
     engine->left = calloc(kRing, sizeof(float));
     engine->right = calloc(kRing, sizeof(float));
-    bool made = engine->left && engine->right;
+    bool made = engine->left && engine->right && engine->memory;
     AVAudioFormat *song = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatFloat32 sampleRate:kSGSingEngineRate48 channels:2 interleaved:NO];
     AVAudioFormat *model = [[AVAudioFormat alloc] initWithCommonFormat:AVAudioPCMFormatFloat32 sampleRate:kSGSingRate channels:2 interleaved:NO];
     engine->toModel = [[AVAudioConverter alloc] initFromFormat:song toFormat:model];
@@ -710,6 +946,8 @@ SGSingEngine *SGSingEngineCreate(void) {
         SGSingEngineDestroy(engine);
         return NULL;
     }
+    // Without it a seek waits for the model, as ever.
+    if (pthread_create(&engine->recall, NULL, recall, engine) != 0) engine->recall = NULL;
     return engine;
 }
 
@@ -720,7 +958,14 @@ void SGSingEngineDestroy(SGSingEngine *engine) {
         dispatch_semaphore_signal(engine->wake);
         pthread_join(engine->worker, NULL);
     }
+    if (engine->recall) {
+        dispatch_semaphore_signal(engine->recallWake);
+        pthread_join(engine->recall, NULL);
+    }
     engine->wake = nil;
+    engine->recallWake = nil;
+    SGSingMemoryFree(engine->memory);
+    pthread_mutex_destroy(&engine->memoryLock);
     if (engine->separator) CFRelease(engine->separator);
     engine->error = nil;
     engine->toModel = engine->fromModel = nil;
@@ -745,6 +990,17 @@ void SGSingEngineSetSeparator(SGSingEngine *engine, SGSingSeparator *separator) 
     if ((old != NULL) != (retained != NULL)) dispatch_semaphore_signal(engine->wake);
     // Released outside the lock; the worker holds its own reference while it runs one.
     if (old) CFRelease(old);
+}
+
+size_t SGSingEngineForget(SGSingEngine *engine, bool all) {
+    pthread_mutex_lock(&engine->memoryLock);
+    size_t before = SGSingMemoryBytes(engine->memory);
+    if (all) SGSingMemoryClear(engine->memory);
+    // What is held ahead is separated already in part: the new song's start, with a second more in case it was reported late.
+    else SGSingMemoryKeepLast(engine->memory, (uint64_t)((SGSingEngineLead(engine) + 1) * atomic_load(&engine->rate)));
+    size_t after = SGSingMemoryBytes(engine->memory);
+    pthread_mutex_unlock(&engine->memoryLock);
+    return before - after;
 }
 
 void SGSingEngineSetOn(SGSingEngine *engine, bool on) {
@@ -833,6 +1089,7 @@ void SGSingEngineSetRate(SGSingEngine *engine, double rate) {
     atomic_store(&engine->targetLead, (unsigned)((uint64_t)atomic_load(&engine->targetLead) * (unsigned)rate / old));
     unsigned cap = atomic_load(&engine->leadCap);
     if (cap != UINT_MAX) atomic_store(&engine->leadCap, (unsigned)((uint64_t)cap * (unsigned)rate / old));
+    SGSingEngineForget(engine, true);
     SGSingEngineFlush(engine);
 }
 
@@ -906,6 +1163,7 @@ SGSingEngineStats SGSingEngineReadStats(SGSingEngine *engine) {
         .played = played,
         .mixing = atomic_load(&engine->mixing),
         .budgetSpent = atomic_load(&engine->spent) / rate,
+        .recalled = atomic_load(&engine->recalled) / rate,
         .budgetHeld = atomic_load(&engine->budgetHeld),
     };
 }

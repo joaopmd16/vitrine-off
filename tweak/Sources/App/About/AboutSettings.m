@@ -92,6 +92,7 @@ UIViewController *SGAboutPage(void) {
     return [[SGModPage alloc] initWithTitle:@"About" intro:nil sections:@[
         SGSection(nil, build),
         SGSection(nil, links),
+        SGSection(nil, @[withSymbol(SGPageRow(@"Storage", ^UIViewController *{ return SGStoragePage(); }), @"internaldrive")]),
         SGSection(nil, @[
             withSymbol(SGActionRow(@"Export settings", nil, ^{ SGExportSettings(); }), @"square.and.arrow.up"),
             withSymbol(SGActionRow(@"Import settings", nil, ^{ SGImportSettings(); }), @"square.and.arrow.down"),

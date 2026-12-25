@@ -24,7 +24,13 @@ nada de link do Drive, chave, senha ou Apple ID em arquivo, commit ou log.
 | O botão Spotify do card, que abre a central original | `SGRSystemMenuShare` em `Redesigned/ContextMenu/`, `SGRPlayerShare` em `Player/PlayerMenu.m` |
 | O seletor de linhas do próprio Spotify ligado (`ios-feature-lyrics.lyrics_edit_enabled`) | `Redesigned/Player/PlayerField.x` |
 | O microfone na barra do player, com o slider da voz e o card de mixagem em 2 partes (vocal e melodia), pelo Melhor qualidade | `Redesigned/Player/PlayerMix*`, `Shared/Sing/SGSingMix.*` |
-| "Future Beta", no fim do card: as 4 partes. Ligado é o mesmo que ter o modelo Instrumentos escolhido | `SGSingMixBeta` em `SGSingMix.m`, `PlayerMixSheet.m` |
+| Segurar um slider do card: só aquela parte toca enquanto o dedo está nele, e depois volta tudo (os 2 toques continuam, e ficam) | `part:held:` em `PlayerMixSheet.m` |
+| O slider horizontal: só voz, tudo, só melodia. Ao lado do microfone da letra, e entre o título e o check sem a letra | `PlayerMixSlider.m`, `placeMix` em `SGRKaraokeView.m` e em `PlayerLyrics.x` |
+| O olhinho ao lado do ⋯: some tudo menos a capa, os nomes e a letra, para tirar print; um toque traz de volta | `placeEye` em `PlayerHeader.x`, `SGRPlayerSetClean` em `PlayerLyrics.x` |
+| Pular para um trecho que já tocou, sem esperar o modelo: o que foi separado da música atual fica na memória (até 64 MB) e é achado pelo próprio som | `SGSingMemory.{h,m}`, `followMemory` em `SGSingEngine.m` |
+| Mover e aumentar o card na prévia, sincronizar os vídeos, mandar o card solto, link da música no story | `ShareCard.m`, `ShareCanvas.m` |
+| Sobre > Armazenamento, com o botão "Otimizar armazenamento" | `App/About/Storage.m` |
+| "Feature Beta", no fim do card: as 4 partes. Ligado é o mesmo que ter o modelo Instrumentos escolhido | `SGSingMixBeta` em `SGSingMix.m`, `PlayerMixSheet.m` |
 | Só voz, Só melodia e Os dois na Live Activity, na Central de Controle, na Siri e nos Atalhos | `Shared/LiveActivity/`, `extension/LiveActivity/` (`VoiceModes`, `Controls.swift`), `SGSingMixSetMode` |
 | Com Instrumentos escolhido, a voz é do modelo Melhor qualidade (se baixado), e a bateria e o baixo saem do que sobra | `SGSingLoaderSetVoice`, `setVoice:` em `SGSingSeparator.m` |
 | Trocar de música ou pular com a mixagem ligada espera em silêncio (cerca de 1 s) em vez de tocar a original | `SGSingEngineSetHold` e `SGSingEngineLanded` em `SGSingEngine.m`, `applyHold` em `Sing.x` |
@@ -62,27 +68,12 @@ feito à parte:
 3. Resolver, tirar de novo o que fica de fora (acima), procurar imports e símbolos que só existiam no que saiu, rodar os três
    scripts e gravar a árvore como um commit só em `main`.
 
-## A fazer (pedido pelo João em 25/12/2026)
+## A fazer
 
-Ainda não começou: ele disse para fazer junto com o próximo pedido dele. O build 51691912182 foi testado por ele e aprovado.
-
-1. **Nome:** "Future Beta" vira "Feature Beta" (texto e chave das traduções, `PlayerMixSheet.m` e `Core/Languages/`).
-2. **Link da música nos Stories:** tocar em "Ouvir no Spotify" abre a tela inicial, e tem que abrir a música do card.
-   `openStory:` em `ShareCard.m` não manda link nenhum. Tentar `com.instagram.sharedSticker.contentURL` com o link da faixa
-   (`https://open.spotify.com/track/ID`); não está na página pública da Meta, então só o teste no iPhone dele confirma.
-3. **Mover e aumentar o card, sempre, com ou sem vídeo:** com vídeo no card, ele vai pintado no vídeo do story e fica fixo no
-   Instagram, que só aceita figurinha parada. Ideia: arrastar e pinçar o card na nossa prévia antes de enviar
-   (`SGRShareCanvasWrite` já recebe a largura, falta a posição), e uma opção de mandar o card solto, com o quadro parado.
-4. **Botão de sincronizar** o vídeo do card com o do fundo, ligado ou desligado. No arquivo enviado os dois já usam o mesmo
-   quadro; na prévia são dois players.
-5. **BS-RoFormer SW nas 4 partes:** esperando o ok dele para converter e testar num Mac do GitHub, no branch `inspect-share`.
-   Em 50 músicas, sozinho contra o de hoje (dB): voz 11,19 e 11,33; bateria 10,21 e 9,27; baixo 7,58 e 7,46; melodia 7,19 e
-   6,00. A licença é desconhecida: os pesos não entram neste repositório.
-   O João topa, se não esquentar demais nem ocupar muito (uns 350 MB em meia precisão; os dois de hoje somam 232 MB).
-6. **Tocar numa linha da letra tem que ser quase instantâneo** com a mixagem ligada. Ele confirmou que já não toca a música
-   normal, só espera em silêncio (`SGSingEngineSetHold`), e quer sem a espera. Trecho que já tocou: guardar na memória a voz
-   separada da música atual e realinhar por correlação, como o Lossless faz. Trecho novo: encurtar a primeira janela
-   depois do pulo (hoje ela espera 2 s de som do Spotify, lidos a até 4x, mais o tempo do modelo).
-7. **Armazenamento:** o app dele está com 2 GB. A separação não grava nada no disco hoje. Ele pediu um botão "Otimizar
-   armazenamento" que mostre o que ocupa e limpe. Ele pediu também um cache de 50 músicas separadas; a proposta é a memória
-   do item 6, sem gravar em disco cópias das músicas do Spotify.
+- **Conferir com ele no iPhone** (feito em 25/12/2026, só compilado e simulado aqui): tudo o que a tabela acima ganhou nesse dia.
+  O link do story usa `com.instagram.sharedSticker.contentURL`, que não está na página pública da Meta.
+- **Dois modelos para escolher:** o de hoje (uns 230 MB com o Instrumentos) e o BS-RoFormer SW (uns 350 MB em meia precisão), que
+  faz as 4 partes sozinho. Ele topa se não esquentar demais. Em 50 músicas, sozinho contra o de hoje (dB): voz 11,19 e 11,33;
+  bateria 10,21 e 9,27; baixo 7,58 e 7,46; melodia 7,19 e 6,00. Testar no branch `inspect-share`. A licença é desconhecida: os
+  pesos não entram neste repositório.
+- **Mashup de duas músicas no mesmo tempo**, como no StemFM: ideia dele, só para uso pessoal, ainda a combinar.
