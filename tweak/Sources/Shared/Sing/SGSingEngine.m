@@ -1393,7 +1393,7 @@ void SGSingEngineSetPartsNeeded(SGSingEngine *engine, bool needed) {
 
 void SGSingEngineSetMashLead(SGSingEngine *engine, double seconds) {
     double most = (double)(kRing - kMostWindow) / kSGSingRate - 4;
-    atomic_store(&engine->mashLead, (unsigned)(fmax(0, fmin(seconds, most)) * kSGSingRate));
+    atomic_store(&engine->mashLead, (unsigned)(fmax(0, fmin(seconds * SGSingEngineRate(engine) / kSGSingRate, most)) * kSGSingRate));
 }
 
 void SGSingEngineSetMashFade(SGSingEngine *engine, int part, double seconds) {
@@ -1419,7 +1419,7 @@ bool SGSingEngineLoopOver(SGSingEngine *engine) {
 void SGSingEngineArmTail(SGSingEngine *engine, double joins) {
     storeFloat(&engine->tailJoins, (float)joins);
     // Where it will begin, for who asks before it does.
-    const SGSingBase *base = atomic_load(&engine->base);
+    const SGSingBase *base = atomic_load(&engine->baseWanted);
     if (base && base->frames) storeFloat(&engine->loopPlace, (float)fmax(0, ((double)atomic_load(&engine->played) - base->beat) / base->frames));
     atomic_store(&engine->loopOver, false);
     atomic_store(&engine->stepCount, 0);

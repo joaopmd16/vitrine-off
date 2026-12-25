@@ -667,7 +667,7 @@ static void keepTime(SGSingEnginePlace at) {
         bar.mark = plan.marks && secondsAt(plan.mark) > sg_begins ? secondsAt(plan.mark) - sg_begins : -1;
         // To the end of the stretch and a window more, but never into the song Spotify has after this one.
         double ahead = fmin(fmax(plan.end + 2.5 * sg_rate, at.played + 28 * sg_rate), plan.last + 4 * sg_rate) - at.played;
-        SGSingEngineSetMashLead(sg_engine, ahead / kSGSingRate);
+        SGSingEngineSetMashLead(sg_engine, ahead / sg_rate);
         if (plan.marks && !sg_asked && atomic_load(&sg_canCross) && at.played > plan.mark - kGetsReady * sg_rate && plan.end < plan.last + sg_rate) {
             sg_asked = YES;
             SGLog(@"stems: %.1f s before its mark, the next song is asked for", (plan.mark - at.played) / sg_rate);
