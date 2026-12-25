@@ -3,6 +3,7 @@
 #import "Core/SGCore.h"
 #import "Core/SGGlass.h"
 #import "Redesigned/Kit/SGRKit.h"
+#import "Settings/SGPageStyle.h"
 #import "Shared/Sing/Sing.h"
 #import "Player.h"
 #import "PlayerMix.h"
