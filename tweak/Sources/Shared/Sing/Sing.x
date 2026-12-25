@@ -307,9 +307,23 @@ static BOOL neuralWanted(void) {
     return runsOn() != 1 && hasNeuralEngine() && !sg_neuralFailed && !SGSingModelUpdateAvailable();
 }
 
-// What Core ML keeps the compiled model for: this iOS, this install and the model's folder.
-static NSString *neuralCompiled(void) {
-    return [NSString stringWithFormat:@"%@ %@ %@", osBuild(), NSBundle.mainBundle.bundlePath, SGSingModelURL().path];
+// What Core ML keeps a compiled model for: this iOS, this install and the model's folder. Kept for each model, so going
+// from one to another and back (Future Beta) does not forget the first.
+static NSString *neuralCompiled(NSURL *model) {
+    return [NSString stringWithFormat:@"%@ %@ %@", osBuild(), NSBundle.mainBundle.bundlePath, model.path];
+}
+
+static NSString *neuralReadyKey(NSURL *model) {
+    return [NSString stringWithFormat:@"%@.%@", kNeuralReadyOn, model.lastPathComponent];
+}
+
+static BOOL neuralReady(NSURL *model) {
+    return [[NSUserDefaults.standardUserDefaults stringForKey:neuralReadyKey(model)] isEqualToString:neuralCompiled(model)];
+}
+
+// Written only when it is news: every write tells the whole app.
+static void setNeuralReady(NSURL *model) {
+    if (model && !neuralReady(model)) [NSUserDefaults.standardUserDefaults setObject:neuralCompiled(model) forKey:neuralReadyKey(model)];
 }
 
 // The Best quality model finds the vocals for Instruments where both are on the iPhone (SGSingLoaderSetVoice). Given up on
@@ -336,8 +350,7 @@ static void neuralFailed(NSString *why) {
 
 // The first load on this iOS, from this folder, compiles the model for the Neural Engine.
 static BOOL preparingNeural(void) {
-    return SGSingLoaderFastState() == SGSingFastLoading
-           && ![[NSUserDefaults.standardUserDefaults stringForKey:kNeuralReadyOn] isEqualToString:neuralCompiled()];
+    return SGSingLoaderFastState() == SGSingFastLoading && !neuralReady(SGSingModelURL());
 }
 
 static void applyHold(SGSingEngine *engine);
@@ -359,11 +372,12 @@ static void loaderChanged(void) {
     SGSingEngine *engine = atomic_load(&sg_engine);
     if (engine) SGSingEngineSetSeparator(engine, separatorNow());
     switch (SGSingLoaderFastState()) {
-        case SGSingFastReady: [NSUserDefaults.standardUserDefaults setObject:neuralCompiled() forKey:kNeuralReadyOn]; break;
+        case SGSingFastReady: setNeuralReady(SGSingLoaderURL()); break;
         case SGSingFastFailed: neuralFailed(@"did not load"); break;
         case SGSingFastTimedOut: neuralFailed([NSString stringWithFormat:@"did not load in %.0f minutes", SGSingLoaderNeuralDeadline / 60]); break;
         default: break;
     }
+    if (SGSingLoaderVoiceReady() && SGSingLoaderFastState() == SGSingFastReady) setNeuralReady(SGSingLoaderVoiceURL());
     holdBudget(engine);
     announce();
 }
@@ -373,10 +387,24 @@ static void loaderChanged(void) {
 // compiles ahead instead, once Spotify has been in front a while, the iPhone is below Serious and nothing else loads.
 static const NSTimeInterval kPrepareAfter = 15;
 
+// The model chosen first, then the other of the two the mix goes between, where it is on the iPhone (Best quality, and
+// Instruments under Future Beta), so neither starts on the CPU for its first minute. nil for none left.
+static NSURL *toPrepare(NSSet<NSURL *> *failed) {
+    NSURL *chosen = SGSingModelURL();
+    if (chosen && !neuralReady(chosen) && ![failed containsObject:chosen]) return chosen;
+    for (NSNumber *kind in @[@(SGSingModelFull), @(SGSingModelStems)]) {
+        NSURL *url = SGSingModelURLOf((SGSingModelKind)kind.integerValue);
+        if (url && !neuralReady(url) && ![failed containsObject:url]) return url;
+    }
+    return nil;
+}
+
 static void prepareAhead(void) {
-    NSString *compiled = neuralCompiled();
-    if (!SGEnabled(SGKeySingPrepareAhead) || SGSingRuns() || !sg_active || !neuralWanted() || SGSingModelCurrentState() != SGSingModelReady
-        || [[NSUserDefaults.standardUserDefaults stringForKey:kNeuralReadyOn] isEqualToString:compiled]) return;
+    static NSMutableSet<NSURL *> *failed;   // this launch: not tried again and again
+    if (!failed) failed = [NSMutableSet set];
+    if (!SGEnabled(SGKeySingPrepareAhead) || SGSingRuns() || !sg_active || !neuralWanted() || SGSingModelCurrentState() != SGSingModelReady) return;
+    NSURL *model = toPrepare(failed);
+    if (!model) return;
     if (NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious) {
         static BOOL told;
         if (!told) SGLog(@"sing: the Neural Engine copy waits to be prepared until the iPhone is cooler (thermal state %s)", SGSingThermalName());
@@ -384,12 +412,15 @@ static void prepareAhead(void) {
         return;
     }
     CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
-    BOOL started = SGSingLoaderPrepareNeural(SGSingModelURL(), ^(BOOL loaded) {
-        if (loaded) [NSUserDefaults.standardUserDefaults setObject:compiled forKey:kNeuralReadyOn];
-        SGLog(@"sing: the Neural Engine copy %@ ahead of the mic in %.0f s, and is let go (thermal state now %s)",
+    BOOL started = SGSingLoaderPrepareNeural(model, ^(BOOL loaded) {
+        if (loaded) setNeuralReady(model);
+        else [failed addObject:model];
+        // The next one, once this one's memory is back.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ prepareAhead(); });
+        SGLog(@"sing: the Neural Engine copy of %@ %@ ahead of the mic in %.0f s, and is let go (thermal state now %s)", model.lastPathComponent,
               loaded ? @"is prepared" : @"was not prepared", CFAbsoluteTimeGetCurrent() - began, SGSingThermalName());
     });
-    if (started) SGLog(@"sing: prepares the Neural Engine copy ahead of the mic, for this install");
+    if (started) SGLog(@"sing: prepares the Neural Engine copy of %@ ahead of the mic, for this install", model.lastPathComponent);
 }
 
 static void prepareAheadSoon(void) {

@@ -637,7 +637,7 @@ Shared:
                   compiling it for up to ten minutes while Karaoke runs on the CPU (while it loads, the CPU's falling
                   behind spends none of the 8 s after which Karaoke gives a song up, nor counts toward its three in a
                   row), unless Prepare after updates (on by default) compiled it already: with the model in and the mic off, 15 s after
-                  Spotify comes to the front and below the thermal state Serious, the Neural Engine copy alone loads once for this
+                  Spotify comes to the front and below the thermal state Serious, the Neural Engine copy alone (then the other's of Best quality and Instruments, where it is on the iPhone) loads once for this
                   iOS and install and is let go (22 s on a fair iPhone 15 Pro, 48-65 s on a serious one; a want meanwhile takes that
                   load over), so the mic's copy loads in 0.3 s; Karaoke's status reads "On, Neural Engine" or "On, CPU", and "Off ·
                   preparing for the Neural Engine" while it compiles ahead, and it is dropped for the launch, the CPU copy carrying on, once it fails to load, warm up or

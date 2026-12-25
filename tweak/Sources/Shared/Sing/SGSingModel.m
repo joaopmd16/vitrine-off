@@ -115,6 +115,11 @@ NSURL *SGSingModelURL(void) {
     return old ? oldFolder() : nil;
 }
 
+NSURL *SGSingModelURLOf(SGSingModelKind kind) {
+    SGModelStore *store = SGSingModels();
+    return [store isComplete:kind] ? [store.folder URLByAppendingPathComponent:kModels[kind].folder isDirectory:YES] : nil;
+}
+
 NSURL *SGSingVoiceModelURL(void) {
     SGModelStore *store = SGSingModels();
     if (store.chosen != SGSingModelStems) return nil;

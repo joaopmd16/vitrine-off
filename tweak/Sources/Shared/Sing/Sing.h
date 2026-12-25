@@ -237,6 +237,8 @@ void SGSingDeleteModel(void);
 // (separator.mlmodelc) where it is still on the iPhone; else nil. On a FLEX build a copy put in Application
 // Support/Vitrine/Sing/dev/<separator-ane, separator-light or separator-stems>.mlmodelc by hand comes first, unchecked.
 NSURL *SGSingModelURL(void);
+// A model's folder, whichever is chosen, nil where it is not on the iPhone. Every file is looked at: not for a tick.
+NSURL *SGSingModelURLOf(SGSingModelKind kind);
 // Best quality's folder while Instruments is chosen and both are on the iPhone, else nil: it then finds the vocals, and
 // Instruments the drums and the bass in what they leave.
 NSURL *SGSingVoiceModelURL(void);

@@ -44,6 +44,7 @@ instalando ferramentas; o código compila só no fim.
 - Antes de subir: `python3 scripts/check-languages.py tweak/Sources`, `sh scripts/check-layers.sh tweak/Sources` e
   `sh scripts/check-traps.sh tweak/Sources`. O código compila com `-Wall -Werror`, sem SDK para testar antes, então releia como
   um compilador.
+- Mudou `show(...)` em `LiveActivityBridge.swift`? A declaração dela em Objective-C fica no topo de `LiveActivity.x` e muda junto.
 - "The job was not acquired by Runner" é falta de Mac livre no GitHub, não erro do código: rode de novo.
 - Baixado o `vitrine.ipa` de Artifacts, apague o artifact.
 

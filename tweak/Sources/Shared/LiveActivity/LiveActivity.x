@@ -37,7 +37,8 @@ API_AVAILABLE(ios(17.0))
                 tint:(NSString *)tint trackStart:(NSDate *)trackStart trackEnd:(NSDate *)trackEnd pausedAt:(NSNumber *)pausedAt
          translation:(NSString *)translation cover:(NSData *)cover textSize:(NSInteger)textSize
            alignment:(NSInteger)alignment noLyrics:(BOOL)noLyrics withoutLyrics:(NSInteger)withoutLyrics
-             colors:(NSInteger)colors accent:(NSString *)accent progressBar:(BOOL)progressBar showing:(NSString *)showing;
+             colors:(NSInteger)colors accent:(NSString *)accent progressBar:(BOOL)progressBar
+           singMode:(NSNumber *)singMode singNames:(NSArray<NSString *> *)singNames showing:(NSString *)showing;
 + (void)end;
 + (void)endBeforeExit;
 @end
