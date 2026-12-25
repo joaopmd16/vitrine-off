@@ -154,7 +154,8 @@ static void loadVideo(NSURL *file, void (^done)(AVURLAsset *asset, AVAssetTrack 
 - (void)syncWith:(SGRShareCanvasView *)card ahead:(double)ahead call:(NSUInteger)call looks:(int)looks {
     if (call != _syncs || looks <= 0) return;
     if (!self.loaded || !card.loaded) {
-        __weak SGRShareCanvasView *weakSelf = self, *weakCard = card;
+        __weak SGRShareCanvasView *weakSelf = self;
+        __weak SGRShareCanvasView *weakCard = card;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 10), dispatch_get_main_queue(), ^{
             SGRShareCanvasView *other = weakCard;
             if (other) [weakSelf syncWith:other ahead:ahead call:call looks:looks - 1];

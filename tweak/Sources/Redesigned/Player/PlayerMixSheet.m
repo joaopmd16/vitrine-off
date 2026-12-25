@@ -1139,7 +1139,7 @@ static SGSingMixPreset aloneOf(SGSingMixPart part) {
 
 - (void)ask:(NSString *)title message:(NSString *)message action:(NSString *)action then:(void (^)(void))then {
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
-    alert.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    SGPresentDark(alert);
     [alert addAction:[UIAlertAction actionWithTitle:SGL(@"Cancel") style:UIAlertActionStyleCancel handler:nil]];
     [alert addAction:[UIAlertAction actionWithTitle:action style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) { then(); }]];
     [self presentViewController:alert animated:YES completion:nil];
