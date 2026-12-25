@@ -266,16 +266,12 @@ static void announce(void) {
     [NSNotificationCenter.defaultCenter postNotificationName:SGSingChangedNotification object:nil];
 }
 
-// Runs on: Automatic or CPU only. Automatic is a Neural Engine copy beside the CPU's, on an iPhone with a Neural Engine
-// (A12 on): on an iPhone 15 Pro it takes 231-325 ms a window there, against 632-723 ms on the CPU (which keeps up,
-// warmer). Once that copy has failed to load, warm up or run a window in this launch, Automatic is the CPU's alone
-// until Spotify is opened again or Runs on changes (falling behind is not a failure: that is the budget's, as on any
-// copy). A copy past its deadline is not remembered as failed: Core ML carries on compiling a load given up on and
-// keeps the result, so the next launch may load it at once.
+// Runs on: Automatic, CPU only or Neural Engine only. Automatic is the Neural Engine's copy, with the CPU's while Core ML
+// compiles it for the first time after an install or where it fails, on an iPhone with a Neural Engine (A12 on): on an iPhone
+// 15 Pro it takes 231-325 ms a window there, against 632-723 ms on the CPU (which keeps up, warmer).
 // The iOS, the app's bundle and the model's folder the Neural Engine copy last loaded on and from: Core ML has kept its
 // compiled form, so it loads in seconds. An install moves the bundle (device 2026-10-07: 48-65 s again after each).
 static NSString *const kNeuralReadyOn = @"spotifyglass.sing.neuralReadyOn";
-static NSString *sg_neuralFailed;   // why the Neural Engine copy is not used for the rest of this launch
 
 static NSString *osBuild(void) {
     return NSProcessInfo.processInfo.operatingSystemVersionString;
@@ -286,7 +282,8 @@ static NSInteger runsOn(void) {
 }
 
 static NSString *runsOnName(void) {
-    return SGSingComputeUnitNames()[runsOn() == 1];
+    NSInteger chosen = runsOn();
+    return SGSingComputeUnitNames()[chosen > 0 && chosen < 3 ? chosen : 0];
 }
 
 static BOOL hasNeuralEngine(void) {
@@ -302,10 +299,16 @@ static BOOL hasNeuralEngine(void) {
     return has;
 }
 
-// Runs on is Automatic, the iPhone has a Neural Engine, its copy has not failed in this launch, and the model is not the
-// old one, which the Neural Engine does not run.
+// Where the models are to run: the CPU, whatever is chosen, on an iPhone with no Neural Engine and for the old model, which the
+// Neural Engine does not run.
+static SGSingRunsOn runsWhere(void) {
+    NSInteger chosen = runsOn();
+    if (chosen == 1 || !hasNeuralEngine() || SGSingModelUpdateAvailable()) return SGSingRunsOnCPU;
+    return chosen == 2 ? SGSingRunsOnNeural : SGSingRunsOnAutomatic;
+}
+
 static BOOL neuralWanted(void) {
-    return runsOn() != 1 && hasNeuralEngine() && !sg_neuralFailed && !SGSingModelUpdateAvailable();
+    return runsWhere() != SGSingRunsOnCPU;
 }
 
 // What Core ML keeps a compiled model for: this iOS, this install and the model's folder. Kept for each model, so going
@@ -327,34 +330,41 @@ static void setNeuralReady(NSURL *model) {
     if (model && !neuralReady(model)) [NSUserDefaults.standardUserDefaults setObject:neuralCompiled(model) forKey:neuralReadyKey(model)];
 }
 
-// The Best quality model finds the vocals for Instruments where both are on the iPhone (SGSingLoaderSetVoice). Given up on
-// for the launch where the two together could not keep up.
-static BOOL sg_voiceTooSlow;
+// The vocals are Best quality's wherever it is on the iPhone, Feature Beta on or off, so switching that loads nothing again.
+static NSURL *vocalsURL(void) {
+    return SGSingVoiceModelURL() ?: SGSingModelURL();
+}
 
-static NSURL *voiceURL(void) {
-    return sg_voiceTooSlow ? nil : SGSingVoiceModelURL();
+// The drums and the bass are Instruments', beside it under Feature Beta. They go first where the two are too much: the two
+// could not keep up, or iOS ran short of memory. Until the next song, or for good after a second time.
+static BOOL sg_partsOut;
+static int sg_partsOuts;
+
+static NSURL *partsURL(void) {
+    return SGSingVoiceModelURL() && !sg_partsOut ? SGSingModelURL() : nil;
 }
 
 static void wantModel(void) {
-    SGSingLoaderSetVoice(voiceURL());
-    SGSingLoaderWant(SGSingModelURL(), neuralWanted());
+    SGSingLoaderWant(vocalsURL(), partsURL(), runsWhere());
 }
 
-// The Neural Engine copy given up on for the rest of the launch: the CPU's carries on alone.
 static void apply(void);
-static void neuralFailed(NSString *why) {
-    if (sg_neuralFailed) return;
-    sg_neuralFailed = why;
-    SGLog(@"sing: the Neural Engine copy %@, so Karaoke runs on the CPU copy for the rest of this launch", why);
-    if (SGSingRuns()) apply();
+static void partsOut(NSString *why) {
+    sg_partsOut = YES;
+    sg_partsOuts++;
+    SGLog(@"sing: %@, so the drums and the bass are not told apart %@; the vocals go on", why, sg_partsOuts > 1 ? @"until Runs on or Feature Beta is switched" : @"until the next song");
+    wantModel();   // in the background too, where nothing would load
+    apply();
 }
 
 // The first load on this iOS, from this folder, compiles the model for the Neural Engine.
 static BOOL preparingNeural(void) {
-    return SGSingLoaderFastState() == SGSingFastLoading && !neuralReady(SGSingModelURL());
+    return SGSingLoaderFastState() == SGSingFastLoading && !neuralReady(vocalsURL());
 }
 
 static void applyHold(SGSingEngine *engine);
+static void updateNeeds(void);
+static void prepareAhead(void);
 // While the Neural Engine copy loads or warms up, the CPU's falling behind is "not yet", not "cannot": the engine's
 // budget is held, so no song is given up and no strike counted, until the copy is in or has failed.
 static void holdBudget(SGSingEngine *engine) {
@@ -367,31 +377,29 @@ static void holdBudget(SGSingEngine *engine) {
     SGLog(@"sing: %@", hold ? @"falling behind spends none of the 8 s while the Neural Engine copy loads" : @"falling behind counts again");
 }
 
-// The loader's news: the separator into the engine, the Neural Engine copy loaded (remembered) or failed (the CPU's
-// alone from then on).
+// The loader's news: the separator into the engine, and the Neural Engine copies that loaded remembered.
 static void loaderChanged(void) {
     SGSingEngine *engine = atomic_load(&sg_engine);
     if (engine) SGSingEngineSetSeparator(engine, separatorNow());
-    switch (SGSingLoaderFastState()) {
-        case SGSingFastReady: setNeuralReady(SGSingLoaderURL()); break;
-        case SGSingFastFailed: neuralFailed(@"did not load"); break;
-        case SGSingFastTimedOut: neuralFailed([NSString stringWithFormat:@"did not load in %.0f minutes", SGSingLoaderNeuralDeadline / 60]); break;
-        default: break;
-    }
-    if (SGSingLoaderVoiceReady() && SGSingLoaderFastState() == SGSingFastReady) setNeuralReady(SGSingLoaderVoiceURL());
+    if (SGSingLoaderFastState() == SGSingFastReady) setNeuralReady(SGSingLoaderURL());
+    if (SGSingLoaderPartsFastState() == SGSingFastReady) setNeuralReady(SGSingLoaderPartsURL());
+    updateNeeds();
     holdBudget(engine);
+    applyHold(engine);
+    // Room for the other model's compile, once this one is in.
+    if (!SGSingLoaderOutstanding()) prepareAhead();
     announce();
 }
 
 // After an install or an iOS update the Neural Engine copy compiles again (48-65 s on an iPhone 15 Pro), a minute in
-// which the mic has only the CPU's copy, which a warm iPhone cannot keep up with. With the model in and the mic off it
-// compiles ahead instead, once Spotify has been in front a while, the iPhone is below Serious and nothing else loads.
-static const NSTimeInterval kPrepareAfter = 15;
+// which the mic has only the CPU's copy, which a warm iPhone cannot keep up with. So each model on the iPhone compiles
+// ahead, as soon as Spotify is in front, the iPhone is below Serious and nothing else loads, the mic on or off.
+static const NSTimeInterval kPrepareAfter = 4;
 
 // The model chosen first, then the other of the two the mix goes between, where it is on the iPhone (Best quality, and
 // Instruments under Feature Beta), so neither starts on the CPU for its first minute. nil for none left.
 static NSURL *toPrepare(NSSet<NSURL *> *failed) {
-    NSURL *chosen = SGSingModelURL();
+    NSURL *chosen = vocalsURL();
     if (chosen && !neuralReady(chosen) && ![failed containsObject:chosen]) return chosen;
     for (NSNumber *kind in @[@(SGSingModelFull), @(SGSingModelStems)]) {
         NSURL *url = SGSingModelURLOf((SGSingModelKind)kind.integerValue);
@@ -403,7 +411,7 @@ static NSURL *toPrepare(NSSet<NSURL *> *failed) {
 static void prepareAhead(void) {
     static NSMutableSet<NSURL *> *failed;   // this launch: not tried again and again
     if (!failed) failed = [NSMutableSet set];
-    if (!SGEnabled(SGKeySingPrepareAhead) || SGSingRuns() || !sg_active || !neuralWanted() || SGSingModelCurrentState() != SGSingModelReady) return;
+    if (!SGEnabled(SGKeySingPrepareAhead) || !sg_active || !neuralWanted() || SGSingModelCurrentState() != SGSingModelReady) return;
     NSURL *model = toPrepare(failed);
     if (!model) return;
     if (NSProcessInfo.processInfo.thermalState >= NSProcessInfoThermalStateSerious) {
@@ -575,19 +583,33 @@ static float instrumentNow(NSString *key) {
     return SGSingOn() ? SGSingInstrument(key) : 1;
 }
 
+// Whether what is heard needs the drums and the bass apart: levels of their own, a place on the stage, the mashup's parts.
+// With all three instruments at one level nothing does, and the vocals' model works alone.
+static void updateNeeds(void) {
+    float drums = instrumentNow(SGKeySingDrums), bass = instrumentNow(SGKeySingBass), other = instrumentNow(SGKeySingOther);
+    BOOL needed = SGStagePartsApart() && (drums != other || bass != other || SGStageOn() || SGSingMashupNow() != SGSingMashupOff);
+    [SGSingLoaderSeparator() setPartsNeeded:needed];
+    SGSingEngine *engine = atomic_load(&sg_engine);
+    if (engine) SGSingEngineSetPartsNeeded(engine, needed);
+}
+
 static void applyInstruments(SGSingEngine *engine) {
+    updateNeeds();
     if (engine) SGSingEngineSetInstruments(engine, instrumentNow(SGKeySingDrums), instrumentNow(SGKeySingBass), instrumentNow(SGKeySingOther));
     applyHold(engine);
 }
 
 // With the vocals or an instrument away from as sung, the next song (or a seek) waits a moment for its own separated
-// sound instead of starting as it is and changing a few seconds in. Not while the Neural Engine copy loads: the CPU's
-// may be too slow, and the song would stop again and again.
+// sound instead of starting as it is and changing a few seconds in. Not while the Neural Engine copy loads and the CPU's is
+// too slow: the song would stop again and again.
 static void applyHold(SGSingEngine *engine) {
     if (!engine) return;
     BOOL mixed = SGSingMashupNow() != SGSingMashupOff || (SGSingOn() && (fabsf(SGSingLevel() - 1) > 0.001f || instrumentNow(SGKeySingDrums) != 1 || instrumentNow(SGKeySingBass) != 1
                                 || instrumentNow(SGKeySingOther) != 1));
-    SGSingEngineSetHold(engine, mixed && SGSingLoaderFastState() != SGSingFastLoading);
+    // The CPU's copy may do while the other loads, if it has shown that it keeps up.
+    SGSingEngineStats stats = SGSingEngineReadStats(engine);
+    BOOL quick = SGSingLoaderFastState() != SGSingFastLoading || (stats.windows > 2 && stats.averageMS < 1100);
+    SGSingEngineSetHold(engine, mixed && quick);
 }
 
 void SGStageChanged(void) {
@@ -911,15 +933,55 @@ void SGSetSingInstrument(NSString *key, float level) {
 
 void SGSingComputeUnitsChanged(void) {
     // A choice made is a new try, the Neural Engine's included.
-    sg_neuralFailed = nil;
-    sg_voiceTooSlow = NO;
+    sg_partsOut = NO;
+    sg_partsOuts = 0;
     SGLog(@"sing: Runs on is now %@", runsOnName());
     // Somewhere else to run is a fresh try, however often it fell behind before.
     sg_giveUps = 0;
     if (sg_stopKind == SGSingStopForGood) sg_stopKind = SGSingStopBehind;
     retry(@"Runs on changed", NO);
-    if (SGSingRuns()) apply();
+    if (SGSingRuns()) {
+        apply();
+        SGSingLoaderRetry();
+    }
     announce();
+}
+
+#pragma mark - where the models run, for the mix card
+
+static NSString *whereText(SGSingLoaderState state, SGSingFastState fast) {
+    BOOL only = runsWhere() == SGSingRunsOnNeural;
+    if (fast == SGSingFastReady) return SGL(@"Neural Engine");
+    if (state == SGSingLoaderFailed) return SGL(@"did not load");
+    if (state == SGSingLoaderIdle) return SGL(@"waiting");
+    if (state == SGSingLoaderLoading) return only && fast == SGSingFastSkipped ? SGL(@"waiting for memory") : SGL(@"preparing");
+    switch (fast) {
+        case SGSingFastLoading: return SGL(@"CPU, preparing the Neural Engine");
+        case SGSingFastSkipped: return SGL(@"CPU, no memory left for the Neural Engine");
+        case SGSingFastFailed:
+        case SGSingFastTimedOut: return SGL(@"CPU, the Neural Engine failed");
+        default: return SGL(@"CPU");
+    }
+}
+
+NSString *SGSingWhereText(void) {
+    if (!SGSingRuns() || SGSingMissing() || sg_resting) return nil;
+    NSString *vocals = [NSString stringWithFormat:SGL(@"Vocals: %@"), whereText(SGSingLoaderCurrentState(), SGSingLoaderFastState())];
+    if (!SGStagePartsApart() || !SGSingVoiceModelURL()) return vocals;
+    NSString *parts = sg_partsOut ? SGL(@"off, too much for this iPhone now") : whereText(SGSingLoaderPartsState(), SGSingLoaderPartsFastState());
+    return [NSString stringWithFormat:@"%@\n%@", vocals, [NSString stringWithFormat:SGL(@"Drums and bass: %@"), parts]];
+}
+
+BOOL SGSingCanRetry(void) {
+    if (!SGSingRuns() || SGSingMissing()) return NO;
+    SGSingFastState fast = SGSingLoaderFastState(), theirs = SGSingLoaderPartsFastState();
+    return sg_partsOut || SGSingLoaderCurrentState() == SGSingLoaderFailed || SGSingLoaderPartsState() == SGSingLoaderFailed
+           || (neuralWanted() && (fast == SGSingFastFailed || fast == SGSingFastTimedOut || fast == SGSingFastSkipped
+                                  || theirs == SGSingFastFailed || theirs == SGSingFastTimedOut || theirs == SGSingFastSkipped));
+}
+
+NSString *SGSingRunsOnName(void) {
+    return runsOnName();
 }
 
 void SGSetSingIgnoresHeat(BOOL ignores) {
@@ -990,6 +1052,7 @@ static NSString *textOf(SGSingState state) {
         case SGSingStateOff: return SGSingLoaderPreparingSeconds() >= 0 ? @"Off · preparing for the Neural Engine" : @"Off";
         case SGSingStatePreparing: {
             NSTimeInterval seconds = SGSingLoaderSeconds();
+            if (SGSingLoaderFastState() == SGSingFastLoading) return @"Preparing for the Neural Engine";
             return seconds >= 1 ? [NSString stringWithFormat:SGL(@"Loading the voice model, %.0f s"), seconds] : @"Loading the voice model";
         }
         case SGSingStateWaiting: return !sg_resting ? @"Ready" : SGSingOn() ? @"As sung" : @"As recorded";
@@ -1017,9 +1080,8 @@ static NSString *runsOnNote(void) {
     }
     if (runsOn() == 1) return SGL(@"Karaoke runs on the CPU alone, as Runs on says.");
     if (!hasNeuralEngine()) return SGL(@"This iPhone has no Neural Engine Karaoke can use, so it runs on the CPU.");
-    // Why is in the log (neuralFailed).
-    if (sg_neuralFailed) return SGL(@"The Neural Engine copy of the voice model failed, so Karaoke runs on the CPU until Spotify is opened again.");
     if (preparingNeural()) {
+        if (runsOn() == 2) return [NSString stringWithFormat:SGL(@"Preparing the Neural Engine, once after each install (%.0f s so far). The song plays as it is until then."), SGSingLoaderFastSeconds()];
         return [NSString stringWithFormat:SGL(@"Preparing for the Neural Engine, first time only (%.0f s so far). Karaoke runs on the CPU until then."),
                 SGSingLoaderFastSeconds()];
     }
@@ -1073,6 +1135,7 @@ static NSString *detailOf(SGSingState state) {
             return [NSString stringWithFormat:SGL(@"The voice model is ready, and Karaoke starts once Spotify plays a song. %@"), runsOnNote()];
         case SGSingStatePreparing:
             if (SGSingLoaderCurrentState() == SGSingLoaderIdle) return SGL(@"The voice model loads once Spotify is open.");
+            if (runsOn() == 2 && neuralWanted()) return runsOnNote();
             return [NSString stringWithFormat:SGL(@"Core ML prepares the voice model for this iPhone's CPU, %.0f s so far, then Karaoke starts. The first time, that can take a minute."),
                     SGSingLoaderSeconds()];
         case SGSingStateBuffering:
@@ -1423,6 +1486,9 @@ static SGSingState tell(void) {
     return state;
 }
 
+static void goOnTime(void);
+static NSString *sg_picked;   // SGSingMashupPick
+
 static void tick(void) {
     readHead();
     // The Sing page gone a second ago: Sing may rest.
@@ -1438,6 +1504,7 @@ static void tick(void) {
     }
     checkLanding(player);
     updateCap();
+    goOnTime();
     // Spotify plays and its music output has not rendered for 3 s, outside an interruption: it plays on another device.
     // Its output reached but not taken over is a failure of its own (SGSingCurrentState).
     static CFAbsoluteTime silentSince;
@@ -1458,17 +1525,14 @@ static void tick(void) {
     logClock(engine);
     logAheadStops(engine);
     if (state == SGSingStateSinging) sg_sangThisTrack = YES;
-    // A Neural Engine copy that failed a window (Core ML's error) is given up on for the launch. One that is only slow
-    // stays: falling behind is the budget's, as on any copy.
-    SGSingSeparator *current = SGSingLoaderSeparator();
-    if (current && [current stats].fastFailed) neuralFailed(@"failed a window");
-    if (engine && SGSingRuns() && !sg_stopped && SGSingEngineGaveUp(engine) && SGSingLoaderVoiceReady()) {
-        // Two models a window were too much: Instruments goes on alone, its own vocals with it, before Karaoke stops.
-        sg_voiceTooSlow = YES;
-        SGSingLoaderSetVoice(nil);
-        SGLog(@"sing: the vocals fell short for 8 s with two models, so Instruments finds the vocals too for the rest of this launch");
+    // A Neural Engine copy that failed a window (Core ML's error) goes. One that is only slow stays: falling behind is the
+    // budget's, as on any copy.
+    if ([SGSingLoaderSeparator() stats].fastFailed) SGSingLoaderFastFailed();
+    if (SGSingRuns() && !sg_resting && !sg_stopped) SGSingLoaderTick();
+    if (engine && SGSingRuns() && !sg_stopped && SGSingEngineGaveUp(engine) && partsURL() && SGSingLoaderPartsState() != SGSingLoaderIdle) {
+        // Two models a window were too much: the second goes before Karaoke stops.
         SGSingEngineSetOn(engine, false);   // off and on: a fresh budget
-        apply();
+        partsOut(@"the vocals fell short for 8 s with two models");
     }
     if (engine && SGSingRuns() && !sg_stopped && SGSingEngineGaveUp(engine)) {
         BOOL forGood = ++sg_giveUps >= kGiveUpsKept;
@@ -1497,7 +1561,7 @@ static void tick(void) {
               textOf(state), stats.windows, stats.averageMS, stats.rested, stats.recalled, copies.windows[0], copies.averageMS[0], fastPart,
               copies.fallbacks, last, stats.lead, stats.targetLead, player ? SGSingLeadOf(player) : 0, stats.ready,
               stats.dryFrames, stats.dropped, stats.budgetSpent, stats.budgetHeld ? @" (held while the Neural Engine copy loads)" : @"", stats.failures, sg_active ? @"active" : @"not active", SGSingThermalName(),
-              SGSingMemoryText(), [runsOnName() stringByAppendingString:SGSingLoaderVoiceReady() ? @", the vocals by Best quality" : @""],
+              SGSingMemoryText(), [runsOnName() stringByAppendingString:partsURL() ? @", with the drums and the bass" : @""],
               sg_headListening ? @", the stage follows the head" : @"");
     }
     // Off, with the lead let go: nothing left to watch.
@@ -1553,50 +1617,95 @@ static void watch(void) {
             // Where Spotify's clock says the song began, in what its mixer has handed over.
             SGSingEnginePlace at = SGSingEngineWhere(engine);
             double since = fmax(0, rawPosition(state)) * SGSingEngineRate(engine);
-            SGSingMashupSongBegan(at.written > since ? at.written - (uint64_t)since : 0);
+            SGSingMashupSongBegan(at.written > since ? at.written - (uint64_t)since : 0, track);
+            if ([track isEqualToString:sg_picked]) SGSingMashupPick(nil);
         }
         forget(@"another song plays", NO);
+        if (sg_partsOut && sg_partsOuts < 2) {
+            sg_partsOut = NO;
+            if (SGSingRuns()) apply();
+        }
         retry(@"a new track", YES);
     }
 }
 @end
 
-#pragma mark - the mashup
+#pragma mark - the stem mode
+
+NSString *SGSingMashupPicked(void) { return sg_picked; }
+
+void SGSingMashupPick(NSString *uri) {
+    if (uri == sg_picked || [uri isEqualToString:sg_picked]) return;
+    sg_picked = [uri copy];
+    [NSNotificationCenter.defaultCenter postNotificationName:SGSingMashupDidChangeNotification object:nil];
+}
+
+// The track to come with this URI, nil where it is no longer there.
+static SPTPlayerTrack *comingTrack(NSString *uri) {
+    SPTPlayerState *state = SGPlayerState();
+    id future = uri && [state respondsToSelector:@selector(future)] ? state.future : nil;
+    if (![future isKindOfClass:NSArray.class]) return nil;
+    for (id track in (NSArray *)future) {
+        if ([track isKindOfClass:objc_getClass("SPTPlayerTrack")] && [SGURIString([(SPTPlayerTrack *)track URI]) isEqualToString:uri]) return track;
+    }
+    return nil;
+}
+
+void SGSingMashupGo(id track) {
+    SPTPlayerTrack *to = [track isKindOfClass:objc_getClass("SPTPlayerTrack")] ? track : comingTrack(sg_picked);
+    if (!to && !nextTrack(SGPlayerState())) {
+        SGLog(@"stems: the queue has no next song");
+        return;
+    }
+    id player = SGKaraokePlayer();
+    // The hook on Spotify's skip lets this song go on (SGSingMashupLeave).
+    if (to && [player respondsToSelector:@selector(skipToNextTrackWithOptions:track:)]) [(id<SPTPlayer>)player skipToNextTrackWithOptions:nil track:to];
+    else if ([player respondsToSelector:@selector(skipToNextTrackWithOptions:)]) [(id<SPTPlayer>)player skipToNextTrackWithOptions:nil];
+    else SGLog(@"stems: Spotify could not be asked for the next song");
+}
+
+// At each tick: a song near its end goes over into the next, while there are bars of it left to go over with.
+static void goOnTime(void) {
+    static const double kBeforeEnd = 20, kTooLate = 5;
+    static NSString *gone;
+    if (SGSingMashupNow() != SGSingMashupOn || SGSingMashupPhase() == SGSingStemCrossing || !SGSingMashupCanCross() || !SGEnabled(SGKeyStemAuto)) return;
+    SPTPlayerState *state = SGPlayerState();
+    if (!state.isPlaying || state.isPaused || state.options.repeatingTrack || state.duration < 2 * kBeforeEnd || atomic_load(&sg_commandAt)) return;
+    double left = state.duration - state.position;
+    NSString *track = SGURIString(state.track.URI);
+    if (left > kBeforeEnd) gone = nil;
+    if (left > kBeforeEnd || left < kTooLate || !nextTrack(state) || [track isEqualToString:gone]) return;
+    gone = track;
+    SGLog(@"stems: %.0f s before its end, this song goes over into the next", left);
+    SGSingMashupGo(nil);
+}
 
 void SGSingMashupTurn(BOOL on) {
-    // What Karaoke was before, put back as the mashup goes, unless it was changed meanwhile.
+    // What Karaoke was before, put back as the mode goes, unless it was changed meanwhile.
     static BOOL lent;
     static float level;
     if (!on) {
         SGSingMashupStop();
+        sg_picked = nil;
         if (lent && SGSingOn() && SGSingLevel() == 1) {
             SGSetSingOn(NO);
             SGSetSingLevel(level);
         }
         lent = NO;
         apply();
+        updateNeeds();
         return;
     }
-    if (SGSingMissing()) return;
-    // Another base: Karaoke stays as the first start left it.
-    if (SGSingMashupNow() != SGSingMashupOff) SGSingMashupStop();
+    if (SGSingMissing() || SGSingMashupNow() != SGSingMashupOff) return;
     if (!SGSingOn()) {
-        // The bars come in under the song as it is, not under the mix left from last time.
         lent = YES;
         level = SGSingLevel();
         SGSetSingLevel(1);
         SGSetSingOn(YES);
     }
-    SGSingMashupStart(atomic_load(&sg_engine), ^{
-        if (!nextTrack(SGPlayerState())) {
-            SGLog(@"mashup: the queue has no next song, so it waits for one to be played");
-            return;
-        }
-        id player = SGKaraokePlayer();
-        if ([player respondsToSelector:@selector(skipToNextTrackWithOptions:)]) [(id<SPTPlayer>)player skipToNextTrackWithOptions:nil];
-        else SGLog(@"mashup: Spotify could not be asked for the next song");
-    });
+    SGSingMashupStart(atomic_load(&sg_engine), SGURIString(SGPlayerState().track.URI));
     apply();
+    updateNeeds();
 }
 
 #pragma mark - the heat
@@ -1690,10 +1799,12 @@ static void readHeat(void) {
 }
 // Every skip of Spotify's ends up in one of these two; a skip back early in a track starts it again, at 0.
 - (id)skipToNextTrackWithOptions:(id)options track:(id)track loggingParams:(id)params {
+    SGSingMashupLeave();
     commanded(@"Spotify skips", 0);
     return %orig;
 }
 - (id)skipToPreviousTrackWithOptions:(id)options track:(id)track loggingParams:(id)params {
+    SGSingMashupLeave();
     commanded(@"Spotify skips back", 0);
     return %orig;
 }
@@ -1713,12 +1824,14 @@ static void readHeat(void) {
     sg_frontSeconds = SGStageNumber(SGKeyStageFront);
     %init;
     SGRequireClasses(@[@"SPTPlayerState", @"SPTEsperantoPlayer"]);
-    // Runs on is Automatic or CPU only: GPU, Neural Engine and GPU and Neural Engine (2-4) are Automatic now, as is every
+    // Runs on is Automatic, CPU only or Neural Engine: GPU and Neural Engine and the like (3, 4) are Automatic now, as is every
     // value of the earlier key (GPU, GPU and Neural Engine, Neural Engine). The GPU's memory of a stuck load and the
     // one-model test's switch are gone with them.
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    if (runsOn() > 1) SGLog(@"sing: Runs on was %ld, which is gone, so it is Automatic", (long)runsOn());
-    if (runsOn() != 1) [defaults removeObjectForKey:SGKeySingComputeUnits];
+    if (runsOn() > 2) {
+        SGLog(@"sing: Runs on was %ld, which is gone, so it is Automatic", (long)runsOn());
+        [defaults removeObjectForKey:SGKeySingComputeUnits];
+    }
     for (NSString *key in @[SGKeySingComputeUnitsBefore, @"spotifyglass.sing.gpuStuckOn", @"spotifyglass.sing.oneModel"]) [defaults removeObjectForKey:key];
     // The 489 MB model this one replaces, deleted off the main thread once this one is in (kept and run until then).
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{ SGSingRemoveOldModel(); });
@@ -1727,6 +1840,7 @@ static void readHeat(void) {
         watcher = [SGSingTrackWatcher new];
         SGAddPlayerStateObserver(watcher);
         SGSingLoaderSetChanged(^{ loaderChanged(); });
+        SGSingLoaderSetCompiled(^BOOL(NSURL *url) { return neuralReady(url); });
         NSNotificationCenter *center = NSNotificationCenter.defaultCenter;
         // Posted on whichever thread saw the change: handed to main without waiting.
         [center addObserverForName:NSProcessInfoThermalStateDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
@@ -1772,6 +1886,11 @@ static void readHeat(void) {
                 SGLog(@"sing: iOS warned that memory is low; the model is kept (Ignore memory warnings)");
                 return;
             }
+            if (SGSingRuns() && partsURL() && SGSingLoaderPartsState() != SGSingLoaderIdle) {
+                partsOut(@"iOS warned that memory is low");
+                announce();
+                return;
+            }
             SGSingLoaderPurge(@"iOS warned that memory is low");
             // Over a stop for falling behind, which would load the model again with the next track whatever the memory.
             if (!SGSingRuns() || (sg_stopped && sg_stopKind != SGSingStopBehind)) return;
@@ -1787,7 +1906,10 @@ static void readHeat(void) {
             if (kind != SGSingChosenModel()) {
                 if (kind != -1) {
                     SGSingMashupStop();   // its base is of the last one's parts
-                    forget(@"another model was chosen", YES);
+                    sg_partsOut = NO;
+                    sg_partsOuts = 0;
+                    // Between Best quality and it with Instruments the vocals are the same, and so is what is kept of them.
+                    if (![vocalsURL() isEqual:SGSingLoaderURL()]) forget(@"another model was chosen", YES);
                 }
                 kind = SGSingChosenModel();
             }
@@ -1797,8 +1919,8 @@ static void readHeat(void) {
             if (SGSingModelCurrentState() != SGSingModelReady) {
                 SGSingLoaderPurge(@"the voice model is gone from the iPhone");
             } else if (SGSingRuns() && sg_active && !sg_resting && !(sg_hot && !SGHidden(SGKeySingIgnoreHeat))
-                       && (SGSingLoaderCurrentState() == SGSingLoaderIdle || ![SGSingLoaderURL() isEqual:SGSingModelURL()]
-                           || (voiceURL() != SGSingLoaderVoiceURL() && ![voiceURL() isEqual:SGSingLoaderVoiceURL()]))) {
+                       && (SGSingLoaderCurrentState() == SGSingLoaderIdle || ![SGSingLoaderURL() isEqual:vocalsURL()]
+                           || (partsURL() != SGSingLoaderPartsURL() && ![partsURL() isEqual:SGSingLoaderPartsURL()]))) {
                 // A download finishing with the mic already on loads the model, or the update in place of the old one
                 // (whose files are gone; its copies in memory run until the new ones are in).
                 apply();

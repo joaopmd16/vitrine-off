@@ -55,13 +55,12 @@ static void hearNotes(const float *mono, uint64_t frames, double rate, float not
     for (int n = 0; n < 12; n++) notes[n] = length > 0 ? (float)((sums[n] - mean) / length) : 0;
 }
 
-bool SGSingHearPulse(const float *mono, uint64_t frames, double rate, double near, SGSingPulse *pulse) {
-    memset(pulse, 0, sizeof *pulse);
+// The envelope: how much louder the sound gets at each of `count` moments, kEnvelopeRate a second, and after it the same of its bass
+// alone. NULL with nothing to hear.
+static float *risesOf(const float *mono, uint64_t frames, double rate, int count) {
     double hop = rate / kEnvelopeRate;
-    int count = (int)(frames / hop);
-    if (count < 3 * kEnvelopeRate) return false;
     float *rises = calloc((size_t)count * 2, sizeof(float));
-    if (!rises) return false;
+    if (!rises) return NULL;
     float *bass = rises + count;
     // Eight bands, two octave filters in a row each: how much louder each gets, by ear (a log that lets the quiet be).
     double c[kBands][3], state[kBands][4] = {{0}};
@@ -95,7 +94,7 @@ bool SGSingHearPulse(const float *mono, uint64_t frames, double rate, double nea
     }
     if (loud / frames < 1e-7) {
         free(rises);
-        return false;
+        return NULL;
     }
     // A little smoothing, so a beat a hair early or late still counts, and the mean out.
     for (int band = 0; band < 2; band++) {
@@ -108,6 +107,17 @@ bool SGSingHearPulse(const float *mono, uint64_t frames, double rate, double nea
         }
         for (int i = 0; i < count; i++) values[i] -= mean;
     }
+    return rises;
+}
+
+bool SGSingHearPulse(const float *mono, uint64_t frames, double rate, double near, SGSingPulse *pulse) {
+    memset(pulse, 0, sizeof *pulse);
+    double hop = rate / kEnvelopeRate;
+    int count = (int)(frames / hop);
+    if (count < 3 * kEnvelopeRate) return false;
+    float *rises = risesOf(mono, frames, rate, count);
+    if (!rises) return false;
+    float *bass = rises + count;
 
     // The tempo: likeness to itself one, two and four beats on, weighed by how usual the tempo is.
     double best = -INFINITY, period = kEnvelopeRate * 60 / kUsual;
@@ -151,6 +161,99 @@ bool SGSingHearPulse(const float *mono, uint64_t frames, double rate, double nea
     free(rises);
     hearNotes(mono, frames, rate, pulse->notes);
     return true;
+}
+
+void SGSingHearNotes(const float *mono, uint64_t frames, double rate, float notes[12]) {
+    hearNotes(mono, frames, rate, notes);
+}
+
+bool SGSingMovePulse(const float *mono, uint64_t frames, double rate, const SGSingPulse *to, SGSingPulse *pulse) {
+    double hop = rate / kEnvelopeRate, step = pulse->period / hop;
+    if (fabs(log2(to->period / pulse->period)) > 0.02) return false;
+    int count = (int)(frames / hop);
+    float *rises = count > kEnvelopeRate ? risesOf(mono, frames, rate, count) : NULL;
+    if (!rises) return false;
+    float strong[2] = {-INFINITY, -INFINITY};
+    double from[2] = {fmod(pulse->beat / hop, step), fmod(to->beat / hop, step)};
+    for (int i = 0; i < 2; i++) {
+        for (double off = -7; off <= 7; off += 1) {
+            double at = from[i] + off < 0 ? from[i] + off + step : from[i] + off;
+            strong[i] = fmaxf(strong[i], comb(rises, count, step, at));
+        }
+    }
+    free(rises);
+    double apart = remainder(from[1] - from[0], step);
+    if (fabs(apart) < 12 || strong[1] < 2 * fmaxf(strong[0], 0)) return false;
+    pulse->beat += apart * hop;
+    if (pulse->beat < 0) pulse->beat += 4 * pulse->period;
+    return true;
+}
+
+void SGSingSharpenPulse(const float *mono, uint64_t frames, double rate, SGSingPulse *pulse) {
+    double hop = rate / kEnvelopeRate;
+    int count = (int)(frames / hop);
+    float *rises = count > kEnvelopeRate ? risesOf(mono, frames, rate, count) : NULL;
+    if (!rises) return;
+    double period = pulse->period / hop, first = pulse->beat / hop, beats = count / period, best = first, step = period;
+    // The model's beats are told to a fiftieth of a second: the sound's own attacks say where within it, and how long a beat is to
+    // what adds up to a twentieth of a second over all of them.
+    double slack = 0.05 * kEnvelopeRate / fmax(beats, 1), reach = 0.035 * kEnvelopeRate;
+    float strongest = -INFINITY;
+    for (double by = -slack; by <= slack + 1e-9; by += slack / 6) {
+        for (double off = -reach; off <= reach; off += 0.5) {
+            // About the middle of what is heard, so the one does not move the other.
+            double turns = floor(beats / 2), at = first + turns * period + off - turns * (period + by);
+            at -= floor(at / (period + by)) * (period + by);
+            float strong = comb(rises, count, period + by, at);
+            if (strong > strongest) strongest = strong, step = period + by, best = first + turns * period + off - turns * step;
+        }
+    }
+    free(rises);
+    // Still the first of a bar, and within the first one.
+    double bar = step * 4;
+    best -= floor(best / bar) * bar;
+    pulse->period = step * hop;
+    pulse->beat = best * hop;
+}
+
+int SGSingKeyOf(const float notes[12]) {
+    // Krumhansl and Kessler's: how much each note belongs to a major and to a minor key.
+    static const float kMajor[12] = {6.35f, 2.23f, 3.48f, 2.33f, 4.38f, 4.09f, 2.52f, 5.19f, 2.39f, 3.66f, 2.29f, 2.88f};
+    static const float kMinor[12] = {6.33f, 2.68f, 3.52f, 5.38f, 2.60f, 3.53f, 2.54f, 4.75f, 3.98f, 2.69f, 3.34f, 3.17f};
+    int best = -1;
+    float most = 0;
+    for (int minor = 0; minor < 2; minor++) {
+        const float *of = minor ? kMinor : kMajor;
+        float mean = 0, length = 0;
+        for (int n = 0; n < 12; n++) mean += of[n] / 12;
+        for (int n = 0; n < 12; n++) length += (of[n] - mean) * (of[n] - mean);
+        length = sqrtf(length);
+        for (int key = 0; key < 12; key++) {
+            float like = 0;
+            for (int n = 0; n < 12; n++) like += notes[(n + key) % 12] * (of[n] - mean) / length;
+            if (like > most) most = like, best = key + 12 * minor;
+        }
+    }
+    return best;
+}
+
+int SGSingCamelot(int key) {
+    // Fifths go round the clock, C major at 8 and its relative, A minor, with it.
+    int major = key < 12 ? key : (key - 12 + 3) % 12;
+    return (major * 7 + 7) % 12 + 1;
+}
+
+bool SGSingKeysAgree(int one, int other) {
+    if (one < 0 || other < 0) return false;
+    int a = SGSingCamelot(one), b = SGSingCamelot(other), apart = abs(a - b);
+    if (a == b) return true;
+    return (one < 12) == (other < 12) && (apart == 1 || apart == 11);
+}
+
+int SGSingKeyShiftTo(int key, int song) {
+    if (key < 0 || song < 0) return 0;
+    int from = key < 12 ? key : (key - 12 + 3) % 12, to = song < 12 ? song : (song - 12 + 3) % 12, shift = ((to - from) % 12 + 12) % 12;
+    return shift > 6 ? shift - 12 : shift;
 }
 
 int SGSingKeyShift(const float base[12], const float song[12]) {

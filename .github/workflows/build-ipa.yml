@@ -15,7 +15,27 @@ env:
   THEOS: ${{ github.workspace }}/theos
 
 jobs:
+  # Beat This! (MIT), read from its own repositories at fixed commits, checked and converted for Core ML. On Apple silicon,
+  # which PyTorch is made for.
+  beat:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python3 -m pip install -q "torch==2.7.0" "coremltools==9.0" "numpy<2.4" onnx onnxruntime einops rotary-embedding-torch
+          python3 scripts/beat-model.py out/VitrineBeat.mlmodelc
+      - uses: actions/upload-artifact@v5
+        with:
+          name: beat-model
+          path: out/VitrineBeat.mlmodelc
+          if-no-files-found: error
+          retention-days: 1
+
   build:
+    needs: beat
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v5
@@ -48,6 +68,11 @@ jobs:
           brew install make dpkg ldid || brew link --overwrite openssl@3
           command -v gmake dpkg-deb ldid
           python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git
+
+      - uses: actions/download-artifact@v5
+        with:
+          name: beat-model
+          path: out/VitrineBeat.mlmodelc
 
       - run: make release
 

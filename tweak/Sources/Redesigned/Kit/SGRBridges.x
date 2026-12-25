@@ -146,6 +146,19 @@ static void fetchPicture(NSString *key, NSURL *url, NSUInteger attempt) {
     [sg_fetch resume];
 }
 
+void SGRTrackArtwork(id track, void (^done)(UIImage *image)) {
+    NSURL *url = nil;
+    if (!pictureOf(track, &url) || !url) {
+        done(nil);
+        return;
+    }
+    [[artworkSession() dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        UIImage *image = data.length ? [UIImage imageWithData:data] : nil;
+        image = image.imageByPreparingForDisplay ?: image;
+        dispatch_async(dispatch_get_main_queue(), ^{ done(image); });
+    }] resume];
+}
+
 // A local file whose metadata names no picture: its own cover, found where Spotify shows it elsewhere
 // (Shared/LocalFiles/LocalCover.m), as the picture the track names, so a screen's placeholder never
 // replaces it. A cover picked in Edit info is named by the metadata and never gets here. NO when there

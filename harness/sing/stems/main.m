@@ -1,0 +1,199 @@
+// The stem mode's way from one song into the next, on the Mac: the engine, SGSingMashup.m and the beat as the tweak compiles them,
+// two made-up songs, a Spotify that takes a while to skip, and a separator that takes a while and calls fixed shares of the sound
+// its parts. What was played is looked at afterward: no silence, the new song's beats on the old one's, its bars on the bars,
+// and the parts handed over at the start of bars.
+//     stems/build.sh [folder with VitrineBeat.mlmodelc]; then build/stems/stems
+#import <Foundation/Foundation.h>
+#import <mach/mach_time.h>
+#import <pthread.h>
+#import <stdatomic.h>
+#import "Shared/Sing/SGSingEngine.h"
+#import "Shared/Sing/SGSingSeparator.h"
+#import "Shared/Sing/SGSingMashup.h"
+#import "SGPrefs.h"
+
+enum { kRate = 44100, kSlice = 512, kSeconds = 78 };
+static NSInteger sg_cross = 1, sg_key = 2;
+NSInteger SGInt(NSString *key, NSInteger fallback) {
+    if ([key isEqualToString:SGKeyStemCross]) return sg_cross;
+    if ([key isEqualToString:SGKeyStemKey]) return sg_key;
+    return fallback;
+}
+BOOL SGHidden(NSString *key) { return NO; }
+BOOL SGStagePartsApart(void) { return YES; }
+
+typedef struct { double bpm, first, tone; } Song;
+static const Song kSongs[3] = {{120, 0.31, 1000}, {126.5, 1.24, 2000}, {98, 0.12, 3000}};
+static float *sg_sound[3];
+
+// Kick, snare and hat, and a short tone of its own on each beat, twice as loud on the first of a bar.
+static void make(int s) {
+    long n = 200L * kRate;
+    float *o = sg_sound[s] = calloc((size_t)n, sizeof(float));
+    double beat = 60 / kSongs[s].bpm;
+    srand(s + 1);
+    for (long b = 0; kSongs[s].first + b * beat < 199; b++) {
+        long at = lround((kSongs[s].first + b * beat) * kRate);
+        for (long i = 0; i < kRate / 5; i++) {
+            double t = i / (double)kRate, noise = rand() / (double)RAND_MAX * 2 - 1;
+            if (b % 2 == 0) o[at + i] += 0.35 * exp(-t / 0.05) * sin(2 * M_PI * (50 * t + 1.2 * (1 - exp(-t / 0.02))));
+            else o[at + i] += 0.14 * exp(-t / 0.04) * noise;
+            o[at + i] += 0.04 * exp(-t / 0.008) * noise;
+            if (t < 0.03) o[at + i] += (b % 4 == 0 ? 0.24 : 0.12) * sin(2 * M_PI * kSongs[s].tone * t);
+            o[at + i] += 0.02 * sin(2 * M_PI * 110 * pow(2, (b / 4 % 4) * 5 / 12.0) * t);
+        }
+    }
+}
+
+static double now(void) {
+    static mach_timebase_info_data_t base;
+    if (!base.denom) mach_timebase_info(&base);
+    return mach_absolute_time() * (double)base.numer / base.denom / 1e9;
+}
+
+@interface Shares : SGSingSeparator
+@end
+@implementation Shares {
+    float *_left, *_right;
+}
+- (int)stems { return kSGSingMostStems; }
+- (BOOL)separateLeft:(const float *)left right:(const float *)right vocalsLeft:(float *)l vocalsRight:(float *)r error:(NSError **)error {
+    if (!_left) _left = malloc(kSGSingWindowFrames * 4), _right = malloc(kSGSingWindowFrames * 4);
+    memcpy(_left, left, kSGSingWindowFrames * 4);
+    memcpy(_right, right, kSGSingWindowFrames * 4);
+    for (int i = 0; i < kSGSingWindowFrames; i++) l[i] = left[i] * 0.1f, r[i] = right[i] * 0.1f;
+    usleep(300000);
+    return YES;
+}
+- (void)readStem:(int)stem left:(float *)left right:(float *)right {
+    float share = stem == 1 ? 0.4f : 0.2f;
+    for (int i = 0; i < kSGSingWindowFrames; i++) left[i] = _left[i] * share, right[i] = _right[i] * share;
+}
+@end
+
+static atomic_int sg_track, sg_next = -1;
+static atomic_ulong sg_place;
+static double sg_decoded = kRate;
+static OSStatus pull(void *context, UInt32 frames, float *left, float *right, UInt32 *sounding) {
+    int track = atomic_load(&sg_track);
+    unsigned long at = atomic_load(&sg_place);
+    UInt32 i = 0;
+    for (; i < frames && (double)at < sg_decoded; i++, at++) left[i] = right[i] = sg_sound[track][at];
+    if (sounding) *sounding = i;
+    for (; i < frames; i++) left[i] = right[i] = 0;
+    atomic_store(&sg_place, at);
+    return noErr;
+}
+
+static SGSingEngine *sg_engine;
+static float *sg_out;
+static atomic_bool sg_done;
+static void *play(void *context) {
+    float left[kSlice], right[kSlice];
+    double began = now();
+    for (long b = 0; b * kSlice < (long)kSeconds * kRate; b++) {
+        while (now() - began < b * kSlice / (double)kRate) usleep(1000);
+        int next = atomic_exchange(&sg_next, -1);
+        if (next >= 0) {
+            atomic_store(&sg_track, next);
+            atomic_store(&sg_place, 0);
+            sg_decoded = kRate / 2.0;
+        }
+        sg_decoded = fmin(sg_decoded + kSlice * 6.0, atomic_load(&sg_place) + 20.0 * kRate);
+        SGSingEngineRender(sg_engine, kSlice, left, right, pull, NULL);
+        memcpy(sg_out + b * kSlice, left, sizeof left);
+    }
+    atomic_store(&sg_done, true);
+    return NULL;
+}
+
+static void after(double seconds, void (^does)(void)) {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(seconds * NSEC_PER_SEC)), dispatch_get_main_queue(), does);
+}
+
+static void skipTo(int track) {
+    printf("asked for song %d: ready to go over %d, it does %d\n", track, SGSingMashupCanCross(), SGSingMashupLeave());
+    SGSingEngineFlush(sg_engine);
+    SGSingEngineSetLeadCap(sg_engine, 0);
+    after(0.7, ^{ atomic_store(&sg_next, track); });
+    after(0.8, ^{
+        SGSingMashupSongBegan(SGSingEngineWhere(sg_engine).written, [NSString stringWithFormat:@"song %d", track]);
+        SGSingEngineLanded(sg_engine, atomic_load(&sg_place) / (double)kRate);
+        SGSingEngineSetLeadCap(sg_engine, INFINITY);
+    });
+}
+
+// How loud a tone is in 30 ms from `at`.
+static double tone(long at, double hertz) {
+    double a = 0, b = 0;
+    int n = kRate * 3 / 100;
+    for (int i = 0; i < n; i++) a += sg_out[at + i] * cos(2 * M_PI * hertz * i / kRate), b += sg_out[at + i] * sin(2 * M_PI * hertz * i / kRate);
+    return 2 * hypot(a, b) / n;
+}
+
+typedef struct { double at, loud; } Hit;
+static int hits(double hertz, double from, double to, Hit *into) {
+    int count = 0;
+    double last = 0, before = 0;
+    for (double t = from; t < to; t += 0.002) {
+        double loud = tone((long)(t * kRate), hertz), next = tone((long)((t + 0.002) * kRate), hertz);
+        if (loud > 0.008 && loud >= before && loud > next && t - last > 0.15) into[count++] = (Hit){t, loud}, last = t;
+        before = loud;
+    }
+    return count;
+}
+
+int main(void) {
+    @autoreleasepool {
+        setvbuf(stdout, NULL, _IOLBF, 0);
+        for (int s = 0; s < 3; s++) make(s);
+        sg_out = calloc((size_t)(kSeconds + 1) * kRate, sizeof(float));
+        sg_engine = SGSingEngineCreate();
+        SGSingEngineSetSeparator(sg_engine, [[Shares alloc] initWithModel:nil]);
+        SGSingEngineSetLevel(sg_engine, 1);
+        SGSingEngineSetHold(sg_engine, true);
+        SGSingEngineSetOn(sg_engine, true);
+        SGSingMashupStart(sg_engine, @"song 0");
+        pthread_t thread;
+        pthread_create(&thread, NULL, play, NULL);
+        after(17.3, ^{ skipTo(1); });
+        after(47, ^{ skipTo(2); });
+        // A part given back by hand in the second mix.
+        after(60, ^{
+            printf("phase %ld, parts from the old one: %d %d %d %d\n", (long)SGSingMashupPhase(), SGSingMashupFromBase(0), SGSingMashupFromBase(1), SGSingMashupFromBase(2), SGSingMashupFromBase(3));
+            SGSingMashupSetFromBase(SGSingMixDrums, YES);
+        });
+        after(72, ^{ SGSingMashupFinish(); });
+        while (!atomic_load(&sg_done)) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
+        int bad = 0;
+        // Silence: nothing at all for longer than a beat of the slowest and a little.
+        long quiet = 0, longest = 0, where = 0;
+        for (long i = 4 * kRate; i < (kSeconds - 1L) * kRate; i++) {
+            quiet = fabsf(sg_out[i]) < 1e-4f ? quiet + 1 : 0;
+            if (quiet > longest) longest = quiet, where = i;
+        }
+        printf("longest silence %.3f s, ending at %.2f s\n", longest / (double)kRate, where / (double)kRate);
+        bad += longest > kRate * 0.45;
+        static Hit one[600], two[600];
+        const double spans[2][2] = {{17, 45}, {47, 77}};
+        for (int c = 0; c < 2; c++) {
+            int a = hits(kSongs[c].tone, spans[c][0], spans[c][1], one), b = hits(kSongs[c + 1].tone, spans[c][0], spans[c][1], two);
+            printf("going over %d: the old song's beats:", c);
+            for (int i = 0; i < a; i++) printf(" %.3f%s", one[i].at, i && one[i].loud > 1.5 * one[i - 1].loud ? "*" : "");
+            printf("\nthe new one's:");
+            for (int i = 0; i < b; i++) printf(" %.3f/%.3f", two[i].at, two[i].loud);
+            // The new one's beats beside the old one's while both are there.
+            double worst = 0;
+            int both = 0;
+            for (int i = 0; i < b; i++) {
+                double near = 9;
+                for (int k = 0; k < a; k++) if (fabs(one[k].at - two[i].at) < fabs(near)) near = one[k].at - two[i].at;
+                if (fabs(near) < 0.2) worst = fmax(worst, fabs(near)), both++;
+            }
+            printf("\n%d beats of both, %.0f ms apart at most\n", both, worst * 1000);
+            bad += both < 6 || worst > 0.025;
+        }
+        printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);
+        return bad != 0;
+    }
+}

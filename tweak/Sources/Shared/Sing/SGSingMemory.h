@@ -23,6 +23,8 @@ void SGSingMemoryFree(SGSingMemory *memory);
 void SGSingMemoryClear(SGSingMemory *memory);
 bool SGSingMemoryEmpty(const SGSingMemory *memory);
 size_t SGSingMemoryBytes(const SGSingMemory *memory);
+// The stems of what is kept.
+int SGSingMemoryStems(const SGSingMemory *memory);
 // Lets go of all but the last `frames` of the stretch being kept: the songs before the one that plays.
 void SGSingMemoryKeepLast(SGSingMemory *memory, uint64_t frames);
 

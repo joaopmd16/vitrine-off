@@ -60,6 +60,8 @@ UIViewController *SGLicensesPage(void) {
     SGModRow *voice = SGLinkRow(@"Karaoke's voice model", @"Mel-Band RoFormer · MIT License", @"https://huggingface.co/My-Name-Is-Jeff/vitrine-sing");
     SGModRow *lightVoice = SGLinkRow(@"Karaoke's light voice model", @"Mini-BS-RoFormer-18M · MIT License",
                                      @"https://huggingface.co/HiDolen/Mini-BS-RoFormer-18M");
+    // Inside the app's bundle where the build made it (scripts/beat-model.py).
+    SGModRow *beat = SGLinkRow(@"The stem mode's beat model", @"Beat This! · MIT License", @"https://github.com/CPJKU/beat_this");
     SGModRow *stemsVoice = SGLinkRow(@"Karaoke's instruments model", @"SCNet · MIT License", @"https://github.com/starrytong/SCNet");
     SGModRow *match = SGLinkRow(@"Vitrine DJ's match file", @"Embeat Track2Vec · MIT License", @"https://github.com/gdstudio-org/Embeat");
     SGModRow *cmu = SGLinkRow(@"CMU Pronouncing Dictionary", @"Highlight rhymes · BSD License", @"https://github.com/cmusphinx/cmudict");
@@ -93,6 +95,10 @@ UIViewController *SGLicensesPage(void) {
                                             @"Core ML export, the Instruments model Karaoke downloads: Vitrine, in float16, from "
                                             @"https://huggingface.co/My-Name-Is-Jeff/vitrine-sing.\n\n"
                                             @"Copyright (c) 2024 starrytong\n\n" stringByAppendingString:kMIT]),
+        SGNotedSection(nil, @[beat], [@"Beat This! by Francesco Foscarin, Jan Schlüter and Gerhard Widmer (ISMIR 2024), code and weights.\n"
+                                      @"Core ML export: Vitrine, with 8-bit weights, from the ONNX export in https://github.com/mosynthkey/beat_this_cpp "
+                                      @"(MIT, Copyright (c) 2025 Masaki Ono / Melissa Audio).\n\n"
+                                      @"Copyright (c) 2024 Institute of Computational Perception, JKU Linz, Austria\n\n" stringByAppendingString:kMIT]),
         SGNotedSection(nil, @[match], [@"Track2Vec by GD Studio, https://huggingface.co/GD-Studio/embeat-track2vec, whose README puts the code and the "
                                        @"weights under the MIT License.\n"
                                        @"The two files Vitrine DJ downloads: Vitrine, from its song vectors, rounded and packed.\n\n"

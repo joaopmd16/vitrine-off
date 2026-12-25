@@ -56,15 +56,21 @@ typedef struct {
 @interface SGSingSeparator : NSObject
 // Nil `model` makes one that only does the STFT, for the harness.
 - (instancetype)initWithModel:(MLModel *)model;
+// Without a CPU copy yet (`model` nil), laid out for models like `like`.
+- (instancetype)initWithModel:(MLModel *)model like:(MLModel *)like;
 // The faster copy, already warm, and the name the log gives it; nil takes it away.
 - (void)setFastModel:(MLModel *)model named:(NSString *)name;
-// Another separator, of a voice model, that finds the vocals for this one of Instruments: each window's vocals are then its,
-// and the drums and the bass are looked for in what the vocals leave. Nil takes it away, and so does a window it fails.
-// From any thread; it is then this one's thread that uses it.
-- (void)setVoice:(SGSingSeparator *)voice;
-- (BOOL)hasVoice;
+- (BOOL)hasFast;
+// The CPU's copy, for one made without it.
+- (void)setModel:(MLModel *)model;
+// Another separator, of Instruments, that finds the drums and the bass for this one of a voice model, in what the vocals leave.
+// Nil takes it away, and so does a window it fails. From any thread; it is then this one's thread that uses it. It runs while
+// its parts are needed, and otherwise only where the Neural Engine has time to spare.
+- (void)setParts:(SGSingSeparator *)parts;
+- (void)setPartsNeeded:(BOOL)needed;
+- (BOOL)hasParts;
 - (SGSingSeparatorStats)stats;
-// The stems the model gives: 1, the vocals, or kSGSingMostStems.
+// The stems the next window will have: 1, the vocals, or kSGSingMostStems. Asked once before each, by the thread that separates.
 - (int)stems;
 // One prediction of silence on `model`, which Core ML spends allocating and specializing, so the first real window
 // does not; its time in seconds, or a negative number and `error` when the model failed or answered in a shape the

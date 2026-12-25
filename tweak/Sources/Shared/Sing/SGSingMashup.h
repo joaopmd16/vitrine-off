@@ -1,11 +1,15 @@
-// The mashup's engine side (SGSingMashup.m); Sing.x turns Karaoke on for it and asks Spotify for the next song. Main thread.
+// The stem mode's engine side (SGSingMashup.m); Sing.x turns Karaoke on for it and asks Spotify for the next song. Main thread, but
+// for SGSingMashupLeave.
 #import <Foundation/Foundation.h>
 #import "Sing.h"
 #import "SGSingMix.h"
 #import "SGSingEngine.h"
 
-// `ready` runs once the base is in: time for another song.
-void SGSingMashupStart(SGSingEngine *engine, void (^ready)(void));
+// `track` is the song that plays.
+void SGSingMashupStart(SGSingEngine *engine, NSString *track);
 void SGSingMashupStop(void);
 // Spotify reports another song, which begins at this position of the engine's.
-void SGSingMashupSongBegan(uint64_t position);
+void SGSingMashupSongBegan(uint64_t position, NSString *track);
+// A skip is about to go out: the last bars of this song play on until the next one is in. From any thread, before the sound held is
+// dropped. NO, and nothing done, where there is nothing to go over with.
+BOOL SGSingMashupLeave(void);

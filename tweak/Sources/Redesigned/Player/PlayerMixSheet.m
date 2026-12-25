@@ -360,6 +360,10 @@ typedef NS_ENUM(NSInteger, SGRMixAct) {
     UIView *_betaCard;               // Feature Beta's row at the foot
     UILabel *_betaTitle, *_betaNote;
     UISwitch *_betaToggle;
+    UIView *_runsLine;               // and under it, where the models run
+    UILabel *_runsTitle, *_runsNote;
+    UIButton *_runsPick;
+    NSArray *_runsShown;
     BOOL _beta;                      // what is shown is laid out for four parts
     UISelectionFeedbackGenerator *_feedback;
     UINotificationFeedbackGenerator *_warning;
@@ -511,6 +515,21 @@ typedef NS_ENUM(NSInteger, SGRMixAct) {
     _betaToggle.accessibilityHint = _betaNote.text;
     [_betaToggle addTarget:self action:@selector(betaToggled) forControlEvents:UIControlEventValueChanged];
     [_betaCard addSubview:_betaToggle];
+    _runsLine = [UIView new];
+    _runsLine.backgroundColor = capsuleFill();
+    [_betaCard addSubview:_runsLine];
+    _runsTitle = [UILabel new];
+    _runsTitle.text = SGL(@"Runs on");
+    _runsTitle.textColor = SGRPrimary();
+    _runsNote = [UILabel new];
+    _runsNote.textColor = SGRSecondary();
+    for (UILabel *label in @[_runsTitle, _runsNote]) {
+        label.numberOfLines = 0;
+        [_betaCard addSubview:label];
+    }
+    _runsPick = [UIButton buttonWithType:UIButtonTypeSystem];
+    _runsPick.showsMenuAsPrimaryAction = YES;
+    [_betaCard addSubview:_runsPick];
     [_scroll addSubview:_betaCard];
 }
 
@@ -623,8 +642,8 @@ static UIButtonConfiguration *look(NSString *title, UIColor *fill, UIColor *ink,
     _state.numberOfLines = SGAccessibilityTextSize() ? 2 : 1;
     _needTitle.font = SGRMonospacedDigitsFont(SGRFont(UIFontTextStyleSubheadline, UIFontWeightSemibold, UIContentSizeCategoryAccessibilityMedium));
     _needNote.font = SGRFont(UIFontTextStyleFootnote, UIFontWeightRegular, UIContentSizeCategoryAccessibilityMedium);
-    _betaTitle.font = SGRFont(UIFontTextStyleSubheadline, UIFontWeightSemibold, UIContentSizeCategoryAccessibilityMedium);
-    _betaNote.font = SGRFont(UIFontTextStyleFootnote, UIFontWeightRegular, UIContentSizeCategoryAccessibilityMedium);
+    _runsTitle.font = _betaTitle.font = SGRFont(UIFontTextStyleSubheadline, UIFontWeightSemibold, UIContentSizeCategoryAccessibilityMedium);
+    _runsNote.font = _betaNote.font = SGRFont(UIFontTextStyleFootnote, UIFontWeightRegular, UIContentSizeCategoryAccessibilityMedium);
     _reset.configuration = look(SGL(@"Reset"), nil, _lit, SGRGrid);
     for (SGRMixFader *fader in _faders) [fader setFonts];
     _chipsShown = nil;
@@ -639,12 +658,20 @@ static UIButtonConfiguration *look(NSString *title, UIColor *fill, UIColor *ink,
     CGSize room = CGSizeMake(words, CGFLOAT_MAX);
     CGFloat title = ceil([_betaTitle sizeThatFits:room].height), note = ceil([_betaNote sizeThatFits:room].height);
     CGFloat height = MAX(title + 2 + note, toggle.height) + 2 * kGap;
-    if (!place) return height;
-    _betaCard.frame = CGRectMake(x, y, width, height);
+    // Where the models run: the choice at the right, what comes of it under the title, across.
+    CGFloat pick = MIN(ceil([_runsPick sizeThatFits:CGSizeMake(CGFLOAT_MAX, kTouch)].width), width * 0.6), wide = MAX(1, width - 2 * SGRSideMargin);
+    CGFloat says = _runsNote.text.length ? ceil([_runsNote sizeThatFits:CGSizeMake(wide, CGFLOAT_MAX)].height) : 0;
+    CGFloat runs = kTouch + (says ? says + kGap : 0);
+    if (!place) return height + runs;
+    _betaCard.frame = CGRectMake(x, y, width, height + runs);
+    _runsLine.frame = CGRectMake(SGRSideMargin, height, wide, 1 / MAX(1, self.traitCollection.displayScale));
+    _runsPick.frame = CGRectMake(width - pick - SGRSideMargin + SGRGrid, height, pick, kTouch);
+    _runsTitle.frame = CGRectMake(SGRSideMargin, height, MAX(1, width - pick - 2 * SGRSideMargin), kTouch);
+    _runsNote.frame = CGRectMake(SGRSideMargin, height + kTouch - 4, wide, says);
     _betaTitle.frame = CGRectMake(SGRSideMargin, (height - title - 2 - note) / 2, words, title);
     _betaNote.frame = CGRectMake(SGRSideMargin, CGRectGetMaxY(_betaTitle.frame) + 2, words, note);
     _betaToggle.frame = CGRectMake(width - SGRSideMargin - toggle.width, (height - toggle.height) / 2, toggle.width, toggle.height);
-    return height;
+    return height + runs;
 }
 
 // Lays the card out in `room`, or only measures it with `place` NO; the height of all of it. With no height in `room` the
@@ -801,6 +828,7 @@ static BOOL untouched(void) {
     }
     if (_betaToggle.on != beta) [_betaToggle setOn:beta animated:live];
     if (_betaToggle.enabled != can) _betaToggle.enabled = can;
+    [self showRuns];
     [self forgetSolo];
     [self listen:_shown && on && model];
     NSString *state = SGL(SGSingStatusText());
@@ -823,6 +851,47 @@ static BOOL untouched(void) {
     BOOL changed = can && !untouched();
     if (_reset.enabled != changed) _reset.enabled = changed;
     SGRPlayerMixRefreshSliders();   // the player's, seen over the card
+}
+
+// Automatic, the CPU or the Neural Engine, and a line for each model with where it runs now.
+- (void)showRuns {
+    NSString *where = SGSingWhereText() ?: @"";
+    NSArray *shown = @[SGSingRunsOnName(), where, @(SGSingCanRetry()), _lit, buttonFont()];
+    if ([shown isEqualToArray:_runsShown]) return;
+    _runsShown = shown;
+    if (![_runsNote.text ?: @"" isEqualToString:where]) {
+        _runsNote.text = where;
+        [self.view setNeedsLayout];
+    }
+    UIButtonConfiguration *config = look(SGL(SGSingRunsOnName()), nil, _lit, SGRGrid);
+    config.image = [UIImage systemImageNamed:@"chevron.up.chevron.down" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:10 weight:UIImageSymbolWeightSemibold]];
+    config.imagePlacement = NSDirectionalRectEdgeTrailing;
+    config.imagePadding = 5;
+    _runsPick.configuration = config;
+    _runsPick.accessibilityLabel = _runsTitle.text;
+    _runsPick.accessibilityValue = SGL(SGSingRunsOnName());
+    NSArray<NSString *> *notes = @[SGL(@"Both: the CPU starts, and the Neural Engine takes over once it is ready"), SGL(@"Slower and warmer, and a little less memory"),
+                                   SGL(@"Only the fastest: the song plays as it is until it is ready")];
+    NSMutableArray<UIMenuElement *> *actions = [NSMutableArray array];
+    // The Neural Engine before the CPU, which few want.
+    for (NSNumber *choice in @[@0, @2, @1]) {
+        NSUInteger index = choice.unsignedIntegerValue;
+        NSString *name = SGSingComputeUnitNames()[index];
+        UIAction *action = [UIAction actionWithTitle:SGL(name) image:nil identifier:nil handler:^(UIAction *chosen) {
+            if (SGInt(SGKeySingComputeUnits, 0) != (NSInteger)index) SGSetInt(SGKeySingComputeUnits, (NSInteger)index);
+            SGSingComputeUnitsChanged();
+        }];
+        action.subtitle = notes[index];
+        action.state = [name isEqualToString:SGSingRunsOnName()] ? UIMenuElementStateOn : UIMenuElementStateOff;
+        [actions addObject:action];
+    }
+    if (SGSingCanRetry()) {
+        [actions addObject:[UIAction actionWithTitle:SGL(@"Try again") image:[UIImage systemImageNamed:@"arrow.clockwise"] identifier:nil handler:^(UIAction *chosen) {
+            SGSingComputeUnitsChanged();
+        }]];
+    }
+    _runsPick.menu = [UIMenu menuWithChildren:actions];
+    [self.view setNeedsLayout];
 }
 
 - (void)fade:(UIView *)view to:(CGFloat)alpha {

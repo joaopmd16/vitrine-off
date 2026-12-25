@@ -248,6 +248,21 @@ OUT_ABS="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
 rm -rf "$PATCH"
 echo "    $ADDON_DEB"
 
+# The model that hears the beat for the stem mode (scripts/beat-model.py makes it, on its own as it needs PyTorch). Without it
+# the tweak hears the beat by itself, less surely (Shared/Sing/SGSingBeatModel.m).
+BEAT_MODEL="$ROOT/out/VitrineBeat.mlmodelc"
+if [ -d "$BEAT_MODEL" ]; then
+  echo "==> adding the beat model"
+  PATCH="$(mktemp -d)"
+  mkdir -p "$PATCH/$APP_DIR"
+  cp -R "$BEAT_MODEL" "$PATCH/${APP_DIR}VitrineBeat.mlmodelc"
+  OUT_ABS="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
+  (cd "$PATCH" && zip -q -r "$OUT_ABS" "${APP_DIR}VitrineBeat.mlmodelc")
+  rm -rf "$PATCH"
+else
+  echo "==> no out/VitrineBeat.mlmodelc: the stem mode hears the beat without it (scripts/beat-model.py)"
+fi
+
 if [ -n "${EXT_DIR:-}" ]; then
   echo "==> adding the Live Activity intents to Spotify's App Intents metadata"
   "$ROOT/scripts/merge-appintents.py" "$OUT" "$APP_DIR" "$EXT_DIR/app/Metadata.appintents"

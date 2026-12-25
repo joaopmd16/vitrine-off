@@ -137,6 +137,24 @@ void SGSingEngineMashFrom(SGSingEngine *engine, uint64_t position);
 // The loop to play, NULL for none. It stays the caller's, who keeps it while SGSingEngineUsesBase says so, and a second more.
 void SGSingEngineSetBase(SGSingEngine *engine, const SGSingBase *base);
 bool SGSingEngineUsesBase(SGSingEngine *engine, const SGSingBase *base);
+// The beats a change of parts waits for: 4 for the next bar, 1 for the next beat, 0 for none.
+void SGSingEngineSetMashSnap(SGSingEngine *engine, unsigned beats);
+// From one song to the next with no silence. With the song's own last bars set as the base (its `beat` where they begin, at
+// the song's tempo) and this armed, the next flush lets them go round from the frame that was playing, while the new song
+// loads and waits. SetSteps then hands over loops of the same bars on their way to its tempo, the last of them the base for
+// the new song, which comes in at one of its bars as one of its own begins. A second flush, or 40 s, ends it.
+enum { kSGSingMostSteps = 4 };
+typedef enum { kSGSingTailNone, kSGSingTailPlays, kSGSingTailJoined } SGSingTailState;
+void SGSingEngineArmTail(SGSingEngine *engine);
+SGSingTailState SGSingEngineTail(SGSingEngine *engine);
+void SGSingEngineSetSteps(SGSingEngine *engine, const SGSingBase *const *steps, unsigned count);
+// The vocals of a tail are heard once, and are silent as it goes round again, until this.
+void SGSingEngineLoopSings(SGSingEngine *engine);
+// The generation that began with the last landing (SGSingEngineLanded).
+unsigned SGSingEngineLandedIn(SGSingEngine *engine);
+// Whether what is heard needs the drums and the bass apart: what was kept without them is then not taken from the memory. Where
+// they are not told apart, the instruments are one part, as loud as the loudest of them is asked for.
+void SGSingEngineSetPartsNeeded(SGSingEngine *engine, bool needed);
 // Where the rings are: positions count frames of Spotify's sound since the engine was made, from `base` on in this `generation`.
 typedef struct { unsigned generation; uint64_t base, written, ready, played; } SGSingEnginePlace;
 SGSingEnginePlace SGSingEngineWhere(SGSingEngine *engine);

@@ -182,7 +182,7 @@ NSString *SGSingModelInUseSizeText(void) {
 }
 
 NSArray<NSString *> *SGSingComputeUnitNames(void) {
-    return @[@"Automatic", @"CPU only"];
+    return @[@"Automatic", @"CPU only", @"Neural Engine"];
 }
 
 BOOL SGSingOSSupported(void) {

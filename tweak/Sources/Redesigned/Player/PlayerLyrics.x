@@ -311,14 +311,15 @@ static void clipTitle(UIView *element, CGFloat width) {
 
 // The mix's slider in the title row, between the title and the buttons after it, while the lyrics are away: beside them it
 // is in their bottom row (SGRKaraokeView). It lies on the unit's view, in no stack of Spotify's, and the title fades out before it.
-static const CGFloat kMixShare = 0.32, kMixMost = 132, kMixGap = 12, kTitleLeast = 90;
+static const CGFloat kMixShare = 0.30, kMixMost = 116, kMixGap = 12, kTitleLeast = 90;
 static char kMixKey;
 
 // Where the slider begins, in the unit's coordinates, or CGFLOAT_MAX with none shown.
 static CGFloat placeMix(UIView *info) {
     SGRMixSlider *mix = objc_getAssociatedObject(info, &kMixKey);
     UIView *title = sg_titleElement;
-    BOOL wanted = !sg_open && !sg_clean && title && SGRPlayerMixShown() && [SGURIString(SGPlayerState().track.URI) hasPrefix:@"spotify:track:"];
+    // In the stem mode the discs say what is heard.
+    BOOL wanted = !sg_open && !sg_clean && title && SGRPlayerMixShown() && SGSingMashupNow() == SGSingMashupOff && [SGURIString(SGPlayerState().track.URI) hasPrefix:@"spotify:track:"];
     CGFloat titleLeft = 0, trailing = 0, width = 0;
     if (wanted) {
         titleLeft = CGRectGetMinX(untransformed(title, info));
@@ -775,6 +776,8 @@ static void setOpen(BOOL open, BOOL animated) {
     sg_open = open;
     syncAwake();
     SGRPlayerLyricsChanged();
+    // The discs go before the lyrics take the cover, and come back once it is there again.
+    if (open) SGRPlayerStemsLayout(host);
 
     if (!open && (!animated || !l.ok)) {
         // There is no cover geometry to animate to during a DJ voice.
@@ -787,6 +790,7 @@ static void setOpen(BOOL open, BOOL animated) {
             placeTitleRow((SGRLyricsLayout){0});
             sg_floating.viewIfLoaded.alpha = 1;
         }];
+        SGRPlayerStemsLayout(host);
         sg_moving = NO;
         [sg_rest invalidate];
         sg_rest = nil;
@@ -845,6 +849,7 @@ static void setOpen(BOOL open, BOOL animated) {
         if (open) return;
         [overlay restoreCoverList];
         [overlay removeFromSuperview];
+        SGRPlayerStemsLayout(host);
     };
 
     if (!animated) {
@@ -882,8 +887,8 @@ void SGRPlayerToggleLyrics(void) {
 
 #pragma mark - the eye
 
-// The eye in the header (PlayerHeader.x) clears the player for a screenshot: the picture, the names and the lines stay
-// where they are, and every button, bar and slider goes, the eye with them. A tap anywhere brings it all back and does
+// Clean screen in the ⋯ (PlayerMenu.m) clears the player for a screenshot: the picture, the names and the lines stay
+// where they are, and every button, bar and slider goes. A tap anywhere brings it all back and does
 // nothing else. The song's end, a pause and the next song leave it as it is; closing the player ends it.
 static NSHashTable<UIView *> *sg_cleared;
 
@@ -955,6 +960,7 @@ void SGRPlayerSetClean(BOOL clean, BOOL animated) {
     };
     if (animated) SGRAnimate(clean ? SGRMotionFade : SGRMotionRespond, fade, nil);
     else fade();
+    SGRPlayerStemsLayout(host);
     if (!clean) {
         [sg_cleared removeAllObjects];
         restartRest();
@@ -1032,6 +1038,7 @@ static void replace(void) {
         SGLog(@"redesign player: the lyrics have the player's view %.0fx%.0f", host.bounds.size.width, host.bounds.size.height);
     }
     replace();
+    SGRPlayerStemsLayout(host);
 }
 
 // When Keep lyrics open is on, preserve the open lyrics stage across minimize/reopen;
@@ -1287,7 +1294,10 @@ static SGRPlayerLyricsWatcher *sg_watcher;
         restartRest();
     }];
     [NSNotificationCenter.defaultCenter addObserverForName:SGRPlayerMixShownDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {
-        onMain(^{ replace(); });
+        onMain(^{
+            replace();
+            [sg_header.viewIfLoaded setNeedsLayout];
+        });
     }];
     // VoiceOver keeps the controls up: turned on, it brings them back.
     [NSNotificationCenter.defaultCenter addObserverForName:UIAccessibilityVoiceOverStatusDidChangeNotification object:nil queue:nil usingBlock:^(NSNotification *note) {

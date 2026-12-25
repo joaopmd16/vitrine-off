@@ -38,6 +38,9 @@ void SGRSetNowPlayingArtwork(UIImage *image, NSString *trackURI, SGRArtworkQuali
 // animated:]: the same identity is the same picture) are filled when asked for. Until the playing
 // track's own picture is in, this is the last one.
 UIImage *SGRNowPlayingArtwork(NSString **trackURI, NSString **identity);
+// The picture any track names, fetched or from the store of those fetched; nil without one. `done` runs on main, at once where there
+// is nothing to fetch.
+void SGRTrackArtwork(id track, void (^done)(UIImage *image));
 
 #pragma mark - the player's open and close
 

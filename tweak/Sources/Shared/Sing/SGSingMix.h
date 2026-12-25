@@ -35,12 +35,13 @@ void SGSingMixSetBeta(BOOL on);
 // Once, at launch: a mix made while four parts were all there was goes to two.
 void SGSingMixMoveToTwoParts(void);
 
-// The mashup's parts (Sing.h's SGSingMashupNow): each from the base or from the song that plays. A change is heard as the next
-// bar begins, and until then the part has not settled. The drums and the bass are parts of their own only where the
-// Instruments model gathered the base. Solo: the one part heard, at once, wherever it is from; -1 for all of them.
+// The parts while two songs are there (Sing.h's SGSingStemMixed): each from the old song, the base, or from the one that plays. A
+// change is heard at the next bar, or as SGKeyStemSwap says, and until then the part has not settled. The drums and the bass are
+// parts of their own only with the Instruments model. Solo: the one part heard, at once, wherever it is from; -1 for all.
 BOOL SGSingMashupHasPart(SGSingMixPart part);
 BOOL SGSingMashupFromBase(SGSingMixPart part);
 void SGSingMashupSetFromBase(SGSingMixPart part, BOOL fromBase);
+void SGSingMashupShuffle(void);   // another mix, with something of each
 BOOL SGSingMashupSettled(SGSingMixPart part);
 void SGSingMashupSolo(NSInteger part);
 

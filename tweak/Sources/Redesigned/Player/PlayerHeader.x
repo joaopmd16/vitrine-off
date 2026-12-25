@@ -115,10 +115,8 @@ static void glassInside(UIViewController *unit, NSArray<NSArray<NSString *> *> *
     }
 }
 
-// The eye beside the ⋯, a circle as its two neighbors are: it clears the player for a screenshot (SGRPlayerSetClean). It
-// lies on the unit's view, in no stack of Spotify's, and the playlist's name fades out before it.
-static char kEyeKey, kEyeGlassKey;
-static const CGFloat kEyeGap = 6, kNameFade = 16;
+static char kMashupGlassKey;
+static const CGFloat kMashupGap = 6, kNameFade = 16;
 
 // The name shown from `from` to `to` of its own width, faded out at an end that is cut.
 static void clipName(UIView *name, CGFloat from, CGFloat to) {
@@ -147,7 +145,8 @@ static void clipName(UIView *name, CGFloat from, CGFloat to) {
     [CATransaction commit];
 }
 
-// Beside the down arrow, as the eye is beside the ⋯: the mashup. Its left end of the name's room, or 0 with no button.
+// Beside the down arrow, a circle as it is: the stem mode. It lies on the unit's view, in no stack of Spotify's, and the
+// playlist's name fades out before it. The left end of the name's room, or 0 with no button.
 static char kMashupKey;
 static CGFloat placeMashup(UIView *host) {
     UIView *close = SGRFindByIdentifier(host, @"now-playing-minimize-button", &kCloseKey) ?: SGRFindByIdentifier(host, @"mobile-nowplaying-close-button", &kCloseKey);
@@ -163,51 +162,37 @@ static CGFloat placeMashup(UIView *host) {
         pressFrom(button, NO);
     }
     button.hidden = NO;
-    CGRect frame = CGRectOffset(SGFrameIn(close, host), SGRGlassCircleSize + kEyeGap, 0);
+    CGRect frame = CGRectOffset(SGFrameIn(close, host), SGRGlassCircleSize + kMashupGap, 0);
     if (!CGRectEqualToRect(button.frame, frame)) button.frame = frame;
     UIView *circle = SGRGlassInside(button, &kGlassKey, SGRGlassCircleSize);
-    SGRDarkenGlass(circle, &kEyeGlassKey, SGRGlassCircleSize / 2, SGRBarDim);
+    SGRDarkenGlass(circle, &kMashupGlassKey, SGRGlassCircleSize / 2, SGRBarDim);
     return CGRectGetMaxX(frame) - (frame.size.width - SGRGlassCircleSize) / 2 + SGRGrid;
 }
 
-static void placeEye(UIView *host) {
+static void placeBeside(UIView *host) {
     UIView *more = SGRFindByIdentifier(host, @"Context menu", &kMoreKey);
     if (!more || more.bounds.size.width < 1) return;
     CGRect beside = SGFrameIn(more, host);
     // Not in a row too narrow for a third button, nor in one laid out from right to left, where the ⋯ is at the other end.
     if (host.bounds.size.width < 300 || CGRectGetMidX(beside) < CGRectGetMidX(host.bounds)) return;
-    SGRGlyphButton *eye = objc_getAssociatedObject(host, &kEyeKey);
-    if (!eye) {
-        eye = [SGRGlyphButton buttonWithSymbol:@"eye" pointSize:17 title:SGL(@"Hide the controls")];
-        eye.glyph.tintColor = UIColor.whiteColor;
-        eye.onTap = ^{ SGRPlayerSetClean(YES, YES); };
-        objc_setAssociatedObject(host, &kEyeKey, eye, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        [host addSubview:eye];
-        pressFrom(eye, NO);
-    }
-    CGRect frame = CGRectOffset(beside, -(SGRGlassCircleSize + kEyeGap), 0);
-    if (!CGRectEqualToRect(eye.frame, frame)) eye.frame = frame;
-    UIView *circle = SGRGlassInside(eye, &kGlassKey, SGRGlassCircleSize);
-    SGRDarkenGlass(circle, &kEyeGlassKey, SGRGlassCircleSize / 2, SGRBarDim);
     // What the row has between its two buttons is the name: the view that holds it and not the ⋯.
     UIView *between = nil;
     for (UIView *row = more; row && row != host && !between; row = row.superview) {
         for (UIView *view in row.superview.subviews) {
-            if (view == row || view == eye || view == objc_getAssociatedObject(host, &kMashupKey) || view.hidden || view.bounds.size.width < 1) continue;
+            if (view == row || view == objc_getAssociatedObject(host, &kMashupKey) || view.hidden || view.bounds.size.width < 1) continue;
             CGRect at = SGFrameIn(view, host);
             if (CGRectContainsPoint(at, CGPointMake(CGRectGetMidX(host.bounds), CGRectGetMidY(beside)))) between = view;
         }
     }
     CGFloat from = placeMashup(host);
     if (!between || [more isDescendantOfView:between]) return;
-    CGFloat left = CGRectGetMinX(SGFrameIn(between, host));
-    clipName(between, from - left, CGRectGetMinX(frame) + (frame.size.width - SGRGlassCircleSize) / 2 - SGRGrid - left);
+    clipName(between, from - CGRectGetMinX(SGFrameIn(between, host)), CGFLOAT_MAX);
 }
 
 static void glassHeader(UIViewController *unit, void (*watchMenu)(UIView *)) {
     static const void *keys[] = {&kCloseKey, &kMoreKey};
     glassInside(unit, @[@[@"now-playing-minimize-button", @"mobile-nowplaying-close-button"], @[@"Context menu"]], keys, watchMenu);
-    if (unit.viewIfLoaded) placeEye(unit.viewIfLoaded);
+    if (unit.viewIfLoaded) placeBeside(unit.viewIfLoaded);
 }
 
 %hook _TtC20NowPlaying_ModesImpl18HeaderElementsUnit

@@ -37,7 +37,23 @@ static const float kAsSungCatch = 0.08f;
 static char kPanelGlassKey, kLevelGlassKey;
 
 BOOL SGRPlayerMixShown(void) {
-    return SGEnabled(SGRKeyPlayerMix) && SGSingOSSupported();
+    return SGEnabled(SGRKeyPlayerMix) && SGSingOSSupported() && SGEnabled(SGKeyStemMode);
+}
+
+BOOL SGRPlayerStemMode(void) {
+    return SGEnabled(SGKeyStemMode);
+}
+
+void SGRPlayerSetStemMode(BOOL on) {
+    if (on == SGEnabled(SGKeyStemMode)) return;
+    if (!on) {
+        SGRPlayerStemsTurn(NO);
+        SGSetSingOn(NO);
+        SGRPlayerMixPutSliderAway();
+    }
+    SGSetEnabled(SGKeyStemMode, on);
+    [NSNotificationCenter.defaultCenter postNotificationName:SGRPlayerMixShownDidChangeNotification object:nil];
+    [NSNotificationCenter.defaultCenter postNotificationName:SGSingButtonDidChangeNotification object:nil];
 }
 
 #pragma mark - where the slider stands

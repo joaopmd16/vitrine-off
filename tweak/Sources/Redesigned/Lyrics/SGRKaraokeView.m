@@ -48,7 +48,7 @@ static const CGFloat kCreditSize = 12, kCreditGap = 12, kCreditSlop = 8;
 // mic's across from it, so it is drawn smaller to weigh the same: 14 pt is about the mic's 17 pt in area.
 static const CGFloat kExtrasSide = 44, kExtrasBottom = 12, kExtrasGlyph = 14, kShareGlyph = 17;
 static char kExtrasGlassKey;
-static const CGFloat kMixGap = 18, kMixWidest = 260, kMixLeast = 130;
+static const CGFloat kMixGap = 18, kMixWidest = 208, kMixLeast = 120;
 static const NSTimeInterval kRestyleFade = 0.3;   // the lines crossfading to a new style
 static const NSTimeInterval kReducedMove = 0.45;   // the stack moving on under Reduce Motion, unstaggered and undamped
 static const NSTimeInterval kBrowseHold = 3;   // after scrolling by hand, how long until it follows the song again

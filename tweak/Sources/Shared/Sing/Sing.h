@@ -63,9 +63,8 @@ static inline BOOL SGSingFollowsLyrics(void) {
 // Keeps the model through iOS's memory warnings, which otherwise let it go and stop Karaoke until the next song.
 // Off until switched on: with it on, iOS may close Spotify instead.
 #define SGKeySingIgnoreMemory @"spotifyglass.sing.ignoreMemory"
-// Where the model runs: an index into SGSingComputeUnitNames(), Automatic (0: a Neural Engine copy beside the CPU's,
-// where the iPhone has a Neural Engine) unless CPU only (1) is chosen. The GPU, Neural Engine and GPU and Neural Engine
-// stored before (2-4), and the earlier key's every value, are Automatic now, carried over at launch.
+// Where the models run: an index into SGSingComputeUnitNames(). Automatic (0) is the Neural Engine, with the CPU while it is
+// prepared; CPU only (1); or the Neural Engine only (2), where the song plays as it is until it is prepared.
 #define SGKeySingComputeUnits @"spotifyglass.sing.runsOn"
 #define SGKeySingComputeUnitsBefore @"spotifyglass.sing.computeUnits"
 // Compiles the Neural Engine copy in the background after an install or an iOS update, with the mic off; on unless
@@ -110,6 +109,11 @@ NSString *SGSingStatusText(void);
 NSString *SGSingStatusDetail(void);
 // Which of the OS, the voice model or the iPhone Sing was built for is missing; nil when none is.
 NSString *SGSingMissing(void);
+// Where each model runs now and why, a line each, nil with none in use; Runs on's choice by name; and whether something did not
+// load or was left out that SGSingComputeUnitsChanged would try again.
+NSString *SGSingWhereText(void);
+NSString *SGSingRunsOnName(void);
+BOOL SGSingCanRetry(void);
 
 BOOL SGSingOn(void);
 void SGSetSingOn(BOOL on);
@@ -187,21 +191,55 @@ void SGSingComputeUnitsChanged(void);
 NSString *SGSingSummary(void);
 UIViewController *SGSingSettingsPage(void);
 
-#pragma mark - the mashup (SGSingMashup.m), a beta
+#pragma mark - the stem mode (SGSingMashup.m), a beta
 
-// Eight bars of the song that plays, without its vocals, under the vocals of every song after it. Starting it turns Karaoke
-// on and, once the bars are in, goes on to the queue's next song; stopping it puts Karaoke back as it was.
+// One song goes over into the queue's next on the beat, part by part, and while both are there the parts can be mixed by hand.
+// Turning it on turns Karaoke on, and off puts it back as it was.
 typedef NS_ENUM(NSInteger, SGSingMashupState) {
     SGSingMashupOff,
-    SGSingMashupGathering,   // the bars are coming in (SGSingMashupProgress); the song plays as it did
+    SGSingMashupGathering,   // the song's beat is being heard (SGSingMashupProgress)
     SGSingMashupOn,
 };
+typedef NS_ENUM(NSInteger, SGSingStemPhase) {
+    SGSingStemAlone,      // one song
+    SGSingStemCrossing,   // its last bars go round while the next one comes in (SGSingMashupProgress)
+    SGSingStemMixed,      // both
+};
+// Whether the player offers it at all: its button, the mic and the slider. On until switched off in the player's menu.
+#define SGKeyStemMode @"spotifyglass.sing.stem"
+// How a part changed by hand is taken up: at the next bar (0), at the next beat (1) or at once (2). How long the parts take to go
+// over: medium (0), short (1), long (2). And the old song's key: brought near the new one's by a few semitones (0), to it (1), or
+// left (2).
+#define SGKeyStemSwap @"spotifyglass.sing.stem.swap"
+#define SGKeyStemCross @"spotifyglass.sing.stem.cross"
+#define SGKeyStemKey @"spotifyglass.sing.stem.key"
+// Whether a song goes over into the next by itself, some twenty seconds before its end; on until switched off.
+#define SGKeyStemAuto @"spotifyglass.sing.stem.auto"
 SGSingMashupState SGSingMashupNow(void);
+SGSingStemPhase SGSingMashupPhase(void);
 double SGSingMashupProgress(void);
 BOOL SGSingMashupFailed(void);   // it could not go on, and waits to be stopped
 void SGSingMashupTurn(BOOL on);
-// Main thread, at every change of those three.
+// Goes over now, to `track`, one of the state's tracks to come, or to the next with nil. Before a beat is heard it is a skip.
+void SGSingMashupGo(id track);
+BOOL SGSingMashupCanCross(void);
+// The song to go over to by itself, by its URI; nil for the queue's next.
+void SGSingMashupPick(NSString *uri);
+NSString *SGSingMashupPicked(void);
+// The rest of the way at the next bar; and whether the mix was changed by hand, so it stays until then.
+void SGSingMashupFinish(void);
+BOOL SGSingMashupByHand(void);
+// The URI of the song the loop is of, nil with one song alone.
+NSString *SGSingMashupBaseTrack(void);
+// Main thread, at every change of those.
 extern NSNotificationName const SGSingMashupDidChangeNotification;
+
+// What is known of a song that was heard in the stem mode once: its beats a minute, 0 for not known, and its key (SGSingBeat.h).
+typedef struct { double bpm; int key; } SGSingSongFacts;
+SGSingSongFacts SGSingFactsOf(NSString *uri);
+NSString *SGSingKeyText(int key);   // as DJs write it, 8B for C major; nil for none
+// Whether the two go together: a tempo within 8 in a hundred, half or double counting as the same, and keys that agree.
+BOOL SGSingFactsAgree(SGSingSongFacts one, SGSingSongFacts other);
 
 #pragma mark - the model (SGSingModel.m)
 
@@ -256,7 +294,7 @@ NSURL *SGSingModelURL(void);
 // A model's folder, whichever is chosen, nil where it is not on the iPhone. Every file is looked at: not for a tick.
 NSURL *SGSingModelURLOf(SGSingModelKind kind);
 // Best quality's folder while Instruments is chosen and both are on the iPhone, else nil: it then finds the vocals, and
-// Instruments the drums and the bass in what they leave.
+// Instruments the drums and the bass in what they leave (SGSingLoader.h).
 NSURL *SGSingVoiceModelURL(void);
 // The model is the old one: it runs on the CPU alone, and the download is its update.
 BOOL SGSingModelUpdateAvailable(void);

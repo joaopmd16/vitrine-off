@@ -1,11 +1,11 @@
-// Sing's voice model in memory (Sing.h): loaded, warmed, kept a minute after the mic goes off, and dropped.
+// Sing's models in memory (Sing.h): loaded, warmed, kept a minute after the mic goes off, and dropped. There can be two: the
+// one that finds the vocals, which comes first in everything, and, under Feature Beta, the one that finds the drums and the
+// bass in what they leave. Switching the second on or off leaves the first alone.
 //
-// A copy on the CPU alone comes first, as it loads in seconds: once one prediction of silence has warmed it, the
-// separator is Ready and Sing works. Then, while Spotify is in the foreground and the Neural Engine is asked for, a
-// copy of the same model on the CPU and Neural Engine loads beside it, warms the same way and is handed to the
-// separator, which runs the windows on it from then on, in the background too. Its first load compiles the model for
-// the Neural Engine (32-46 s on an iPhone 15 Pro, after every install, as an install moves the app's container; then
-// 0.4 s), so it has a deadline of its own; it loads only when the process has the memory left for it.
+// Each has up to two copies. Once Core ML has kept the Neural Engine's compiled form, that copy loads in under a second and is
+// the only one. Before that (after every install, as an install moves the app's container) it compiles for about a minute, and
+// a copy on the CPU alone works meanwhile. Too little memory for a copy is not an answer for good: it is asked again
+// (SGSingLoaderTick).
 //
 // Core ML cannot cancel a load, and on an iPhone 15 Pro one has never come back. So each load runs on a queue of its
 // own, has a deadline, and is abandoned when the deadline passes or the model is dropped: abandoned, it is left to
@@ -19,9 +19,9 @@
 
 typedef NS_ENUM(NSInteger, SGSingLoaderState) {
     SGSingLoaderIdle,      // nothing loaded or loading
-    SGSingLoaderLoading,   // the CPU copy loading or warming
-    SGSingLoaderReady,     // the CPU copy warm: SGSingLoaderSeparator separates
-    SGSingLoaderFailed,    // the CPU copy did not load (SGSingLoaderError says why); stays so until a retry
+    SGSingLoaderLoading,   // its first copy loading or warming
+    SGSingLoaderReady,     // a copy warm: SGSingLoaderSeparator separates
+    SGSingLoaderFailed,    // no copy loaded (SGSingLoaderError says why); stays so until a retry
 };
 
 // What became of the Neural Engine copy (the "fast" one).
@@ -36,17 +36,27 @@ typedef NS_ENUM(NSInteger, SGSingFastState) {
 
 // Run on the main thread whenever the state, the separator or the Neural Engine copy changes.
 void SGSingLoaderSetChanged(void (^changed)(void));
-// Loads the model at `url` or joins the load already running, with a Neural Engine copy beside the CPU's when `neural`;
-// without it, any Neural Engine copy is dropped. Another `url` than the last drops the copies of that one (and a
-// Failed) first. Does nothing while Failed. Call it only while Spotify is in the foreground.
-void SGSingLoaderWant(NSURL *url, BOOL neural);
-// Another model to find the vocals for the one wanted (SGSingSeparator's setVoice:), nil for none. It loads once that one
-// has settled, on the Neural Engine where that is asked for, with a deadline and a room of its own; until it is in, and
-// where it cannot be, the model wanted finds the vocals itself. It goes when that one does. Called before the want.
-void SGSingLoaderSetVoice(NSURL *url);
-NSURL *SGSingLoaderVoiceURL(void);
-BOOL SGSingLoaderVoiceReady(void);
-// Compiles the Neural Engine copy of `url` ahead of the mic, with nothing else loaded or loading and the memory for it,
+typedef NS_ENUM(NSInteger, SGSingRunsOn) {
+    SGSingRunsOnAutomatic,   // both: the CPU until the Neural Engine's copy is in
+    SGSingRunsOnCPU,
+    SGSingRunsOnNeural,      // nothing is separated until it is in
+};
+// Whether Core ML has kept the Neural Engine's compiled form of a model, as far as is known.
+void SGSingLoaderSetCompiled(BOOL (^compiled)(NSURL *url));
+// Loads the model at `url`, for the vocals, or joins the load already running, and then the one at `parts`, for the drums and
+// the bass (nil for none). Another `url` than the last drops the copies of that one (and a Failed) first, and leaves the other
+// be. Does nothing for one that Failed. Call it only while Spotify is in the foreground.
+void SGSingLoaderWant(NSURL *url, NSURL *parts, SGSingRunsOn runsOn);
+NSURL *SGSingLoaderPartsURL(void);
+SGSingLoaderState SGSingLoaderPartsState(void);
+SGSingFastState SGSingLoaderPartsFastState(void);
+// Now and then while the mic is on: a copy there was no memory for is asked for again.
+void SGSingLoaderTick(void);
+// A Neural Engine copy failed a window (SGSingSeparatorStats): it goes, and the CPU's comes in.
+void SGSingLoaderFastFailed(void);
+// The user asks again for what failed or was left out.
+void SGSingLoaderRetry(void);
+// Compiles the Neural Engine copy of `url` ahead of the mic, with nothing else loading and the memory for it,
 // then lets it go: Core ML keeps the compiled form. A Neural Engine copy wanted meanwhile takes this load over. `done`
 // runs on the main thread with whether it loaded, unless the copy wanted took it over. NO when it did not start.
 BOOL SGSingLoaderPrepareNeural(NSURL *url, void (^done)(BOOL loaded));
@@ -59,8 +69,6 @@ NSURL *SGSingLoaderURL(void);
 void SGSingLoaderRelease(void);
 // Both copies dropped at once and any load abandoned, `why` logged when there was something to drop.
 void SGSingLoaderPurge(NSString *why);
-// The Neural Engine copy alone dropped, the CPU's kept.
-void SGSingLoaderDropFast(NSString *why);
 // Spotify became active or stopped being active: a load starts only while it is, the Neural Engine copy's when it
 // becomes so.
 void SGSingLoaderSetForeground(BOOL foreground);

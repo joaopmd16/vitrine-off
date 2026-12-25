@@ -74,7 +74,9 @@ static inline size_t at(const Format *format, int bin, int channel, int frame) {
     os_unfair_lock _lock;        // the faster copy and its name
     MLModel *_fast;
     NSString *_fastName;
-    SGSingSeparator *_voice;     // under the lock too
+    SGSingSeparator *_parts;     // under the lock too
+    BOOL _partsNeeded;           // and this
+    SGSingSeparator *_partsNow;  // the worker's: `_parts`, for the window it is at
     SGSingSeparatorStats _stats; // the worker's; read whole under the lock
     MLMultiArray *_input;
     const Format *_format;
@@ -90,10 +92,14 @@ static inline size_t at(const Format *format, int bin, int channel, int frame) {
 }
 
 - (instancetype)initWithModel:(MLModel *)model {
+    return [self initWithModel:model like:model];
+}
+
+- (instancetype)initWithModel:(MLModel *)model like:(MLModel *)like {
     if (!(self = [super init])) return nil;
     _model = model;
     _lock = OS_UNFAIR_LOCK_INIT;
-    _format = formatOf(model);
+    _format = formatOf(like);
     int fft = _format->fft;
     _half = fft / 2;
     _level = 1;
@@ -107,12 +113,28 @@ static inline size_t at(const Format *format, int bin, int channel, int frame) {
     vDSP_vsq(_window, 1, _frame, 1, fft);
     for (int t = 0; t < _format->frames; t++) vDSP_vadd(_sum + t * _format->hop, 1, _frame, 1, _sum + t * _format->hop, 1, fft);
     for (int i = 0; i < kSGSingWindowFrames; i++) _envelope[i] = 1 / _sum[i + _half];
-    if (model && !(_input = inputOver(_spectrum, _format, nil))) return nil;
+    if (like && !(_input = inputOver(_spectrum, _format, nil))) return nil;
     return self;
 }
 
+// Two models on the Neural Engine that take less than this together, in milliseconds, leave room to spare: the second then runs
+// whether its parts are asked for or not, so they are there the moment they are.
+static const double kSpareMS = 900;
+
 - (int)stems {
-    return _format->stems;
+    if (_format->stems > 1) return _format->stems;
+    os_unfair_lock_lock(&_lock);
+    SGSingSeparator *parts = _parts;
+    BOOL needed = _partsNeeded, fast = _stats.fast;
+    double took = _stats.averageMS[1];
+    os_unfair_lock_unlock(&_lock);
+    if (parts && !needed) {
+        SGSingSeparatorStats theirs = [parts stats];
+        BOOL ready = [parts hasFast];
+        if (!fast || !ready || took + theirs.averageMS[1] > kSpareMS) parts = nil;
+    }
+    _partsNow = parts;
+    return parts ? kSGSingMostStems : 1;
 }
 
 - (void)dealloc {
@@ -248,19 +270,38 @@ static BOOL readOutput(MLMultiArray *array, const Format *format, float *into) {
     os_unfair_lock_unlock(&_lock);
 }
 
-- (void)setVoice:(SGSingSeparator *)voice {
+- (BOOL)hasFast {
     os_unfair_lock_lock(&_lock);
-    SGSingSeparator *old = _voice;
-    _voice = _format->stems > 1 ? voice : nil;
+    BOOL has = _fast != nil && !_stats.fastFailed;
+    os_unfair_lock_unlock(&_lock);
+    return has;
+}
+
+- (void)setModel:(MLModel *)model {
+    os_unfair_lock_lock(&_lock);
+    _model = model;
+    os_unfair_lock_unlock(&_lock);
+}
+
+- (void)setParts:(SGSingSeparator *)parts {
+    os_unfair_lock_lock(&_lock);
+    SGSingSeparator *old = _parts;
+    _parts = _format->stems > 1 ? nil : parts;
     os_unfair_lock_unlock(&_lock);
     (void)old;   // let go outside the lock
 }
 
-- (BOOL)hasVoice {
+- (void)setPartsNeeded:(BOOL)needed {
     os_unfair_lock_lock(&_lock);
-    BOOL has = _voice != nil;
+    _partsNeeded = needed;
     os_unfair_lock_unlock(&_lock);
-    return has;
+}
+
+- (BOOL)hasParts {
+    os_unfair_lock_lock(&_lock);
+    BOOL has = _parts != nil;
+    os_unfair_lock_unlock(&_lock);
+    return has || _format->stems > 1;
 }
 
 - (SGSingSeparatorStats)stats {
@@ -317,59 +358,105 @@ static BOOL predict(MLModel *model, const Format *format, MLDictionaryFeaturePro
     if (n == kLoggedWindows) SGLog(@"sing: memory after %llu windows on the %@ copy: %@", n, name, SGSingMemoryText());
 }
 
-- (BOOL)separateLeft:(const float *)left right:(const float *)right vocalsLeft:(float *)vocalsLeft
-         vocalsRight:(float *)vocalsRight error:(NSError **)error {
-    if (!_model) return NO;
-    os_unfair_lock_lock(&_lock);
-    SGSingSeparator *voice = _voice;
-    os_unfair_lock_unlock(&_lock);
-    NSError *voiceError;
-    BOOL voiced = voice && [voice separateLeft:left right:right vocalsLeft:vocalsLeft vocalsRight:vocalsRight error:&voiceError];
-    if (voice && !voiced) {
-        [self setVoice:nil];
-        SGLog(@"sing: the model for the vocals failed a window (%@), so Instruments finds them too from here on", voiceError.localizedDescription);
-    }
-    if (voiced) {
-        // A value the model got wrong is no vocals there.
-        for (int i = 0; i < kSGSingWindowFrames; i++) {
-            if (!isfinite(vocalsLeft[i])) vocalsLeft[i] = 0;
-            if (!isfinite(vocalsRight[i])) vocalsRight[i] = 0;
-            _restLeft[i] = left[i] - vocalsLeft[i];
-            _restRight[i] = right[i] - vocalsRight[i];
+// The highs of the drums that come along with the vocals, a hi-hat above all, taken out of them. In each bin from kHatFrom up the
+// vocals keep the share they have of the sound there, the rest of the song counted kHatWeight as much: a hat heard faintly
+// over a loud one goes nearly whole, an "s" that is most of what sounds up there stays.
+static const float kHatFrom = 5000, kHatWhole = 7500, kHatWeight = 0.3f;
+
+- (void)cleanHighs {
+    int first = (int)(kHatFrom * _format->fft / kSGSingRate), whole = (int)(kHatWhole * _format->fft / kSGSingRate);
+    for (int t = 0; t < _format->frames; t++) {
+        for (int c = 0; c < 2; c++) {
+            // A band at a time, a quarter of a kilohertz wide, so single bins do not come and go.
+            const int band = 12;
+            for (int k = first; k <= _half; k += band) {
+                float vocals = 0, rest = 0;
+                int end = MIN(k + band, _half + 1);
+                for (int b = k; b < end; b++) {
+                    size_t i = at(_format, b, c, t);
+                    float re = _answer[i], im = _answer[i + 1], x = _spectrum[i] - re, y = _spectrum[i + 1] - im;
+                    vocals += re * re + im * im;
+                    rest += x * x + y * y;
+                }
+                float keeps = vocals / (vocals + kHatWeight * rest + 1e-12f), in = MIN(1, (float)(k - first + band) / (whole - first));
+                float gain = 1 - in * (1 - keeps);
+                for (int b = k; b < end; b++) {
+                    size_t i = at(_format, b, c, t);
+                    _answer[i] *= gain;
+                    _answer[i + 1] *= gain;
+                }
+            }
         }
-        left = _restLeft;
-        right = _restRight;
+    }
+}
+
+// The window's answer into `_answer`, from the faster copy where there is one.
+- (BOOL)answerLeft:(const float *)left right:(const float *)right error:(NSError **)error {
+    os_unfair_lock_lock(&_lock);
+    MLModel *fast = _stats.fastFailed ? nil : _fast, *slow = _model;
+    NSString *fastName = _fastName;
+    os_unfair_lock_unlock(&_lock);
+    if (!fast && !slow) {
+        if (error) *error = [NSError errorWithDomain:@"SGSing" code:3 userInfo:@{NSLocalizedDescriptionKey: @"No copy of the voice model is in"}];
+        return NO;
     }
     [self analyzeLeft:left right:right into:_spectrum];
     MLDictionaryFeatureProvider *features = [[MLDictionaryFeatureProvider alloc] initWithDictionary:@{kInput: _input} error:error];
     if (!features) return NO;
-    os_unfair_lock_lock(&_lock);
-    MLModel *fast = _stats.fastFailed ? nil : _fast;
-    NSString *fastName = _fastName;
-    os_unfair_lock_unlock(&_lock);
     if (fast) {
         CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
         NSError *fastError;
         if (predict(fast, _format, features, _answer, &fastError)) {
             [self count:1 took:CFAbsoluteTimeGetCurrent() - began named:fastName];
-            if (!voiced) [self readStem:0 left:vocalsLeft right:vocalsRight];
             return YES;
         }
         os_unfair_lock_lock(&_lock);
         if (_fast == fast) _stats.fastFailed = true;
         _stats.fallbacks++;
         os_unfair_lock_unlock(&_lock);
-        SGLog(@"sing: the %@ copy failed a window (%@), so it is done on the CPU's, and the %@ copy is not used again",
-              fastName, fastError.localizedDescription, fastName);
+        SGLog(@"sing: the %@ copy failed a window (%@), and is not used again%@", fastName, fastError.localizedDescription, slow ? @": it is done on the CPU's" : @"");
+        if (!slow) {
+            if (error) *error = fastError;
+            return NO;
+        }
     }
     CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
-    if (!predict(_model, _format, features, _answer, error)) return NO;
+    if (!predict(slow, _format, features, _answer, error)) return NO;
     [self count:0 took:CFAbsoluteTimeGetCurrent() - began named:@"CPU"];
-    if (!voiced) [self readStem:0 left:vocalsLeft right:vocalsRight];
+    return YES;
+}
+
+- (BOOL)separateLeft:(const float *)left right:(const float *)right vocalsLeft:(float *)vocalsLeft
+         vocalsRight:(float *)vocalsRight error:(NSError **)error {
+    if (![self answerLeft:left right:right error:error]) return NO;
+    if (_format->stems == 1) [self cleanHighs];
+    [self synthesize:_answer left:vocalsLeft right:vocalsRight];
+    if (!_partsNow) return YES;
+    for (int i = 0; i < kSGSingWindowFrames; i++) {
+        // A value the model got wrong is no vocals there.
+        if (!isfinite(vocalsLeft[i])) vocalsLeft[i] = 0;
+        if (!isfinite(vocalsRight[i])) vocalsRight[i] = 0;
+        _restLeft[i] = left[i] - vocalsLeft[i];
+        _restRight[i] = right[i] - vocalsRight[i];
+    }
+    NSError *theirs;
+    if ([_partsNow answerLeft:_restLeft right:_restRight error:&theirs]) return YES;
+    SGLog(@"sing: the model for the drums and the bass failed a window (%@), so it is left out from here on", theirs.localizedDescription);
+    _partsNow = nil;
+    [self setParts:nil];
     return YES;
 }
 
 - (void)readStem:(int)stem left:(float *)left right:(float *)right {
+    if (_format->stems == 1 && stem) {
+        if (_partsNow) {
+            [_partsNow readStem:stem left:left right:right];
+        } else {
+            memset(left, 0, kSGSingWindowFrames * sizeof(float));
+            memset(right, 0, kSGSingWindowFrames * sizeof(float));
+        }
+        return;
+    }
     [self synthesize:_answer + floatsOf(_format) * stem left:left right:right];
 }
 

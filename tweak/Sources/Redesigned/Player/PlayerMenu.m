@@ -24,6 +24,8 @@
 #import "Shared/Pixie/PixieDownloads.h"
 #import "Settings/SGPageStyle.h"
 #import "Player.h"
+#import "PlayerMix.h"
+#import "Shared/Sing/Sing.h"
 #import "Redesigned/Lyrics/ShareLyrics.h"
 #import "Redesigned/Theme/PlayerSkin.h"
 
@@ -458,6 +460,18 @@ static NSArray<UIMenuElement *> *playerItems(UIView *more) {
     if (download) [items addObject:download];
     UIAction *device = SGRPlayerSkinDeviceItem();
     if (device) [items addObject:device];
+    [items addObject:[UIAction actionWithTitle:SGL(@"Clean screen") image:symbol(@"eye") identifier:nil handler:^(__unused UIAction *action) {
+        // Once the menu is gone: a tap that closes it would bring everything back.
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.35 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{ SGRPlayerSetClean(YES, YES); });
+    }]];
+    if (SGSingOSSupported()) {
+        UIAction *stems = [UIAction actionWithTitle:SGL(@"Stem mode") image:symbol(@"circle.hexagongrid") identifier:nil handler:^(__unused UIAction *action) {
+            SGRPlayerSetStemMode(!SGRPlayerStemMode());
+        }];
+        stems.state = SGRPlayerStemMode() ? UIMenuElementStateOn : UIMenuElementStateOff;
+        stems.subtitle = SGL(@"The discs, the mic and the mix");
+        [items addObject:stems];
+    }
     return items;
 }
 

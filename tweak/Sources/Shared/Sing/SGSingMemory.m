@@ -88,6 +88,10 @@ bool SGSingMemoryEmpty(const SGSingMemory *memory) {
     return memory->count == 0;
 }
 
+int SGSingMemoryStems(const SGSingMemory *memory) {
+    return memory->stems;
+}
+
 size_t SGSingMemoryBytes(const SGSingMemory *memory) {
     return memory->count * blockBytes(memory->stems);
 }

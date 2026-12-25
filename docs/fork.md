@@ -26,15 +26,17 @@ nada de link do Drive, chave, senha ou Apple ID em arquivo, commit ou log.
 | O microfone na barra do player, com o slider da voz e o card de mixagem em 2 partes (vocal e melodia), pelo Melhor qualidade | `Redesigned/Player/PlayerMix*`, `Shared/Sing/SGSingMix.*` |
 | Segurar um slider do card: só aquela parte toca enquanto o dedo está nele, e depois volta tudo (os 2 toques continuam, e ficam) | `part:held:` em `PlayerMixSheet.m` |
 | O slider horizontal: só voz, tudo, só melodia. Ao lado do microfone da letra, e entre o título e o check sem a letra | `PlayerMixSlider.m`, `placeMix` em `SGRKaraokeView.m` e em `PlayerLyrics.x` |
-| O olhinho ao lado do ⋯: some tudo menos a capa, os nomes e a letra, para tirar print; um toque traz de volta | `placeEye` em `PlayerHeader.x`, `SGRPlayerSetClean` em `PlayerLyrics.x` |
+| "Tela limpa" no ⋯ do player: some tudo menos a capa, os nomes e a letra, para tirar print; um toque traz de volta | `playerItems` em `PlayerMenu.m`, `SGRPlayerSetClean` em `PlayerLyrics.x` |
 | Pular para um trecho que já tocou, sem esperar o modelo: o que foi separado da música atual fica na memória (até 64 MB) e é achado pelo próprio som | `SGSingMemory.{h,m}`, `followMemory` em `SGSingEngine.m` |
 | Mover e aumentar o card na prévia, sincronizar os vídeos, mandar o card solto, link da música no story | `ShareCard.m`, `ShareCanvas.m` |
-| Mashup (beta), o botão dos dois círculos ao lado da seta: 8 compassos da música sem voz viram a base, e as próximas tocam só a voz por cima, na mesma batida | `SGSingMashup.m`, `SGSingBeat.m`, `addBase` em `SGSingEngine.m`, `PlayerMashup.m` |
-| A tela do mashup: as duas capas na diagonal, e no toque do meio as 4 partes, cada uma de uma das músicas (toque ou arraste troca no próximo compasso, segurar é solo) | `PlayerMashupSheet.m`, `mashGains` em `SGSingEngine.m` |
+| Modo stem, o botão dos dois círculos ao lado da seta: a capa vira duas bolas que se fundem, sem janela. A música vira para a próxima da fila na batida, por partes (bateria, baixo e melodia, voz), 20 s antes do fim ou no toque da bola pequena; arrastar a bola pequena escolhe outra da fila; as 4 partes abrem ali mesmo | `PlayerStems.m`, `PlayerMashup.m`, `SGSingMashup.m`, `playTail` em `SGSingEngine.m` |
+| "Modo stem" no ⋯ liga e desliga tudo isso de uma vez: botão, microfones, sliders e o Karaokê | `SGRPlayerSetStemMode` em `PlayerMixButton.m`, `SGKeyStemMode` |
+| Batida e compasso por um modelo aberto (Beat This!, MIT, 21 MB dentro do app), acertados nos ataques do som. O build baixa e converte; não fica no repositório. BPM e tom ficam guardados por música, e a mistura feita à mão, por par | `scripts/beat-model.py`, `SGSingBeatModel.m`, `SGSingBeat.m`, `harness/sing/stems/` |
+| Modelo da voz sempre o principal, no Neural Engine primeiro; o Instrumentos só acrescenta bateria e baixo, e é o que sai quando pesa. "Roda em" no card, com onde cada modelo está | `SGSingLoader.m`, `partsURL` em `Sing.x`, `showRuns` em `PlayerMixSheet.m` |
+| Menos chimbal na voz: o agudo que é da base sai da voz | `cleanHighs` em `SGSingSeparator.m` |
 | Sobre > Armazenamento, com o botão "Otimizar armazenamento" | `App/About/Storage.m` |
 | "Feature Beta", no fim do card: as 4 partes. Ligado é o mesmo que ter o modelo Instrumentos escolhido | `SGSingMixBeta` em `SGSingMix.m`, `PlayerMixSheet.m` |
 | Só voz, Só melodia e Os dois na Live Activity, na Central de Controle, na Siri e nos Atalhos | `Shared/LiveActivity/`, `extension/LiveActivity/` (`VoiceModes`, `Controls.swift`), `SGSingMixSetMode` |
-| Com Instrumentos escolhido, a voz é do modelo Melhor qualidade (se baixado), e a bateria e o baixo saem do que sobra | `SGSingLoaderSetVoice`, `setVoice:` em `SGSingSeparator.m` |
 | Trocar de música ou pular com a mixagem ligada espera em silêncio (cerca de 1 s) em vez de tocar a original | `SGSingEngineSetHold` e `SGSingEngineLanded` em `SGSingEngine.m`, `applyHold` em `Sing.x` |
 
 A estrela da tela bloqueada fica como no Vitrine (troca vídeo e letra): não usar para outra coisa.
@@ -72,17 +74,14 @@ feito à parte:
 
 ## A fazer
 
-- **Conferir com ele no iPhone** (feito em 25/12/2026, só compilado e simulado aqui): tudo o que a tabela acima ganhou nesse dia.
+- **Conferir com ele no iPhone** (feito em 25/12/2026, só compilado e simulado aqui): o Neural Engine, os cortes na troca, o chimbal
+  e o Modo stem inteiro. A virada foi testada num Mac com músicas inventadas (`harness/sing/stems/`), nunca com o Spotify de verdade.
+  Olhar no log quanto o modelo de batida leva no iPhone ("beat: the model took").
   O link do story usa `com.instagram.sharedSticker.contentURL`, que não está na página pública da Meta.
 - **Dois modelos para escolher:** o de hoje (uns 230 MB com o Instrumentos) e o BS-RoFormer SW (uns 350 MB em meia precisão), que
   faz as 4 partes sozinho. Ele topa se não esquentar demais. Em 50 músicas, sozinho contra o de hoje (dB): voz 11,19 e 11,33;
   bateria 10,21 e 9,27; baixo 7,58 e 7,46; melodia 7,19 e 6,00. Testar no branch `inspect-share`. A licença é desconhecida: os
   pesos não entram neste repositório.
-- **Mashup:** o beta usa só o que já passou pelo motor do Karaokê, na memória. O ícone é nosso: ele pediu a cruz de pontos do
-  stem.fm, que é o logo deles. As 4 partes precisam do Feature Beta ligado antes de pegar a base. Ideia para depois: escolher a segunda música sem mexer na fila.
-- **Mashup, o que ele achou no iPhone (25/12/2026, 05:13):** gostou da ideia, mas a sincronia não está boa. Ainda não começou, ele
-  quer mostrar antes, talvez na segunda (28/12):
-  - Não abrir em janela: as duas bolinhas ficam no lugar da capa do player, e as 4 abrem ali mesmo.
-  - Escolher a música do mashup pondo algo na fila.
-  - Batida melhor: ele diz que o StemFM usa uma IA. Avaliar um modelo de batida aberto, no lugar do `SGSingBeat.m`.
-  - Ele quer entrar na conta dele do StemFM no navegador, para ver como os mashups se comportam. A senha é ele quem digita.
+- **Modo stem:** o ícone é nosso: ele pediu a cruz de pontos do stem.fm, que é o logo deles. As 4 partes precisam do Feature Beta.
+  Nada de copiar código, ícone ou modelo do StemFM. O fim da música antiga é um loop dos últimos 8 compassos, porque o Spotify só
+  entrega o som de uma música por vez.

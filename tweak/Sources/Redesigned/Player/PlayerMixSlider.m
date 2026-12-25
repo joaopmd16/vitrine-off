@@ -13,7 +13,7 @@
 #import "Player.h"
 #import "PlayerMix.h"
 
-static const CGFloat kTrackHeight = 5, kMarkHeight = 11, kMarkWidth = 2;
+static const CGFloat kTrackHeight = 3, kMarkHeight = 8, kMarkWidth = 1.5, kPane = 32;
 static const CGFloat kSideways = 5, kUpright = 8;      // how far a finger goes before it is one or the other
 static const float kStep = 0.05f, kEndCatch = 0.08f;   // as the quick slider's, and it holds at the ends as at the middle
 static const float kVoiceOverStep = 0.25f;
@@ -81,7 +81,7 @@ static NSHashTable<SGRMixSlider *> *sg_sliders;
     _place = 1;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     _track = [UIView new];
-    _track.backgroundColor = [UIColor colorWithWhite:1 alpha:0.22];
+    _track.backgroundColor = [UIColor colorWithWhite:1 alpha:0.18];
     _track.layer.cornerRadius = kTrackHeight / 2;
     _fill = [UIView new];
     _fill.layer.cornerRadius = kTrackHeight / 2;
@@ -95,11 +95,11 @@ static NSHashTable<SGRMixSlider *> *sg_sliders;
     _thumb.layer.cornerRadius = thumb.height / 2;
     _thumb.layer.shadowColor = UIColor.blackColor.CGColor;
     _thumb.layer.shadowOpacity = 0.25;
-    _thumb.layer.shadowRadius = 3;
+    _thumb.layer.shadowRadius = 2;
     _thumb.layer.shadowOffset = CGSizeMake(0, 1);
     _thumb.layer.shadowPath = [UIBezierPath bezierPathWithRoundedRect:_thumb.bounds cornerRadius:thumb.height / 2].CGPath;
-    _voice = SGSymbolView(@"mic.fill", glass ? 13 : 11, UIImageSymbolWeightSemibold, glass ? 18 : 14);
-    _melody = SGSymbolView(@"pianokeys", glass ? 13 : 11, UIImageSymbolWeightSemibold, glass ? 18 : 14);
+    _voice = SGSymbolView(@"mic.fill", glass ? 11 : 10, UIImageSymbolWeightMedium, glass ? 15 : 13);
+    _melody = SGSymbolView(@"pianokeys", glass ? 11 : 10, UIImageSymbolWeightMedium, glass ? 15 : 13);
     for (UIView *view in @[_track, _fill, _mark, _thumb, _voice, _melody]) {
         view.userInteractionEnabled = NO;
         [self addSubview:view];
@@ -124,7 +124,7 @@ static NSHashTable<SGRMixSlider *> *sg_sliders;
 }
 
 - (CGSize)thumbSize {
-    return _glass ? CGSizeMake(28, 20) : CGSizeMake(22, 16);
+    return _glass ? CGSizeMake(20, 14) : CGSizeMake(18, 12);
 }
 
 #pragma mark - its look
@@ -151,12 +151,12 @@ static NSHashTable<SGRMixSlider *> *sg_sliders;
 - (void)setTucked:(BOOL)tucked {
     _tucked = tucked;
     self.userInteractionEnabled = !tucked;
-    if (_glass) SGRShowGlass(SGRGlassCapsuleInside(self, &kGlassKey, self.bounds.size, NO), !tucked);
+    if (_glass) SGRShowGlass(SGRGlassCapsuleInside(self, &kGlassKey, CGSizeMake(self.bounds.size.width, kPane), NO), !tucked);
     for (UIView *view in @[_track, _fill, _mark, _thumb, _voice, _melody]) view.alpha = tucked ? 0 : 1;
 }
 
 - (void)tintEnds {
-    UIColor *lit = SGRPlayerLitColor(), *plain = [UIColor colorWithWhite:1 alpha:0.6];
+    UIColor *lit = SGRPlayerLitColor(), *plain = [UIColor colorWithWhite:1 alpha:0.45];
     UIColor *voice = _place <= 0.001f ? lit : plain, *melody = _place >= 1.999f ? lit : plain;
     if (![_voice.tintColor isEqual:voice]) _voice.tintColor = voice;
     if (![_melody.tintColor isEqual:melody]) _melody.tintColor = melody;
@@ -165,11 +165,11 @@ static NSHashTable<SGRMixSlider *> *sg_sliders;
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGSize size = self.bounds.size;
-    if (_glass) SGRShowGlass(SGRGlassCapsuleInside(self, &kGlassKey, size, NO), !_tucked);
-    CGFloat side = _glass ? 14 : 0, middle = size.height / 2, glyph = _voice.bounds.size.width;
+    if (_glass) SGRShowGlass(SGRGlassCapsuleInside(self, &kGlassKey, CGSizeMake(size.width, kPane), NO), !_tucked);
+    CGFloat side = _glass ? 11 : 0, middle = size.height / 2, glyph = _voice.bounds.size.width;
     _voice.center = CGPointMake(side + glyph / 2, middle);
     _melody.center = CGPointMake(size.width - side - glyph / 2, middle);
-    CGFloat gap = _glass ? 8 : 5;
+    CGFloat gap = _glass ? 7 : 5;
     _track.frame = CGRectMake(side + glyph + gap, middle - kTrackHeight / 2, MAX(0, size.width - 2 * (side + glyph + gap)), kTrackHeight);
     _mark.frame = CGRectMake(CGRectGetMidX(_track.frame) - kMarkWidth / 2, middle - kMarkHeight / 2, kMarkWidth, kMarkHeight);
     [self placeThumb];

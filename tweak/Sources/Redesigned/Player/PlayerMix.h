@@ -36,12 +36,18 @@ void SGRPlayerMixLitColorChanged(void);
 // The level was moved at one of the sliders or in the card, which announces nothing: the others on screen follow.
 void SGRPlayerMixLevelChanged(void);
 void SGRPlayerMixRefreshSliders(void);   // the horizontal ones alone
-// The mashup's button for the header (PlayerMashup.m), its taps and its ring its own.
+// The stem mode's button for the header (PlayerMashup.m), its taps its own.
 SGRGlyphButton *SGRPlayerMakeMashupButton(void);
 UIImage *SGRMashupSign(void);                  // the two circles that cross, a template
-// Starts it from the song that plays, whose cover the sheet keeps; and the sheet (PlayerMashupSheet.m).
-void SGRPlayerMashupBegin(void);
-void SGRPlayerMashupPresent(UIView *anchor);
+// The stem mode in the cover's place (PlayerStems.m): on or off; laid out with the player's view, nil for the one laid out last, and
+// put away while the lyrics are open; and looked at again.
+void SGRPlayerStemsTurn(BOOL on);
+void SGRPlayerStemsLayout(UIView *host);
+void SGRPlayerStemsRefresh(void);
+// The stem mode offered at all or not, from the player's menu: off, its button, the mic and the sliders are gone and Karaoke
+// with them, until it is on again.
+BOOL SGRPlayerStemMode(void);
+void SGRPlayerSetStemMode(BOOL on);
 // Whether Karaoke can be on; if not, it says what stands in the way, with the way past it.
 BOOL SGRPlayerMixReady(void);
 
