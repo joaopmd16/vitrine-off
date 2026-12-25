@@ -26,6 +26,7 @@
 #import "Shared/Player/PlayerVoice.h"
 #import "Player.h"
 #import "SGRLyricLine.h"
+#import "Shared/Sing/Sing.h"
 
 static const CGFloat kAround = 8;         // the room is the line's height and this
 static const CGFloat kInfoFoot = 8, kBarHead = 10;   // empty under the artist, and over the bar
@@ -184,7 +185,8 @@ static void waitThenAsk(void) {
 // Whether the song playing gets a line. Between two songs the room stays as it is until the new one's timed lyrics are in
 // or known to be missing (plain ones can come in first, with the timed still asked for), and through the AI DJ's talking.
 static void ask(void) {
-    if (sg_off) {
+    // The stem mode's player has no lines: the model is all the work it does.
+    if (sg_off || SGSingMashupNow() != SGSingMashupOff) {
         want(NO);
         return;
     }

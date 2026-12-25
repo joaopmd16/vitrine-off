@@ -42,6 +42,13 @@ static const uint64_t kBudget = kSGSingRate * 8;
 static const uint64_t kMostWait = kSGSingRate * 6, kMostKept = kSGSingRate, kMostTail = kSGSingRate * 40;
 enum { kWaitPace = 8, kHushFrames = 256 };
 static const float kSwellSeconds = 0.02f;
+// A mixer read faster than Spotify decodes hands over zeros, not always marked silent. Read ahead that ends in this many is
+// cut there, and nothing is read ahead for kBackOffSeconds: short, as a decoder that holds little stops decoding once full, and
+// one long wait after each stop would take in less than plays. How much faster than it plays the mixer is read starts at
+// 1 + kFirstSurplus, halves at each such stop and creeps back up by kSurplusPerSecond while there is none. Zeros still the
+// first thing after two back-offs in a row, the second kSurelySeconds long, are the song's own silence.
+enum { kDryFrames = 64 };
+static const float kBackOffSeconds = 0.1f, kSurelySeconds = 0.4f, kFirstSurplus = 0.5f, kLeastSurplus = 0.25f, kSurplusPerSecond = 0.1f;
 // While what plays waits, the first window need not be whole: it lands with this much more than the model takes, in seconds,
 // for the next one to land in time, silence before it making up the two seconds. Never less than a second of sound.
 static const double kFirstSpare = 0.61, kFirstLeast = 1;
@@ -143,6 +150,10 @@ struct SGSingEngine {
     uint64_t soundFrom;           // where the mixer's sound last began: after a part it marked silent, or the rings' start
     float last[2];                // the last frame played, which the silence comes down from over `hush` frames more
     unsigned hush;
+    float surplus;                // how much faster than it plays the mixer may be read ahead, over 1
+    int64_t backOff;              // frames still to render with nothing read ahead
+    bool dried;                   // since the rings started over the mixer ran dry: until then a wait or a short lead takes all it has
+    unsigned dryStops;            // back-offs in a row with no sound since: at 2, zeros are taken as the song's
     float swell;                  // the gain what plays comes back with, 1 but for kSwellSeconds after a wait
 
     // The worker's.
@@ -205,6 +216,10 @@ static void startOver(SGSingEngine *engine, uint64_t kept) {
     if (engine->renderRate != rate) engine->soundFrom = written, kept = 0;
     engine->renderRate = rate;
     SGSingStageReset(engine->stage);
+    engine->surplus = kFirstSurplus;
+    engine->backOff = 0;
+    engine->dryStops = 0;
+    engine->dried = false;
     atomic_fetch_add(&engine->dropped, written - atomic_load_explicit(&engine->played, memory_order_relaxed));
     atomic_fetch_add(&engine->stalled, kept);
     atomic_store(&engine->played, written - kept);
@@ -233,6 +248,32 @@ static OSStatus pullInto(SGSingEngine *engine, uint64_t at, uint64_t count, SGSi
         count -= run;
     }
     return noErr;
+}
+
+// How many of the `got` frames read ahead into the rings at `at` go into the lead: all but zeros at their end, which are
+// sound Spotify has not decoded yet. Only the end is cut, so no sound that came after zeros is ever lost.
+static uint64_t takeAhead(SGSingEngine *engine, uint64_t at, uint64_t got) {
+    uint64_t sound = got;
+    while (sound && engine->left[(at + sound - 1) % kRing] == 0 && engine->right[(at + sound - 1) % kRing] == 0) sound--;
+    if (got - sound < kDryFrames) {
+        if (sound) engine->dryStops = 0;
+        return got;
+    }
+    if (!sound && engine->dryStops >= 2) return got;
+    engine->dried = true;
+    engine->dryStops = sound ? 1 : engine->dryStops + 1;
+    engine->backOff = (int64_t)((engine->dryStops >= 2 ? kSurelySeconds : kBackOffSeconds) * engine->renderRate);
+    engine->surplus = fmaxf(engine->surplus / 2, kLeastSurplus);
+    return sound;
+}
+
+// The most to read ahead over the `frames` a render plays, `most` times them at the outside; none past them while the song's own
+// silence comes in. The long lead of the stem mode is in no hurry; a wait, which is silence, and a short lead are.
+static int64_t mostSurplus(SGSingEngine *engine, UInt32 frames, int64_t most) {
+    if (engine->dryStops >= 2) return 0;
+    bool hurries = most > 3 || most == 1;
+    if (hurries && !engine->dried) return (int64_t)frames * most;
+    return (int64_t)(frames * fminf(hurries ? fmaxf(engine->surplus, 1) : engine->surplus, (float)most));
 }
 
 static void gainsFor(float level, float *vocals, float *other) {
@@ -308,11 +349,15 @@ static OSStatus holdStill(SGSingEngine *engine, UInt32 frames, float *left, floa
     if (cap) {
         int64_t want = target - (int64_t)held;
         want = MIN(want, (int64_t)(kRing - kMostWindow) - (int64_t)held);
-        count = (uint64_t)MAX(0, MIN(want, (int64_t)frames * kWaitPace));
+        int64_t most = (int64_t)frames + mostSurplus(engine, frames, kWaitPace - 1);
+        count = engine->backOff > 0 ? 0 : (uint64_t)MAX(0, MIN(want, most));
     }
     OSStatus status = count ? pullInto(engine, written, count, pull, context, &got) : noErr;
     hush(engine, frames, left, right);
     if (status != noErr) return status;
+    // With a seek or a skip on its way the mixer is read as fast as it plays, and left as it is.
+    if (cap) got = takeAhead(engine, written, got);
+    if (cap && got < count) atomic_fetch_add_explicit(&engine->aheadStops, 1, memory_order_relaxed);
     written += got;
     if (got < count) engine->soundFrom = written;
     if (!cap) played += got;
@@ -572,6 +617,8 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
         engine->waited = 0;
     }
     if (atomic_exchange_explicit(&engine->freshBudget, false, memory_order_relaxed)) engine->recovering = engine->steady = 0;
+    if (engine->backOff > 0) engine->backOff -= frames;
+    else engine->surplus = fminf(engine->surplus + kSurplusPerSecond * frames / engine->renderRate, kWaitPace - 1);
 
     uint64_t written = atomic_load_explicit(&engine->written, memory_order_relaxed);
     uint64_t played = atomic_load_explicit(&engine->played, memory_order_relaxed);
@@ -641,7 +688,8 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
     // Up to twice what plays, and four times for the long lead of the stem mode.
     // That one is held back near a song's end, where the next one is not to be read yet: hardly anything is pulled until it is short.
     int64_t faster = target > kLongestLead ? 3 : 1, slower = atomic_load_explicit(&engine->mash, memory_order_relaxed) ? (int64_t)frames * 7 / 8 : (int64_t)frames / 2;
-    int64_t count = (int64_t)frames + MAX(-slower, MIN(want, (int64_t)frames * faster));
+    int64_t count = (int64_t)frames + MAX(-slower, MIN(want, mostSurplus(engine, frames, faster)));
+    if (working && engine->backOff > 0) count = 0;   // only what plays now, below
     count = MAX(count, (int64_t)frames - (int64_t)held);
     count = MIN(count, (int64_t)(kRing - kMostWindow) - (int64_t)held);
     if (count > 0) {
@@ -653,6 +701,7 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
         if (status == noErr && (uint64_t)count > need) {
             // An error for the lead alone does not cost the sound that plays now.
             pullInto(engine, written + need, (uint64_t)count - need, pull, context, &ahead);
+            if (working) ahead = takeAhead(engine, written + need, ahead);
             if (ahead < (uint64_t)count - need) engine->soundFrom = written + need + ahead;
             if (ahead < (uint64_t)count - need) atomic_fetch_add_explicit(&engine->aheadStops, 1, memory_order_relaxed);
         }

@@ -79,7 +79,8 @@ static OSStatus pull(void *context, UInt32 frames, float *left, float *right, UI
     unsigned long at = atomic_load(&sg_place);
     UInt32 i = 0;
     for (; i < frames && (double)at < sg_decoded; i++, at++) left[i] = right[i] = sg_sound[track][at];
-    if (sounding) *sounding = i;
+    // As Spotify was heard to do on an iPhone (2026-12-25): read faster than it decodes, it hands over zeros and says nothing.
+    if (sounding) *sounding = frames;
     for (; i < frames; i++) left[i] = right[i] = 0;
     atomic_store(&sg_place, at);
     return noErr;
@@ -97,9 +98,9 @@ static void *play(void *context) {
         if (next >= 0) {
             atomic_store(&sg_track, next);
             atomic_store(&sg_place, 0);
-            sg_decoded = kRate / 2.0;
+            sg_decoded = kRate * 1.5;
         }
-        sg_decoded = fmin(sg_decoded + kSlice * 6.0, atomic_load(&sg_place) + 20.0 * kRate);
+        sg_decoded = fmin(sg_decoded + kSlice * 1.5, atomic_load(&sg_place) + 3.0 * kRate);
         SGSingEngineRender(sg_engine, kSlice, left, right, pull, NULL);
         memcpy(sg_out + b * kSlice, left, sizeof left);
     }
@@ -171,7 +172,7 @@ int main(void) {
         sg_engine = SGSingEngineCreate();
         SGSingEngineSetSeparator(sg_engine, [[Shares alloc] initWithModel:nil]);
         SGSingEngineSetLevel(sg_engine, 1);
-        SGSingEngineSetHold(sg_engine, true);
+        SGSingMashupMayHold(true);
         SGSingEngineSetOn(sg_engine, true);
         SGSingMashupStart(sg_engine, @"song 0");
         pthread_t thread;

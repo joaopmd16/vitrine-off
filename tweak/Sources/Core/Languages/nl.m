@@ -9,6 +9,7 @@ const char *const SGLanguage_nl[] = {
     "Mix with the next song", "Mixen met het volgende nummer",
     "Mix type", "Soort mix",
     "Hold to hear only this song", "Houd vast om alleen dit nummer te horen",
+    "Go over with a transition", "Met een overgang doorgaan",
     "The next song after about half a minute", "Het volgende na ongeveer een halve minuut",
     "Balanced", "Gebalanceerd",
     "The next song after about a minute", "Het volgende na ongeveer een minuut",

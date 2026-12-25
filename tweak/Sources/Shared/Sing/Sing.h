@@ -228,7 +228,8 @@ BOOL SGSingMashupFailed(void);   // it could not go on, and waits to be stopped
 void SGSingMashupTurn(BOOL on);
 // Goes over to `track`, one of the state's tracks to come, or to the next with nil: by itself at the mark, as a mix of the two the
 // user asked for, or as a skip, sooner over. Before a beat is heard it is a skip like any other.
-typedef NS_ENUM(NSInteger, SGSingLeave) { SGSingLeaveSkip, SGSingLeaveMash, SGSingLeaveAuto };
+// SGSingLeaveNow goes to the next song at once, with nothing of this one left: a tap on next, here or anywhere.
+typedef NS_ENUM(NSInteger, SGSingLeave) { SGSingLeaveSkip, SGSingLeaveMash, SGSingLeaveAuto, SGSingLeaveNow };
 void SGSingMashupGo(id track, SGSingLeave how);
 BOOL SGSingMashupCanCross(void);
 // The song to go over to by itself, by its URI; nil for the queue's next.
