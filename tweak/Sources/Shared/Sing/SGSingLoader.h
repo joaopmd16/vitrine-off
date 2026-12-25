@@ -47,6 +47,8 @@ void SGSingLoaderSetCompiled(BOOL (^compiled)(NSURL *url));
 // the bass (nil for none). Another `url` than the last drops the copies of that one (and a Failed) first, and leaves the other
 // be. Does nothing for one that Failed. Call it only while Spotify is in the foreground.
 void SGSingLoaderWant(NSURL *url, NSURL *parts, SGSingRunsOn runsOn);
+// Gives up a copy that compiles ahead of the mic, unless the mic has taken it over.
+void SGSingLoaderStopPreparing(void);
 NSURL *SGSingLoaderPartsURL(void);
 SGSingLoaderState SGSingLoaderPartsState(void);
 SGSingFastState SGSingLoaderPartsFastState(void);

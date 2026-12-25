@@ -387,6 +387,8 @@ static NSString *singRefusal(NSInteger mode) {
     NSString *missing = SGSingMissing();
     if (missing) return missing;
     return SGSingModelCurrentState() == SGSingModelReady ? nil : @"Karaoke needs its voice model. Open Spotify and download it.";
+}
+
 // The player has no track: the card would keep the last song up. Only one sent by this launch ends: before that the
 // player's track is not in yet, and a card left from the launch before waits for it.
 static void endWhenEmpty(void) API_AVAILABLE(ios(17.0)) {

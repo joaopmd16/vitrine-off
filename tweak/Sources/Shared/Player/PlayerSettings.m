@@ -7,28 +7,6 @@
 #import "Shared/AnimatedArtwork/AnimatedArtwork.h"
 #import "Shared/Lyrics/Lyrics.h"
 
-static NSString *SGFormattedTimeSaved(NSTimeInterval saved) {
-    NSInteger seconds = (NSInteger)llround(saved);
-    if (seconds <= 0) return @"0 s";
-    if (seconds < 60) return [NSString stringWithFormat:@"%ld s", (long)seconds];
-    NSInteger mins = seconds / 60;
-    NSInteger secs = seconds % 60;
-    if (mins < 60) {
-        return secs > 0 ? [NSString stringWithFormat:@"%ldm %02lds", (long)mins, (long)secs]
-                        : [NSString stringWithFormat:@"%ldm", (long)mins];
-    }
-    NSInteger hours = mins / 60;
-    mins %= 60;
-    if (hours < 24) {
-        return mins > 0 ? [NSString stringWithFormat:@"%ldh %02ldm", (long)hours, (long)mins]
-                        : [NSString stringWithFormat:@"%ldh", (long)hours];
-    }
-    NSInteger days = hours / 24;
-    hours %= 24;
-    return hours > 0 ? [NSString stringWithFormat:@"%ldd %ldh", (long)days, (long)hours]
-                     : [NSString stringWithFormat:@"%ldd", (long)days];
-}
-
 // Widget first: the line in place of the artist (on the Lyrics page too, the same switch) and Like and dislike,
 // the one lock screen control a song gets, which the Artwork section's star takes the place of
 // (Shared/AnimatedArtwork/LockScreenStar.x locks the flag off). Spotify's flags for podcasts, audiobooks and its

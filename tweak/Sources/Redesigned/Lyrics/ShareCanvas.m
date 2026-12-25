@@ -30,10 +30,10 @@ static const NSTimeInterval kKept = 60 * 60;
 void SGRShareCanvasFor(SPTPlayerTrack *track, void (^done)(NSURL *file)) {
     NSURL *canvas = SGMotionCanvasIn(track.metadata);
     if (canvas) {
-        SGMotionFile(canvas, done);
+        SGMotionFile(canvas, NO, done);
         return;
     }
-    SGMotionServiceCanvas(SGURIString(track.URI), ^(NSURL *found) { SGMotionFile(found, done); });
+    SGMotionServiceCanvas(SGURIString(track.URI), ^(NSURL *found) { SGMotionFile(found, NO, done); });
 }
 
 // The video track of `file`, nil when it has none worth playing, with the asset it lives in. `done` runs on a queue of

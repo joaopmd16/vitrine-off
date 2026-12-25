@@ -32,8 +32,8 @@ static const double kSettledOver = 8;
 // The stretches, in seconds: how long, and how much of that the two songs share. Balanced, short, nearly all of it, and never.
 static const struct { double length, shared; } kStretch[] = {{58, 18}, {34, 12}, {0, 18}, {0, 0}};
 static const double kLeavesEnd = 6;                         // of a song's last seconds, not used
-static const double kGetsReady = 8;                         // before the mark the next song is asked for
-static const double kMixLead = 10;                          // held ahead while two songs play: the beat is told near what plays
+static const double kGetsReady = 9.5;                         // before the mark the next song is asked for
+static const double kMixLead = 15;                          // held ahead while two songs play: the beat is told near what plays
 static const double kLeastShared = 5;                       // left of the old song as it is left
 static const double kStep = 0.04, kMostSlide = 0.2;         // of the tempo: a step of the way to the next song's, and the most that is slid over
 static const double kGivesUp = 40;                          // seconds with nothing separated
@@ -106,6 +106,8 @@ static double sg_joined;             // how far the tail was as the new song cam
 static struct { double from, lasts, mark, to; } sg_tail;
 static os_unfair_lock sg_barLock = OS_UNFAIR_LOCK_INIT;
 static SGSingStemBar sg_bar;
+// How its `at` goes on between two ticks, which a beat being heard holds up for seconds: by how far the loop is, or by what has played.
+static struct { BOOL loop; unsigned generation; double from, lasts, rate; } sg_barRuns;
 static const double kByHand = 0.35;    // seconds a part given by hand takes
 static unsigned sg_mask;             // the parts asked for, here
 static int sg_kept_mix = -1;         // the mix kept for these two, -1 for none
@@ -675,6 +677,14 @@ static void keepTime(SGSingEnginePlace at) {
     }
     os_unfair_lock_lock(&sg_barLock);
     if (bar.known || sg_now != SGSingStemAlone) sg_bar = bar;
+    BOOL loop = sg_now != SGSingStemAlone;
+    if (bar.known) {
+        sg_barRuns.loop = loop;
+        sg_barRuns.generation = at.generation;
+        sg_barRuns.from = loop ? sg_tail.from : sg_clock.offset - sg_begins;
+        sg_barRuns.lasts = sg_tail.lasts;
+        sg_barRuns.rate = sg_rate;
+    }
     os_unfair_lock_unlock(&sg_barLock);
 }
 
@@ -888,7 +898,16 @@ NSString *SGSingMashupBaseTrack(void) { return sg_base; }
 SGSingStemBar SGSingMashupBar(void) {
     os_unfair_lock_lock(&sg_barLock);
     SGSingStemBar bar = sg_bar;
+    __typeof__(sg_barRuns) runs = sg_barRuns;
     os_unfair_lock_unlock(&sg_barLock);
+    if (!bar.known || !sg_mixes || runs.rate <= 0) return bar;
+    if (runs.loop) {
+        bar.at = runs.from + SGSingEngineLoopPlace(sg_mixes) * runs.lasts;
+    } else {
+        SGSingEnginePlace now = SGSingEngineWhere(sg_mixes);
+        if (now.generation == runs.generation) bar.at = now.played / runs.rate + runs.from;
+    }
+    bar.at = fmax(0, fmin(bar.at, bar.to));
     return bar;
 }
 

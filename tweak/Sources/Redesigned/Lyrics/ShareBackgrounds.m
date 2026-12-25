@@ -219,7 +219,7 @@ static void findCanvas(SGRBackgroundSearch *search, NSDictionary *metadata, NSSt
     void (^use)(NSURL *) = ^(NSURL *canvas) {
         // Most songs have none, which is no failure; the Canvas service logs its own.
         if (!canvas || ![search goesOn]) return;
-        SGMotionFile(canvas, ^(NSURL *file) {
+        SGMotionFile(canvas, NO, ^(NSURL *file) {
             // SGMotionFile has logged why there is no file.
             if (!file || ![search goesOn]) return;
             SGMotionPoster(file, ^(UIImage *poster) {
