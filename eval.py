@@ -16,6 +16,9 @@ def release(tag,pattern=''):
     pick=lambda ends:[u for n,u in a.items() if n.endswith(ends) and re.search(pattern,n)] or [u for n,u in a.items() if n.endswith(ends)]
     return get(pick(('.yaml',))[0]),get(pick(('.ckpt','.th','.pt','.chpt'))[0])
 def load(kind,cfg,ck):
+    if 'SW' in ck:
+        import hashlib; h=hashlib.sha256(open(ck,'rb').read()).hexdigest(); print('sha256',h,flush=True)
+        assert h=='24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e'
     c=ConfigDict(yaml.load(open(cfg),Loader=yaml.FullLoader))
     if kind=='scnet':
         from models.scnet import SCNet; m=SCNet(**c.model)
@@ -23,7 +26,7 @@ def load(kind,cfg,ck):
         from models.bs_roformer import MelBandRoformer; m=MelBandRoformer(**dict(c.model))
     else:
         from models.bs_roformer import BSRoformer; m=BSRoformer(**dict(c.model))
-    s=torch.load(ck,map_location='cpu',weights_only=False)
+    s=torch.load(ck,map_location='cpu',weights_only='SW' in ck)
     for k in('best_state','state','state_dict'):
         if isinstance(s,dict) and k in s: s=s[k]
     m.load_state_dict(s); m.eval(); t=c.training
@@ -51,7 +54,7 @@ def hf(repo):
     return get(b+[x for x in f if x.endswith(('.yaml','.yml'))][0]),get(b+[x for x in f if x.endswith('.ckpt')][0])
 spec={
  'kim':('mel',lambda:('msst/configs/KimberleyJensen/config_vocals_mel_band_roformer_kj.yaml',get('https://huggingface.co/KimberleyJSN/melbandroformer/resolve/main/MelBandRoformer.ckpt'))),
- 'sw':('bs',lambda:hf('jarredou/BS-ROFO-SW-Fixed')),
+ 'sw':('bs',lambda:hf('enerjazzer/BS-ROFO-SW-Fixed')),
 }
 models={}
 for k,(kind,where) in spec.items():
