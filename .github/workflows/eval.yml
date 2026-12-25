@@ -1,22 +1,24 @@
-name: Compare separation models
+name: Check the sources compile
 on: push
 permissions:
   contents: read
 jobs:
-  eval:
-    runs-on: ubuntu-latest
-    timeout-minutes: 240
+  syntax:
+    runs-on: macos-15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: {persist-credentials: false}
-      - uses: actions/setup-python@v5
-        with: {python-version: '3.11'}
+        with: {ref: 229fadd43e14eb9427f80b20096763ed0413cebe, persist-credentials: false, path: src}
       - run: |
-          sudo apt-get install -y -q ffmpeg >/dev/null
-          pip -q install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
-          pip -q install 'numpy<2.3' einops rotary-embedding-torch==0.6.5 beartype omegaconf ml_collections pyyaml librosa soundfile packaging tqdm
-          git clone -q --depth 1 https://github.com/ZFTurbo/Music-Source-Separation-Training msst
-          head -3 msst/LICENSE
-          curl -sL -o m.zip https://zenodo.org/records/3270814/files/MUSDB18-7-STEMS.zip && mkdir mus && unzip -q m.zip -d mus && find mus -path '*test*' -name '*.mp4' | wc -l
-      - run: python -u eval.py
-        env: {GH: '${{ github.token }}'}
+          git clone -q --depth 1 https://github.com/theos/logos logos
+          git clone -q --depth 1 https://github.com/theos/headers theos-headers
+          mkdir -p sub && echo '#import <Foundation/Foundation.h>' > /dev/null
+          cd src/tweak
+          SDK=$(xcrun --sdk iphoneos --show-sdk-path); bad=0
+          for f in $(find Sources/Redesigned/Player Sources/Redesigned/Lyrics Sources/App/About Sources/Shared/Sing -name '*.m' -o -path 'Sources/Redesigned/Player/PlayerLyrics.x' -o -path 'Sources/Redesigned/Player/PlayerHeader.x' -o -path 'Sources/Shared/Sing/Sing.x'); do
+            in=$f
+            case $f in *.x) in=${f%.x}.gen.m; perl ../../logos/bin/logos.pl -c warnings=default $f > $in || { bad=1; continue; };; esac
+            xcrun clang -x objective-c -fsyntax-only -target arm64-apple-ios16.1 -isysroot $SDK -fobjc-arc -Wall -Werror -Wno-unused-command-line-argument -ISources -I$(dirname $f) -I../../theos-headers -DSG_VERSION='"x"' $in 2>&1 | grep -E 'error|warning' -A4 | head -40 || true
+            [ ${PIPESTATUS[0]} -eq 0 ] || { echo "BAD $f"; bad=1; }
+          done
+          exit $bad
