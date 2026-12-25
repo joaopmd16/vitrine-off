@@ -16,8 +16,8 @@ env:
 
 jobs:
   build:
-    # Apple silicon: brew has its tools ready made, which it built from source for 24 minutes on Intel.
-    runs-on: macos-15
+    # Intel, which GitHub has free sooner; brew builds its tools from source there, for 24 minutes.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v5
 
@@ -59,14 +59,15 @@ jobs:
       - uses: actions/setup-python@v5
         if: steps.beat.outputs.cache-hit != 'true'
         with:
-          python-version: "3.12"
+          python-version: "3.11"
           update-environment: false
         id: python
       - name: Make the beat model
         if: steps.beat.outputs.cache-hit != 'true'
         run: |
+          # The last of each made for Intel Macs.
           "${{ steps.python.outputs.python-path }}" -m venv "$RUNNER_TEMP/beat"
-          "$RUNNER_TEMP/beat/bin/pip" install -q "torch==2.7.0" "coremltools==9.0" "numpy<2.4" onnx onnxruntime einops rotary-embedding-torch
+          "$RUNNER_TEMP/beat/bin/pip" install -q "torch==2.2.2" "coremltools==8.1" "numpy==1.26.4" "onnx==1.16.2" "onnxruntime==1.19.2" einops rotary-embedding-torch
           "$RUNNER_TEMP/beat/bin/python" scripts/beat-model.py out/VitrineBeat.mlmodelc
 
       - run: make release

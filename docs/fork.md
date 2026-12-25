@@ -48,8 +48,8 @@ entrada em Objective-C.
 ## Build
 
 Não há Mac: o IPA só sai pelo GitHub Actions, em `.github/workflows/build-ipa.yml` ("Build IPA from your own Spotify IPA"), que
-recebe o link direto do IPA em `ipa_url` (escondido no log). Peça o link ao João. Rodava em Mac Intel e levava de 30 a 55 minutos, quase tudo
-instalando ferramentas (24 min no brew); desde 25/12/2026 roda em Apple silicon, onde elas já vêm prontas. O código compila só no fim.
+recebe o link direto do IPA em `ipa_url` (escondido no log). Peça o link ao João. Roda em Mac Intel e leva de 30 a 55 minutos, quase tudo
+instalando ferramentas (24 min no brew). Em Apple silicon (`macos-15`) elas já vêm prontas, mas a fila é maior. O código compila só no fim.
 
 - Antes de subir: `python3 scripts/check-languages.py tweak/Sources`, `sh scripts/check-layers.sh tweak/Sources` e
   `sh scripts/check-traps.sh tweak/Sources`. O código compila com `-Wall -Werror`, sem SDK para testar antes, então releia como
