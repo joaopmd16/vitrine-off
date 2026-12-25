@@ -8,27 +8,29 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 36b2a81da9d20ef7a751eedbbbc26ca4f10fe112, persist-credentials: false, path: src}
+        with: {ref: 261a2416cc90df43db48616e28ced90311956669, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
           ls -d /Applications/Xcode_*; sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version
           mkdir -p theos-headers/CydiaSubstrate; printf '#import <objc/runtime.h>\n#include <stdbool.h>\nvoid MSHookMessageEx(Class c, SEL s, IMP i, IMP *r);\nvoid MSHookFunction(void *a, void *b, void **c);\n' > theos-headers/CydiaSubstrate/CydiaSubstrate.h; cp theos-headers/CydiaSubstrate/CydiaSubstrate.h theos-headers/substrate.h
           cd src/tweak
-          SDK=$(xcrun --sdk iphoneos --show-sdk-path); bad=0
-          for f in $(find Sources/Core/Languages Sources/Redesigned/Kit Sources/Redesigned/Player Sources/Redesigned/Lyrics Sources/App/About Sources/Shared/Sing -name '*.m' -o -path 'Sources/Redesigned/Player/PlayerLyrics.x' -o -path 'Sources/Redesigned/Player/PlayerHeader.x' -o -path 'Sources/Shared/Sing/Sing.x' -o -path 'Sources/Redesigned/Kit/SGRBridges.x' -o -path 'Sources/Core/Languages/*.m'); do
-            in=$f
-            case $f in *.x) in=${f%.x}.gen.m; perl ../../logos/bin/logos.pl -c warnings=default $f > $in || { bad=1; continue; };; esac
-            xcrun clang -x objective-c -fsyntax-only -target arm64-apple-ios16.1 -isysroot $SDK -fobjc-arc -Wall -Werror -Wno-unused-command-line-argument -ISources -I$(dirname $f) -I../../theos-headers -DSG_VERSION='"x"' $in 2>&1 | grep -E 'error|warning' -A4 | head -60 || true
-            [ ${PIPESTATUS[0]} -eq 0 ] || { echo "BAD $f"; bad=1; }
-          done
-          exit $bad
+          export SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          cat > /tmp/one.sh <<'EOS'
+          f=$1; in=$f
+          case $f in *.x) in=${f%.x}.gen.m; perl ../../logos/bin/logos.pl -c warnings=default $f > $in || { echo "BAD logos $f"; exit 0; };; esac
+          o=$(xcrun clang -x objective-c -fsyntax-only -target arm64-apple-ios16.1 -isysroot $SDK -fobjc-arc -Wall -Werror -Wno-unused-command-line-argument -ISources -I$(dirname $f) -I../../theos-headers -DSG_VERSION='"x"' $in 2>&1) || { echo "$o" | grep -E 'error|warning' -A3 | head -50; echo "BAD $f"; }
+          EOS
+          sed -i '' 's/^          //' /tmp/one.sh
+          find Sources -name '*.m' -o -name '*.x' | sort > /tmp/all; wc -l < /tmp/all
+          xargs -P 4 -n 1 bash /tmp/one.sh < /tmp/all | tee /tmp/out
+          ! grep -q '^BAD' /tmp/out
   stems:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 36b2a81da9d20ef7a751eedbbbc26ca4f10fe112, persist-credentials: false, path: src}
+        with: {ref: 261a2416cc90df43db48616e28ced90311956669, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
