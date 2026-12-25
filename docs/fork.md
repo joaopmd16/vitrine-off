@@ -61,3 +61,20 @@ feito à parte:
    e nele `git merge --no-commit <tag nova>`.
 3. Resolver, tirar de novo o que fica de fora (acima), procurar imports e símbolos que só existiam no que saiu, rodar os três
    scripts e gravar a árvore como um commit só em `main`.
+
+## A fazer (pedido pelo João em 25/12/2026)
+
+Ainda não começou: ele disse para fazer junto com o próximo pedido dele. O build 51691912182 foi testado por ele e aprovado.
+
+1. **Nome:** "Future Beta" vira "Feature Beta" (texto e chave das traduções, `PlayerMixSheet.m` e `Core/Languages/`).
+2. **Link da música nos Stories:** tocar em "Ouvir no Spotify" abre a tela inicial, e tem que abrir a música do card.
+   `openStory:` em `ShareCard.m` não manda link nenhum. Tentar `com.instagram.sharedSticker.contentURL` com o link da faixa
+   (`https://open.spotify.com/track/ID`); não está na página pública da Meta, então só o teste no iPhone dele confirma.
+3. **Mover e aumentar o card, sempre, com ou sem vídeo:** com vídeo no card, ele vai pintado no vídeo do story e fica fixo no
+   Instagram, que só aceita figurinha parada. Ideia: arrastar e pinçar o card na nossa prévia antes de enviar
+   (`SGRShareCanvasWrite` já recebe a largura, falta a posição), e uma opção de mandar o card solto, com o quadro parado.
+4. **Botão de sincronizar** o vídeo do card com o do fundo, ligado ou desligado. No arquivo enviado os dois já usam o mesmo
+   quadro; na prévia são dois players.
+5. **BS-RoFormer SW nas 4 partes:** esperando o ok dele para converter e testar num Mac do GitHub, no branch `inspect-share`.
+   Em 50 músicas, sozinho contra o de hoje (dB): voz 11,19 e 11,33; bateria 10,21 e 9,27; baixo 7,58 e 7,46; melodia 7,19 e
+   6,00. A licença é desconhecida: os pesos não entram neste repositório.
