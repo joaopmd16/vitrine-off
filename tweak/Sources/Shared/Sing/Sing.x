@@ -1577,7 +1577,9 @@ void SGSingMashupTurn(BOOL on) {
         apply();
         return;
     }
-    if (SGSingMashupNow() != SGSingMashupOff || SGSingMissing()) return;
+    if (SGSingMissing()) return;
+    // Another base: Karaoke stays as the first start left it.
+    if (SGSingMashupNow() != SGSingMashupOff) SGSingMashupStop();
     if (!SGSingOn()) {
         // The bars come in under the song as it is, not under the mix left from last time.
         lent = YES;
@@ -1783,7 +1785,10 @@ static void readHeat(void) {
             // The model chosen may be another, with or without the instruments apart: what the last one found is its own.
             static SGSingModelKind kind = -1;
             if (kind != SGSingChosenModel()) {
-                if (kind != -1) forget(@"another model was chosen", YES);
+                if (kind != -1) {
+                    SGSingMashupStop();   // its base is of the last one's parts
+                    forget(@"another model was chosen", YES);
+                }
                 kind = SGSingChosenModel();
             }
             applyInstruments(atomic_load(&sg_engine));

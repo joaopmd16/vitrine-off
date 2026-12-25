@@ -1,5 +1,6 @@
-// The mashup (Sing.h), a beta: eight bars of the song that plays are kept without their vocals, and every song after it is
-// heard as its vocals alone over them, at its own tempo and near its own key.
+// The mashup (Sing.h), a beta: eight bars of the song that plays are kept in parts, and every song after it is heard with
+// some of its own parts and the others out of them, at its own tempo and near their key: to begin with, its vocals alone over
+// all the rest. With the Instruments model the parts are four, else two, the vocals and the rest.
 //
 //     1. Gathering. What the engine separates is taken as it comes in, and its beat is heard (SGSingBeat.h). Eight bars
 //        from the first beat of one are the base; then Spotify is asked for the next song.
@@ -28,7 +29,9 @@ NSNotificationName const SGSingMashupDidChangeNotification = @"SGSingMashupDidCh
 static SGSingMashupState sg_state;
 static double sg_progress;
 static void (^sg_ready)(void);
-static BOOL sg_failed;
+static BOOL sg_failed, sg_fourParts;
+static unsigned sg_parts;            // from the base, a bit each
+static SGSingEngine *sg_mixes;
 static NSUInteger sg_run;            // counts the starts and stops: what an earlier one still says is dropped
 
 // The queue's.
@@ -37,14 +40,17 @@ static dispatch_source_t sg_timer;
 static NSUInteger sg_running;        // the start it runs for
 static SGSingEngine *sg_engine;
 static double sg_rate;
-// The first song: its instruments, both channels and mono, `gathered` frames up to the position `taken`.
-static float *sg_kept[3];
+// The first song: its parts, both channels of each, and the instruments together in mono, `gathered` frames up to the position `taken`.
+static BOOL sg_apart;
+static int16_t *sg_kept[kSGSingMashParts][2];
+static float *sg_keptMono;
 static uint64_t sg_gathered, sg_taken, sg_needed;
 static unsigned sg_generation;
 static CFAbsoluteTime sg_moved;
 static BOOL sg_on;
 // The base as it was played, and what it is at another song's tempo.
-static float *sg_loop[2];
+static int16_t *sg_loop[kSGSingMashParts][2];
+static float *sg_loopMono;
 static uint64_t sg_loopFrames;
 static SGSingPulse sg_loopPulse;
 static double sg_loopLoud;
@@ -76,7 +82,7 @@ static void say(SGSingMashupState state, double progress, BOOL failed) {
 #pragma mark - the bases
 
 static void freeBase(SGSingBase *base, BOOL loop) {
-    for (int c = 0; c < 2 && loop; c++) free(base->loop[c]);
+    for (int p = 0; p < kSGSingMashParts && loop; p++) free(base->loop[p][0]), free(base->loop[p][1]);
     free(base);
 }
 
@@ -97,10 +103,31 @@ static void playBase(SGSingBase *base) {
     SGSingEngineSetBase(sg_engine, base);
     if (!old) return;
     if (!sg_old) sg_old = [NSMutableArray array];
-    [sg_old addObject:@{@"base": [NSValue valueWithPointer:old], @"at": @(CFAbsoluteTimeGetCurrent()), @"loop": @(!base || base->loop[0] != old->loop[0])}];
+    [sg_old addObject:@{@"base": [NSValue valueWithPointer:old], @"at": @(CFAbsoluteTimeGetCurrent()), @"loop": @(!base || base->loop[kSGSingMashRest][0] != old->loop[kSGSingMashRest][0])}];
 }
 
 #pragma mark - the first song
+
+// Whether the model tells this part apart.
+static BOOL has(int part) {
+    return sg_apart || part == kSGSingMashVocals || part == kSGSingMashRest;
+}
+
+static BOOL makeParts(int16_t *parts[kSGSingMashParts][2], uint64_t frames) {
+    BOOL made = YES;
+    for (int p = 0; p < kSGSingMashParts; p++) {
+        for (int c = 0; c < 2; c++) parts[p][c] = has(p) ? malloc((size_t)frames * sizeof(int16_t)) : NULL, made = made && (!has(p) || parts[p][c]);
+    }
+    return made;
+}
+
+static void freeParts(int16_t *parts[kSGSingMashParts][2]) {
+    for (int p = 0; p < kSGSingMashParts; p++) for (int c = 0; c < 2; c++) free(parts[p][c]), parts[p][c] = NULL;
+}
+
+static int16_t packed(float value) {
+    return (int16_t)(fmaxf(-1.99f, fminf(value, 1.99f)) * kSGSingLoopScale);
+}
 
 static BOOL gather(SGSingEnginePlace at) {
     if (at.generation != sg_generation || at.played > sg_taken + (uint64_t)sg_rate) {
@@ -111,19 +138,27 @@ static BOOL gather(SGSingEnginePlace at) {
         sg_taken = MAX(at.base, MIN(at.played, at.ready));
     }
     uint64_t most = (uint64_t)(kMostGathered * sg_rate);
-    static float room[4][8192];
+    static float room[8][8192];
+    int stems = sg_apart ? 3 : 1;
     while (at.ready > sg_taken && sg_gathered < most) {
         uint64_t count = MIN(MIN(at.ready - sg_taken, 8192), most - sg_gathered);
-        float *song[2] = {room[0], room[1]}, *vocals[2] = {room[2], room[3]};
-        if (!SGSingEngineCopy(sg_engine, sg_generation, sg_taken, count, song, vocals)) {
+        float *song[2] = {room[0], room[1]}, *parts[3][2] = {{room[2], room[3]}, {room[4], room[5]}, {room[6], room[7]}};
+        if (!SGSingEngineCopy(sg_engine, sg_generation, sg_taken, count, song, parts, stems)) {
             sg_generation = UINT_MAX;
             return NO;
         }
         for (uint64_t i = 0; i < count; i++) {
-            float left = song[0][i] - vocals[0][i], right = song[1][i] - vocals[1][i];
-            sg_kept[0][sg_gathered + i] = left;
-            sg_kept[1][sg_gathered + i] = right;
-            sg_kept[2][sg_gathered + i] = (left + right) / 2;
+            float mono = 0;
+            for (int c = 0; c < 2; c++) {
+                float rest = song[c][i];
+                mono += (rest - parts[0][c][i]) / 2;
+                for (int p = 0; p < stems; p++) {
+                    rest -= parts[p][c][i];
+                    sg_kept[p][c][sg_gathered + i] = packed(parts[p][c][i]);
+                }
+                sg_kept[kSGSingMashRest][c][sg_gathered + i] = packed(rest);
+            }
+            sg_keptMono[sg_gathered + i] = mono;
         }
         sg_gathered += count;
         sg_taken += count;
@@ -131,7 +166,7 @@ static BOOL gather(SGSingEnginePlace at) {
     }
     if (!sg_needed && sg_gathered >= kFirstHeard * sg_rate) {
         SGSingPulse pulse;
-        BOOL heard = SGSingHearPulse(sg_kept[2], sg_gathered, sg_rate, 0, &pulse);
+        BOOL heard = SGSingHearPulse(sg_keptMono, sg_gathered, sg_rate, 0, &pulse);
         sg_needed = heard ? MIN(most, (uint64_t)(pulse.period * (kBeats + 5))) : most;
     }
     say(SGSingMashupGathering, sg_gathered / (double)(sg_needed ?: (uint64_t)(20 * sg_rate)), NO);
@@ -140,25 +175,29 @@ static BOOL gather(SGSingEnginePlace at) {
 
 static BOOL makeLoop(void) {
     SGSingPulse pulse;
-    if (!SGSingHearPulse(sg_kept[2], sg_gathered, sg_rate, 0, &pulse)) return NO;
+    if (!SGSingHearPulse(sg_keptMono, sg_gathered, sg_rate, 0, &pulse)) return NO;
     int beats = kBeats;
     while (beats > 4 && pulse.beat + beats * pulse.period > sg_gathered) beats /= 2;
     uint64_t from = (uint64_t)llround(pulse.beat), frames = (uint64_t)llround(beats * pulse.period);
     if (from + frames > sg_gathered) return NO;
     // The end goes over into what came before the beginning, where there is some, so it goes round without a click.
     uint64_t seam = MIN(from, (uint64_t)(sg_rate * 0.01));
-    for (int c = 0; c < 2; c++) {
-        if (!(sg_loop[c] = malloc(frames * sizeof(float)))) return NO;
-        memcpy(sg_loop[c], sg_kept[c] + from, frames * sizeof(float));
-        for (uint64_t i = 0; i < seam; i++) {
-            float in = (float)i / seam;
-            float *to = &sg_loop[c][frames - seam + i];
-            *to = *to * (1 - in) + sg_kept[c][from - seam + i] * in;
+    if (!makeParts(sg_loop, frames) || !(sg_loopMono = malloc(frames * sizeof(float)))) return NO;
+    memcpy(sg_loopMono, sg_keptMono + from, frames * sizeof(float));
+    for (int p = 0; p < kSGSingMashParts; p++) {
+        for (int c = 0; c < 2 && has(p); c++) {
+            memcpy(sg_loop[p][c], sg_kept[p][c] + from, frames * sizeof(int16_t));
+            for (uint64_t i = 0; i < seam; i++) {
+                float in = (float)i / seam;
+                int16_t *to = &sg_loop[p][c][frames - seam + i];
+                *to = (int16_t)(*to * (1 - in) + sg_kept[p][c][from - seam + i] * in);
+            }
         }
     }
     sg_loopFrames = frames;
     sg_loopPulse = pulse;
-    sg_loopLoud = loudness(sg_kept[2] + from, frames);
+    sg_loopLoud = loudness(sg_keptMono + from, frames);
+    freeParts(sg_kept);   // the loop has what is used of it
     SGLog(@"mashup: the base is %d beats at %.1f a minute (%.0f%% sure), %.1f s", beats, 60 * sg_rate / pulse.period, pulse.sure * 100, frames / sg_rate);
     return YES;
 }
@@ -177,13 +216,21 @@ static void firstBase(SGSingPulse pulse) {
     uint64_t frames = (uint64_t)llround(beats * pulse.period);
     int shift = SGSingKeyShift(sg_loopPulse.notes, pulse.notes);
     SGSingBase *base = calloc(1, sizeof *base);
-    for (int c = 0; base && c < 2; c++) base->loop[c] = malloc(frames * sizeof(float));
-    if (!base || !base->loop[0] || !base->loop[1]) {
+    if (!base || !makeParts(base->loop, frames)) {
         if (base) freeBase(base, YES);
         return;
     }
     CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
-    SGSingStretchLoop((const float *const[]){sg_loop[0], sg_loop[1]}, sg_loopFrames, base->loop, frames, shift, sg_rate);
+    const int16_t *from[2 * kSGSingMashParts];
+    int16_t *to[2 * kSGSingMashParts];
+    int channels = 0;
+    for (int p = 0; p < kSGSingMashParts; p++) {
+        for (int c = 0; c < 2 && has(p); c++) from[channels] = sg_loop[p][c], to[channels++] = base->loop[p][c];
+    }
+    if (!SGSingStretchLoop(sg_loopMono, from, channels, sg_loopFrames, to, frames, shift, sg_rate)) {
+        freeBase(base, YES);
+        return;
+    }
     base->frames = frames;
     base->beats = beats;
     base->period = pulse.period;
@@ -228,8 +275,8 @@ static void follow(SGSingEnginePlace at) {
     static float room[4][8192];
     while (at.ready > sg_song.from + sg_song.heard) {
         uint64_t next = sg_song.from + sg_song.heard, count = MIN(at.ready - next, 8192);
-        float *song[2] = {room[0], room[1]}, *vocals[2] = {room[2], room[3]};
-        if (!SGSingEngineCopy(sg_engine, at.generation, next, count, song, vocals)) {
+        float *song[2] = {room[0], room[1]}, *vocals[1][2] = {{room[2], room[3]}};
+        if (!SGSingEngineCopy(sg_engine, at.generation, next, count, song, vocals, 1)) {
             // Behind the rings: it hears on from what plays.
             if (SGSingEngineWhere(sg_engine).generation == at.generation) sg_song.from = at.played, sg_song.heard = 0, sg_song.looked = 0;
             return;
@@ -284,6 +331,9 @@ static void tick(void) {
             SGSingEngineSetMash(sg_engine, true);
             say(SGSingMashupOn, 1, NO);
         } else {
+            freeParts(sg_loop);
+            free(sg_loopMono);
+            sg_loopMono = NULL;
             sg_generation = UINT_MAX;   // nothing to hear a beat in: it tries further on
         }
     } else if (CFAbsoluteTimeGetCurrent() - sg_moved > kGivesUp) {
@@ -298,8 +348,11 @@ static void letGo(void) {
         SGSingEngineSetMash(sg_engine, false);
         playBase(NULL);
     }
-    for (int i = 0; i < 3; i++) free(sg_kept[i]), sg_kept[i] = NULL;
-    for (int c = 0; c < 2; c++) free(sg_loop[c]), sg_loop[c] = NULL;
+    freeParts(sg_kept);
+    freeParts(sg_loop);
+    free(sg_keptMono);
+    free(sg_loopMono);
+    sg_keptMono = sg_loopMono = NULL;
     free(sg_mono);
     sg_mono = NULL;
     sg_on = NO;
@@ -314,6 +367,12 @@ void SGSingMashupStart(SGSingEngine *engine, void (^ready)(void)) {
     sg_progress = 0;
     sg_failed = NO;
     sg_ready = [ready copy];
+    BOOL apart = SGStagePartsApart();
+    sg_fourParts = apart;
+    sg_mixes = engine;
+    sg_parts = 1 << kSGSingMashDrums | 1 << kSGSingMashBass | 1 << kSGSingMashRest;
+    SGSingEngineSetMashParts(engine, sg_parts);
+    SGSingEngineSetMashSolo(engine, -1);
     NSUInteger run = ++sg_run;
     dispatch_async(sg_queue, ^{
         letGo();
@@ -323,7 +382,9 @@ void SGSingMashupStart(SGSingEngine *engine, void (^ready)(void)) {
         sg_generation = UINT_MAX;
         sg_moved = CFAbsoluteTimeGetCurrent();
         BOOL made = (sg_mono = malloc((size_t)((kHeardOver + 1) * sg_rate) * sizeof(float))) != NULL;
-        for (int i = 0; i < 3; i++) made = (sg_kept[i] = malloc((size_t)((kMostGathered + 1) * sg_rate) * sizeof(float))) != NULL && made;
+        sg_apart = apart;
+        made = (sg_keptMono = malloc((size_t)((kMostGathered + 1) * sg_rate) * sizeof(float))) != NULL && made;
+        made = makeParts(sg_kept, (uint64_t)((kMostGathered + 1) * sg_rate)) && made;
         if (!made) {
             say(SGSingMashupGathering, 0, YES);
             return;
@@ -366,3 +427,27 @@ void SGSingMashupSongBegan(uint64_t position) {
 SGSingMashupState SGSingMashupNow(void) { return sg_state; }
 double SGSingMashupProgress(void) { return fmin(1, sg_progress); }
 BOOL SGSingMashupFailed(void) { return sg_failed; }
+
+#pragma mark - the parts
+
+BOOL SGSingMashupHasPart(SGSingMixPart part) { return sg_fourParts || part == SGSingMixVocals || part == SGSingMixMelody; }
+BOOL SGSingMashupFromBase(SGSingMixPart part) { return sg_parts >> part & 1; }
+
+BOOL SGSingMashupSettled(SGSingMixPart part) {
+    return !sg_mixes || sg_state != SGSingMashupOn || (SGSingEngineMashNow(sg_mixes) >> part & 1) == (sg_parts >> part & 1);
+}
+
+void SGSingMashupSetFromBase(SGSingMixPart part, BOOL fromBase) {
+    if (!sg_mixes || !SGSingMashupHasPart(part)) return;
+    sg_parts = fromBase ? sg_parts | 1u << part : sg_parts & ~(1u << part);
+    // The drums and the bass a model does not tell apart are in the melody, and go where it goes.
+    if (!sg_fourParts && part == SGSingMixMelody) {
+        unsigned rest = 1 << kSGSingMashDrums | 1 << kSGSingMashBass;
+        sg_parts = fromBase ? sg_parts | rest : sg_parts & ~rest;
+    }
+    SGSingEngineSetMashParts(sg_mixes, sg_parts);
+}
+
+void SGSingMashupSolo(NSInteger part) {
+    if (sg_mixes) SGSingEngineSetMashSolo(sg_mixes, (int)part);
+}

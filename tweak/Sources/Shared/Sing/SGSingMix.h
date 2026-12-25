@@ -35,6 +35,15 @@ void SGSingMixSetBeta(BOOL on);
 // Once, at launch: a mix made while four parts were all there was goes to two.
 void SGSingMixMoveToTwoParts(void);
 
+// The mashup's parts (Sing.h's SGSingMashupNow): each from the base or from the song that plays. A change is heard as the next
+// bar begins, and until then the part has not settled. The drums and the bass are parts of their own only where the
+// Instruments model gathered the base. Solo: the one part heard, at once, wherever it is from; -1 for all of them.
+BOOL SGSingMashupHasPart(SGSingMixPart part);
+BOOL SGSingMashupFromBase(SGSingMixPart part);
+void SGSingMashupSetFromBase(SGSingMixPart part, BOOL fromBase);
+BOOL SGSingMashupSettled(SGSingMixPart part);
+void SGSingMashupSolo(NSInteger part);
+
 // What stands between the user and moving the parts there are.
 typedef NS_ENUM(NSInteger, SGSingMixNeed) {
     SGSingMixNeedsNothing,

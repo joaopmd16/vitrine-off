@@ -1,10 +1,18 @@
 // Japanese: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_ja[] = {
+    "Parts", "パート",
+    "Takes this song as the base.", "この曲をベースにします。",
+    "Taking the base from %@ · %.0f%%", "%@からベースを取得中 · %.0f%%",
+    "The base is ready. Play another song.", "ベースの準備ができました。別の曲を再生してください。",
+    "Tap or swipe to change the song, hold to hear one alone.", "タップかスワイプで曲を切り替え、長押しで1つだけ聴けます。",
+    "New base", "新しいベース",
+    "Stop", "停止",
+    "Drums and bass on their own need Feature Beta. It is turned on in the mix, and the mashup starts over.", "ドラムとベースを分けるにはFeature Betaが必要です。ミックスでオンになり、マッシュアップはやり直しになります。",
     "Mashup (beta)", "マッシュアップ（ベータ）",
     "Mashup", "マッシュアップ",
     "Could not get enough of this song. Let it play and try again.", "この曲を十分に取り込めませんでした。再生を続けてもう一度お試しください。",
-    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. Tap again to stop.", "この曲からボーカルを除いた8小節を取り、キューの次の曲に進んでそのボーカルを同じ拍で重ねます。もう一度タップすると止まります。",
+    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. The discs then choose each part.", "この曲からボーカルを除いた8小節を取り、キューの次の曲に進んでそのボーカルを同じ拍で重ねます。その後はディスクで各パートを選べます。",
     "Show the controls", "コントロールを表示",
     "Sync videos", "ビデオを同期",
     "Move in Instagram", "Instagramで動かす",

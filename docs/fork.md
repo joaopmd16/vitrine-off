@@ -30,6 +30,7 @@ nada de link do Drive, chave, senha ou Apple ID em arquivo, commit ou log.
 | Pular para um trecho que já tocou, sem esperar o modelo: o que foi separado da música atual fica na memória (até 64 MB) e é achado pelo próprio som | `SGSingMemory.{h,m}`, `followMemory` em `SGSingEngine.m` |
 | Mover e aumentar o card na prévia, sincronizar os vídeos, mandar o card solto, link da música no story | `ShareCard.m`, `ShareCanvas.m` |
 | Mashup (beta), o botão dos dois círculos ao lado da seta: 8 compassos da música sem voz viram a base, e as próximas tocam só a voz por cima, na mesma batida | `SGSingMashup.m`, `SGSingBeat.m`, `addBase` em `SGSingEngine.m`, `PlayerMashup.m` |
+| A tela do mashup: as duas capas na diagonal, e no toque do meio as 4 partes, cada uma de uma das músicas (toque ou arraste troca no próximo compasso, segurar é solo) | `PlayerMashupSheet.m`, `mashGains` em `SGSingEngine.m` |
 | Sobre > Armazenamento, com o botão "Otimizar armazenamento" | `App/About/Storage.m` |
 | "Feature Beta", no fim do card: as 4 partes. Ligado é o mesmo que ter o modelo Instrumentos escolhido | `SGSingMixBeta` em `SGSingMix.m`, `PlayerMixSheet.m` |
 | Só voz, Só melodia e Os dois na Live Activity, na Central de Controle, na Siri e nos Atalhos | `Shared/LiveActivity/`, `extension/LiveActivity/` (`VoiceModes`, `Controls.swift`), `SGSingMixSetMode` |
@@ -78,4 +79,4 @@ feito à parte:
   bateria 10,21 e 9,27; baixo 7,58 e 7,46; melodia 7,19 e 6,00. Testar no branch `inspect-share`. A licença é desconhecida: os
   pesos não entram neste repositório.
 - **Mashup:** o beta usa só o que já passou pelo motor do Karaokê, na memória. O ícone é nosso: ele pediu a cruz de pontos do
-  stem.fm, que é o logo deles. Ideias para depois: escolher a base, trocar por parte (bateria de uma, baixo da outra).
+  stem.fm, que é o logo deles. As 4 partes precisam do Feature Beta ligado antes de pegar a base. Ideia para depois: escolher a segunda música sem mexer na fila.

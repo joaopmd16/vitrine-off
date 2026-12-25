@@ -1,10 +1,18 @@
 // Brazilian Portuguese: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_pt_BR[] = {
+    "Parts", "Partes",
+    "Takes this song as the base.", "Usa esta música como base.",
+    "Taking the base from %@ · %.0f%%", "Pegando a base de %@ · %.0f%%",
+    "The base is ready. Play another song.", "A base está pronta. Toque outra música.",
+    "Tap or swipe to change the song, hold to hear one alone.", "Toque ou arraste para trocar de música, segure para ouvir uma sozinha.",
+    "New base", "Nova base",
+    "Stop", "Parar",
+    "Drums and bass on their own need Feature Beta. It is turned on in the mix, and the mashup starts over.", "Bateria e baixo separados precisam do Feature Beta. Ele é ligado na mixagem, e o mashup recomeça.",
     "Mashup (beta)", "Mashup (beta)",
     "Mashup", "Mashup",
     "Could not get enough of this song. Let it play and try again.", "Não deu para pegar o suficiente desta música. Deixe tocar e tente de novo.",
-    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. Tap again to stop.", "Pega oito compassos desta música sem a voz, passa para a próxima da fila e toca a voz dela por cima, na mesma batida. Toque de novo para parar.",
+    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. The discs then choose each part.", "Pega oito compassos desta música sem a voz, passa para a próxima da fila e toca a voz dela por cima, na mesma batida. Depois as bolinhas escolhem cada parte.",
     "Show the controls", "Mostrar os controles",
     "Sync videos", "Sincronizar vídeos",
     "Move in Instagram", "Mover no Instagram",

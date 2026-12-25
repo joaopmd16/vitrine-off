@@ -1,10 +1,18 @@
 // Simplified Chinese: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_zh_Hans[] = {
+    "Parts", "部分",
+    "Takes this song as the base.", "以这首歌为底。",
+    "Taking the base from %@ · %.0f%%", "正在从 %@ 取底 · %.0f%%",
+    "The base is ready. Play another song.", "底已就绪。请播放另一首歌。",
+    "Tap or swipe to change the song, hold to hear one alone.", "点按或轻扫切换歌曲，按住只听一个部分。",
+    "New base", "新的底",
+    "Stop", "停止",
+    "Drums and bass on their own need Feature Beta. It is turned on in the mix, and the mashup starts over.", "单独的鼓和贝斯需要 Feature Beta。它会在混音中开启，混搭会重新开始。",
     "Mashup (beta)", "混搭（测试版）",
     "Mashup", "混搭",
     "Could not get enough of this song. Let it play and try again.", "未能取得足够的这首歌。让它继续播放，然后重试。",
-    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. Tap again to stop.", "取这首歌去掉人声的八个小节，再转到队列中的下一首，把它的人声按同一节拍叠在上面。再次点按即可停止。",
+    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. The discs then choose each part.", "取这首歌去掉人声的八个小节，再转到队列中的下一首，把它的人声按同一节拍叠在上面。之后可用圆盘选择每个部分。",
     "Show the controls", "显示控件",
     "Sync videos", "同步视频",
     "Move in Instagram", "在 Instagram 中移动",

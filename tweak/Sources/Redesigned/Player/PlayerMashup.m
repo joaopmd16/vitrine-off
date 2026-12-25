@@ -1,5 +1,6 @@
 // The mashup's button in the player's header (PlayerHeader.x places it): two circles that cross, the two songs. A tap
-// starts it, with a ring for the bars coming in; it is lit while songs are mashed, and a tap then ends it (Sing.h).
+// starts it, with a ring for the bars coming in, and brings up its sheet (PlayerMashupSheet.m), as every tap after does; it is
+// lit while songs are mashed (Sing.h).
 #import "Core/SGCore.h"
 #import "Core/SGGlass.h"
 #import "Redesigned/Kit/SGRKit.h"
@@ -11,7 +12,7 @@
 static NSString *const kTold = @"spotifyglass.redesign.player.mashup.told";
 static const CGFloat kRingSide = 40, kRingWidth = 2;
 
-static UIImage *crossedCircles(void) {
+UIImage *SGRMashupSign(void) {
     CGSize size = CGSizeMake(24, 16);
     UIImage *drawn = [[[UIGraphicsImageRenderer alloc] initWithSize:size] imageWithActions:^(UIGraphicsImageRendererContext *context) {
         CGRect left = CGRectMake(1, 1, 14, 14), right = CGRectMake(9, 1, 14, 14);
@@ -48,7 +49,7 @@ static void tell(NSString *message, NSString *action, void (^then)(void)) {
 }
 
 - (void)setUp {
-    self.glyph.image = crossedCircles();
+    self.glyph.image = SGRMashupSign();
     [self.glyph sizeToFit];
     _ring = [CAShapeLayer layer];
     _ring.fillColor = UIColor.clearColor.CGColor;
@@ -110,18 +111,29 @@ static void tell(NSString *message, NSString *action, void (^then)(void)) {
 
 - (void)tappedMashup {
     if (SGSingMashupNow() != SGSingMashupOff) {
-        SGSingMashupTurn(NO);
+        SGRPlayerMashupPresent(self);
         return;
     }
     if (!SGRPlayerMixReady()) return;
     if (SGFlag(kTold, NO)) {
-        SGSingMashupTurn(YES);
+        [self begin];
         return;
     }
-    tell(SGL(@"Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. Tap again to stop."),
+    __weak SGRMashupButton *weakSelf = self;
+    tell(SGL(@"Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. The discs then choose each part."),
          SGL(@"Start"), ^{
         SGSetEnabled(kTold, YES);
-        SGSingMashupTurn(YES);
+        [weakSelf begin];
+    });
+}
+
+- (void)begin {
+    SGRPlayerMashupBegin();
+    // After the alert, if it was asked there, has gone.
+    __weak SGRMashupButton *weakSelf = self;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
+        SGRMashupButton *button = weakSelf;
+        if (button) SGRPlayerMashupPresent(button);
     });
 }
 

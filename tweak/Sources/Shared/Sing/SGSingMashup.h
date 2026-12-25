@@ -1,6 +1,7 @@
 // The mashup's engine side (SGSingMashup.m); Sing.x turns Karaoke on for it and asks Spotify for the next song. Main thread.
 #import <Foundation/Foundation.h>
 #import "Sing.h"
+#import "SGSingMix.h"
 #import "SGSingEngine.h"
 
 // `ready` runs once the base is in: time for another song.

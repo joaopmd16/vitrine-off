@@ -1,10 +1,18 @@
 // Korean: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_ko[] = {
+    "Parts", "파트",
+    "Takes this song as the base.", "이 곡을 베이스로 사용합니다.",
+    "Taking the base from %@ · %.0f%%", "%@에서 베이스 가져오는 중 · %.0f%%",
+    "The base is ready. Play another song.", "베이스가 준비되었습니다. 다른 곡을 재생하세요.",
+    "Tap or swipe to change the song, hold to hear one alone.", "탭하거나 쓸어 곡을 바꾸고, 길게 눌러 하나만 들으세요.",
+    "New base", "새 베이스",
+    "Stop", "정지",
+    "Drums and bass on their own need Feature Beta. It is turned on in the mix, and the mashup starts over.", "드럼과 베이스를 따로 쓰려면 Feature Beta가 필요합니다. 믹스에서 켜지고 매시업이 다시 시작됩니다.",
     "Mashup (beta)", "매시업(베타)",
     "Mashup", "매시업",
     "Could not get enough of this song. Let it play and try again.", "이 곡을 충분히 가져오지 못했습니다. 재생한 채로 다시 시도하세요.",
-    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. Tap again to stop.", "이 곡에서 보컬을 뺀 여덟 마디를 가져온 뒤 대기열의 다음 곡으로 넘어가 그 보컬을 같은 박자로 얹습니다. 다시 탭하면 멈춥니다.",
+    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. The discs then choose each part.", "이 곡에서 보컬을 뺀 여덟 마디를 가져온 뒤 대기열의 다음 곡으로 넘어가 그 보컬을 같은 박자로 얹습니다. 그다음 디스크로 각 파트를 고릅니다.",
     "Show the controls", "컨트롤 보기",
     "Sync videos", "비디오 동기화",
     "Move in Instagram", "Instagram에서 움직이기",

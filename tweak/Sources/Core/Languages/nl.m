@@ -1,10 +1,18 @@
 // Dutch: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_nl[] = {
+    "Parts", "Delen",
+    "Takes this song as the base.", "Neemt dit nummer als basis.",
+    "Taking the base from %@ · %.0f%%", "Basis nemen van %@ · %.0f%%",
+    "The base is ready. Play another song.", "De basis is klaar. Speel een ander nummer.",
+    "Tap or swipe to change the song, hold to hear one alone.", "Tik of veeg om van nummer te wisselen, houd vast om er één te horen.",
+    "New base", "Nieuwe basis",
+    "Stop", "Stop",
+    "Drums and bass on their own need Feature Beta. It is turned on in the mix, and the mashup starts over.", "Drums en bas apart hebben Feature Beta nodig. Die gaat aan in de mix, en de mashup begint opnieuw.",
     "Mashup (beta)", "Mashup (bèta)",
     "Mashup", "Mashup",
     "Could not get enough of this song. Let it play and try again.", "Er kwam niet genoeg van dit nummer binnen. Laat het spelen en probeer opnieuw.",
-    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. Tap again to stop.", "Neemt acht maten van dit nummer zonder de zang, gaat naar het volgende in je wachtrij en speelt die zang erover, op dezelfde maat. Tik nogmaals om te stoppen.",
+    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. The discs then choose each part.", "Neemt acht maten van dit nummer zonder de zang, gaat naar het volgende in je wachtrij en speelt die zang erover, op dezelfde maat. Daarna kiezen de schijven elk deel.",
     "Show the controls", "Bediening tonen",
     "Sync videos", "Video's synchroniseren",
     "Move in Instagram", "Verplaatsen in Instagram",

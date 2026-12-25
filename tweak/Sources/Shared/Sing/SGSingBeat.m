@@ -181,50 +181,69 @@ static float loopAt(const float *loop, uint64_t frames, double place) {
 }
 
 // How alike the loop around `there` is to what would come around `here`, over half a piece either side.
-static float alike(const float *const from[2], uint64_t frames, double here, double there, double half, double up, double step) {
+static float alike(const float *loop, uint64_t frames, double here, double there, double half, double up, double step) {
     float sum = 0, power = 1e-6f;
     for (double d = -half; d < half; d += step) {
-        float a = loopAt(from[0], frames, here + d * up) + loopAt(from[1], frames, here + d * up);
-        float b = loopAt(from[0], frames, there + d * up) + loopAt(from[1], frames, there + d * up);
+        float a = loopAt(loop, frames, here + d * up), b = loopAt(loop, frames, there + d * up);
         sum += a * b;
         power += b * b;
     }
     return sum / sqrtf(power);
 }
 
-void SGSingStretchLoop(const float *const from[2], uint64_t frames, float *const to[2], uint64_t outFrames, int semitones, double rate) {
-    for (int c = 0; c < 2; c++) memset(to[c], 0, outFrames * sizeof(float));
-    if (!frames || !outFrames) return;
+static float packedAt(const int16_t *loop, uint64_t frames, double place) {
+    place = fmod(place, (double)frames);
+    if (place < 0) place += (double)frames;
+    uint64_t i = (uint64_t)place;
+    if (i >= frames) i = 0;
+    float part = (float)(place - (double)i);
+    return loop[i] * (1 - part) + loop[i + 1 < frames ? i + 1 : 0] * part;
+}
+
+bool SGSingStretchLoop(const float *guide, const int16_t *const *from, int channels, uint64_t frames, int16_t *const *to, uint64_t outFrames, int semitones, double rate) {
+    if (!frames || !outFrames) return false;
     double up = pow(2, semitones / 12.0), pace = (double)frames / (double)outFrames;
     // Pieces of about 60 ms, each half over the next, a whole number of them to the loop, the last over the first.
     uint64_t pieces = (uint64_t)fmax(4, round((double)outFrames / (rate * 0.03)));
     double half = (double)outFrames / (double)pieces, reach = rate * 0.012;
     bool same = !semitones && fabs(pace - 1) < 1e-6;
-    double place = 0;   // where the last piece's middle was taken
+    // Where each piece's middle is taken: the same for every channel, so the parts stay together.
+    double *places = malloc((size_t)pieces * sizeof(double));
+    float *sum = malloc((size_t)outFrames * sizeof(float));
+    if (!places || !sum) {
+        free(places);
+        free(sum);
+        return false;
+    }
     for (uint64_t k = 0; k < pieces; k++) {
-        double middle = (double)k * half, wanted = middle * pace;
-        if (!k || same) {
-            place = wanted;
-        } else {
-            double on = place + half * up, best = wanted;
-            float most = -INFINITY;
-            for (double off = -reach; off <= reach; off += 6) {
-                float like = alike(from, frames, on, wanted + off, half, up, 9);
-                if (like > most) most = like, best = wanted + off;
-            }
-            double coarse = best;
-            most = -INFINITY;
-            for (double off = -5; off <= 5; off += 1) {
-                float like = alike(from, frames, on, coarse + off, half, up, 5);
-                if (like > most) most = like, best = coarse + off;
-            }
-            place = best;
+        double wanted = (double)k * half * pace;
+        places[k] = wanted;
+        if (!k || same) continue;
+        double on = places[k - 1] + half * up, coarse = wanted;
+        float most = -INFINITY;
+        for (double off = -reach; off <= reach; off += 6) {
+            float like = alike(guide, frames, on, wanted + off, half, up, 9);
+            if (like > most) most = like, coarse = wanted + off;
         }
-        for (int64_t out = (int64_t)ceil(middle - half); (double)out < middle + half; out++) {
-            double d = (double)out - middle;
-            float window = (float)(0.5 + 0.5 * cos(M_PI * d / half));
-            uint64_t index = (uint64_t)((out + (int64_t)outFrames) % (int64_t)outFrames);
-            for (int c = 0; c < 2; c++) to[c][index] += window * loopAt(from[c], frames, place + d * up);
+        most = -INFINITY;
+        for (double off = -5; off <= 5; off += 1) {
+            float like = alike(guide, frames, on, coarse + off, half, up, 5);
+            if (like > most) most = like, places[k] = coarse + off;
         }
     }
+    for (int c = 0; c < channels; c++) {
+        memset(sum, 0, (size_t)outFrames * sizeof(float));
+        for (uint64_t k = 0; k < pieces; k++) {
+            double middle = (double)k * half;
+            for (int64_t out = (int64_t)ceil(middle - half); (double)out < middle + half; out++) {
+                double d = (double)out - middle;
+                float window = (float)(0.5 + 0.5 * cos(M_PI * d / half));
+                sum[(out + (int64_t)outFrames) % (int64_t)outFrames] += window * packedAt(from[c], frames, places[k] + d * up);
+            }
+        }
+        for (uint64_t i = 0; i < outFrames; i++) to[c][i] = (int16_t)fmaxf(-32767, fminf(sum[i], 32767));
+    }
+    free(places);
+    free(sum);
+    return true;
 }

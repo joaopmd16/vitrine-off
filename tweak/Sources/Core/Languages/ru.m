@@ -2,10 +2,18 @@
 // Russian: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // scripts/check-languages.py reads this file.
 const char *const SGLanguage_ru[] = {
+    "Parts", "Части",
+    "Takes this song as the base.", "Берёт эту песню за основу.",
+    "Taking the base from %@ · %.0f%%", "Берётся основа из %@ · %.0f%%",
+    "The base is ready. Play another song.", "Основа готова. Включите другую песню.",
+    "Tap or swipe to change the song, hold to hear one alone.", "Коснитесь или смахните, чтобы сменить песню, удерживайте, чтобы слушать одну.",
+    "New base", "Новая основа",
+    "Stop", "Стоп",
+    "Drums and bass on their own need Feature Beta. It is turned on in the mix, and the mashup starts over.", "Для отдельных барабанов и баса нужен Feature Beta. Он включится в миксе, и мэшап начнётся заново.",
     "Mashup (beta)", "Мэшап (бета)",
     "Mashup", "Мэшап",
     "Could not get enough of this song. Let it play and try again.", "Не удалось взять достаточно этой песни. Дайте ей поиграть и попробуйте снова.",
-    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. Tap again to stop.", "Берёт восемь тактов этой песни без вокала, переходит к следующей в очереди и играет её вокал поверх, в том же ритме. Коснитесь ещё раз, чтобы остановить.",
+    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. The discs then choose each part.", "Берёт восемь тактов этой песни без вокала, переходит к следующей в очереди и играет её вокал поверх, в том же ритме. Затем диски выбирают каждую часть.",
     "Show the controls", "Показать элементы управления",
     "Sync videos", "Синхронизировать видео",
     "Move in Instagram", "Двигать в Instagram",

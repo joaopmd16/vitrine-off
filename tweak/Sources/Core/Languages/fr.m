@@ -1,10 +1,18 @@
 // French: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_fr[] = {
+    "Parts", "Parties",
+    "Takes this song as the base.", "Prend ce titre comme base.",
+    "Taking the base from %@ · %.0f%%", "Prise de la base de %@ · %.0f%%",
+    "The base is ready. Play another song.", "La base est prête. Lancez un autre titre.",
+    "Tap or swipe to change the song, hold to hear one alone.", "Touchez ou balayez pour changer de titre, maintenez pour en écouter une seule.",
+    "New base", "Nouvelle base",
+    "Stop", "Arrêter",
+    "Drums and bass on their own need Feature Beta. It is turned on in the mix, and the mashup starts over.", "La batterie et la basse séparées demandent Feature Beta. Il s'active dans le mixage, et le mashup recommence.",
     "Mashup (beta)", "Mashup (bêta)",
     "Mashup", "Mashup",
     "Could not get enough of this song. Let it play and try again.", "Pas assez de ce titre n'a pu être pris. Laissez-le jouer et réessayez.",
-    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. Tap again to stop.", "Prend huit mesures de ce titre sans la voix, passe au suivant de la file et joue sa voix par-dessus, sur le même tempo. Touchez de nouveau pour arrêter.",
+    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. The discs then choose each part.", "Prend huit mesures de ce titre sans la voix, passe au suivant de la file et joue sa voix par-dessus, sur le même tempo. Les disques choisissent ensuite chaque partie.",
     "Show the controls", "Afficher les commandes",
     "Sync videos", "Synchroniser les vidéos",
     "Move in Instagram", "Déplacer dans Instagram",

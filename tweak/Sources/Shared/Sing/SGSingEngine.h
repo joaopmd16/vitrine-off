@@ -111,11 +111,14 @@ void SGSingEngineSetBreak(SGSingEngine *engine, double from, double to);
 // What was separated of the song that plays is kept in memory, so a seek back into it plays separated almost at once
 // (SGSingMemory.h). Another song plays: all but its own is let go; with `all` everything is, for memory or another model. The bytes let go of.
 size_t SGSingEngineForget(SGSingEngine *engine, bool all);
-// The mashup (SGSingMashup.m): of the songs from the next one on, the vocals alone, over a loop of another song's instruments
-// that keeps to their beat. `loop` goes round every `frames`, `beats` of the song's beats long; the song has a beat every `period`
+// The mashup (SGSingMashup.m): of the songs from the next one on, some parts, and the others out of a loop of another song
+// that keeps to their beat. `loop` has a pair of channels for each part, NULL for one its model did not tell apart (its sound is in
+// kSGSingMashRest then), full scale at kSGSingLoopScale. It goes round every `frames`, `beats` of the song's beats long; the song has a beat every `period`
 // frames, one of them at the position `beat`, where the loop begins. It is heard from the position `from` of `generation` on.
+enum { kSGSingMashVocals, kSGSingMashDrums, kSGSingMashBass, kSGSingMashRest, kSGSingMashParts };
+enum { kSGSingLoopScale = 16384 };
 typedef struct {
-    float *loop[2];
+    int16_t *loop[kSGSingMashParts][2];
     uint64_t frames;
     double beats, period, beat;
     uint64_t from;
@@ -124,6 +127,12 @@ typedef struct {
 } SGSingBase;
 // On, the song that plays goes on as it was; the next flush, or a position told to MashFrom, begins the first one mashed.
 void SGSingEngineSetMash(SGSingEngine *engine, bool on);
+// Which parts come out of the loop, a bit each (1 << part), the others being the song's. A change waits for the song's next bar,
+// or for none while there is no loop to tell it by; SGSingEngineMashNow says what is heard. And one part to be heard alone,
+// at once, from wherever it comes: -1 for all.
+void SGSingEngineSetMashParts(SGSingEngine *engine, unsigned fromLoop);
+unsigned SGSingEngineMashNow(SGSingEngine *engine);
+void SGSingEngineSetMashSolo(SGSingEngine *engine, int part);
 void SGSingEngineMashFrom(SGSingEngine *engine, uint64_t position);
 // The loop to play, NULL for none. It stays the caller's, who keeps it while SGSingEngineUsesBase says so, and a second more.
 void SGSingEngineSetBase(SGSingEngine *engine, const SGSingBase *base);
@@ -131,8 +140,9 @@ bool SGSingEngineUsesBase(SGSingEngine *engine, const SGSingBase *base);
 // Where the rings are: positions count frames of Spotify's sound since the engine was made, from `base` on in this `generation`.
 typedef struct { unsigned generation; uint64_t base, written, ready, played; } SGSingEnginePlace;
 SGSingEnginePlace SGSingEngineWhere(SGSingEngine *engine);
-// `frames` frames from `from` on of the song and, unless NULL, of its vocals, if the rings still have all of them and `generation` runs.
-bool SGSingEngineCopy(SGSingEngine *engine, unsigned generation, uint64_t from, uint64_t frames, float *const song[2], float *const vocals[2]);
+// `frames` frames from `from` on of the song and of the first `count` of its stems (the vocals, the drums, the bass), if they are
+// separated, the rings still have all of them and `generation` runs.
+bool SGSingEngineCopy(SGSingEngine *engine, unsigned generation, uint64_t from, uint64_t frames, float *const song[2], float *const stems[][2], int count);
 // Drops the sound held ahead, at the next render; the lead reads as dropped from now.
 void SGSingEngineFlush(SGSingEngine *engine);
 // The rate of Spotify's sound, 44100 until told otherwise, or 48000: every second the engine reports or is told is in frames of it,

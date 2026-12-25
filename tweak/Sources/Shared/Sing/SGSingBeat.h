@@ -17,5 +17,6 @@ bool SGSingHearPulse(const float *mono, uint64_t frames, double rate, double nea
 int SGSingKeyShift(const float base[12], const float song[12]);
 // `period` or it halved or doubled, whichever is nearest `to`: a song felt at 75 goes with one at 150.
 double SGSingFoldPeriod(double period, double to);
-// The loop `from` of `frames` frames, which goes round, as one of `outFrames`, `semitones` higher; two channels.
-void SGSingStretchLoop(const float *const from[2], uint64_t frames, float *const to[2], uint64_t outFrames, int semitones, double rate);
+// The loops `from` of `frames` frames, which go round, as ones of `outFrames`, `semitones` higher. `guide` is all of them
+// together in mono: where each piece is taken is told by it, for every channel alike. False without the memory.
+bool SGSingStretchLoop(const float *guide, const int16_t *const *from, int channels, uint64_t frames, int16_t *const *to, uint64_t outFrames, int semitones, double rate);

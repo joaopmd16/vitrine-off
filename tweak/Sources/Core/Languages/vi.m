@@ -1,10 +1,18 @@
 // Vietnamese: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_vi[] = {
+    "Parts", "Các phần",
+    "Takes this song as the base.", "Dùng bài này làm nền.",
+    "Taking the base from %@ · %.0f%%", "Đang lấy nền từ %@ · %.0f%%",
+    "The base is ready. Play another song.", "Nền đã sẵn sàng. Hãy phát một bài khác.",
+    "Tap or swipe to change the song, hold to hear one alone.", "Chạm hoặc vuốt để đổi bài, giữ để nghe riêng một phần.",
+    "New base", "Nền mới",
+    "Stop", "Dừng",
+    "Drums and bass on their own need Feature Beta. It is turned on in the mix, and the mashup starts over.", "Trống và bass riêng cần Feature Beta. Nó được bật trong bản phối, và mashup bắt đầu lại.",
     "Mashup (beta)", "Mashup (beta)",
     "Mashup", "Mashup",
     "Could not get enough of this song. Let it play and try again.", "Chưa lấy đủ bài hát này. Hãy để bài phát rồi thử lại.",
-    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. Tap again to stop.", "Lấy tám ô nhịp của bài này không có giọng hát, chuyển sang bài tiếp theo trong hàng đợi và phát giọng hát của bài đó lên trên, cùng nhịp. Chạm lần nữa để dừng.",
+    "Takes eight bars of this song without the vocals, then goes on to the next one in your queue and plays its vocals over them, on the same beat. The discs then choose each part.", "Lấy tám ô nhịp của bài này không có giọng hát, chuyển sang bài tiếp theo trong hàng đợi và phát giọng hát của bài đó lên trên, cùng nhịp. Sau đó các đĩa chọn từng phần.",
     "Show the controls", "Hiện các nút điều khiển",
     "Sync videos", "Đồng bộ video",
     "Move in Instagram", "Di chuyển trong Instagram",

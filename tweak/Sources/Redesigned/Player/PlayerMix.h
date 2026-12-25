@@ -38,6 +38,10 @@ void SGRPlayerMixLevelChanged(void);
 void SGRPlayerMixRefreshSliders(void);   // the horizontal ones alone
 // The mashup's button for the header (PlayerMashup.m), its taps and its ring its own.
 SGRGlyphButton *SGRPlayerMakeMashupButton(void);
+UIImage *SGRMashupSign(void);                  // the two circles that cross, a template
+// Starts it from the song that plays, whose cover the sheet keeps; and the sheet (PlayerMashupSheet.m).
+void SGRPlayerMashupBegin(void);
+void SGRPlayerMashupPresent(UIView *anchor);
 // Whether Karaoke can be on; if not, it says what stands in the way, with the way past it.
 BOOL SGRPlayerMixReady(void);
 
