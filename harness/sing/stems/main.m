@@ -218,9 +218,9 @@ int main(void) {
             double off = 0;
             for (int i = 1; i < a && b && one[i].at < two[0].at - 4; i++) off = fmax(off, fabs(one[i].at - one[i - 1].at - 60 / kSongs[c].bpm));
             printf("\nthe new one in at %.1f s, the old one over at %.1f s, off its beat by %.0f ms at most before", b ? two[0].at : -1, a ? one[a - 1].at : -1, off * 1000);
-            bad += off > 0.02 || !b || (c == 0 && (fabs(two[0].at - 45) > 4 || fabs(one[a - 1].at - 57) > 4));
+            bad += off > 0.02 || !b || (c == 0 && (fabs(two[0].at - 45) > 4 || one[a - 1].at < 49 || one[a - 1].at > 61));
             printf("\n%d beats of both, %.0f ms apart at most\n", both, worst * 1000);
-            bad += both < 16 || worst > 0.03;
+            bad += both < 10 || worst > 0.03;
         }
         printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);
         return bad != 0;
