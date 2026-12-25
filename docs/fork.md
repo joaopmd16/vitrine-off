@@ -78,3 +78,11 @@ Ainda não começou: ele disse para fazer junto com o próximo pedido dele. O bu
 5. **BS-RoFormer SW nas 4 partes:** esperando o ok dele para converter e testar num Mac do GitHub, no branch `inspect-share`.
    Em 50 músicas, sozinho contra o de hoje (dB): voz 11,19 e 11,33; bateria 10,21 e 9,27; baixo 7,58 e 7,46; melodia 7,19 e
    6,00. A licença é desconhecida: os pesos não entram neste repositório.
+   O João topa, se não esquentar demais nem ocupar muito (uns 350 MB em meia precisão; os dois de hoje somam 232 MB).
+6. **Tocar numa linha da letra (ou pular) com a mixagem ligada volta para a música normal** por uns segundos, disse ele em
+   25/12. Pelo código devia ficar cerca de 1 s em silêncio (`SGSingEngineSetHold`): a causa não foi achada, falta o
+   diagnóstico do iPhone dele. Ideia para voltar na hora: guardar na memória a voz já separada da música atual e realinhar
+   por correlação, como o Lossless faz.
+7. **Armazenamento:** o app dele está com 2 GB. A separação não grava nada no disco hoje. Ele pediu um botão "Otimizar
+   armazenamento" que mostre o que ocupa e limpe. Ele pediu também um cache de 50 músicas separadas; a proposta é a memória
+   do item 6, sem gravar em disco cópias das músicas do Spotify.
