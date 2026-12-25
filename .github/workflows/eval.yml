@@ -3,23 +3,15 @@ on: push
 permissions:
   contents: read
 jobs:
-  syntax:
+  model:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 4879aa98115602698b4cdd798c037630a0acccba, persist-credentials: false, path: src}
+        with: {ref: 1a1dd7816bad735aad886320f960d736dcc735d9, persist-credentials: false, path: src}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
       - run: |
-          git clone -q --depth 1 https://github.com/theos/logos logos
-          git clone -q --depth 1 https://github.com/theos/headers theos-headers
-          ls -d /Applications/Xcode_*; sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version
-          mkdir -p theos-headers/CydiaSubstrate; printf '#import <objc/runtime.h>\n#include <stdbool.h>\nvoid MSHookMessageEx(Class c, SEL s, IMP i, IMP *r);\nvoid MSHookFunction(void *a, void *b, void **c);\n' > theos-headers/CydiaSubstrate/CydiaSubstrate.h; cp theos-headers/CydiaSubstrate/CydiaSubstrate.h theos-headers/substrate.h
-          cd src/tweak
-          SDK=$(xcrun --sdk iphoneos --show-sdk-path); bad=0
-          for f in $(find Sources/Redesigned/Player Sources/Redesigned/Lyrics Sources/App/About Sources/Shared/Sing -name '*.m' -o -path 'Sources/Redesigned/Player/PlayerLyrics.x' -o -path 'Sources/Redesigned/Player/PlayerHeader.x' -o -path 'Sources/Shared/Sing/Sing.x'); do
-            in=$f
-            case $f in *.x) in=${f%.x}.gen.m; perl ../../logos/bin/logos.pl -c warnings=default $f > $in || { bad=1; continue; };; esac
-            xcrun clang -x objective-c -fsyntax-only -target arm64-apple-ios16.1 -isysroot $SDK -fobjc-arc -Wall -Werror -Wno-unused-command-line-argument -ISources -I$(dirname $f) -I../../theos-headers -DSG_VERSION='"x"' $in 2>&1 | grep -E 'error|warning' -A4 | head -40 || true
-            [ ${PIPESTATUS[0]} -eq 0 ] || { echo "BAD $f"; bad=1; }
-          done
-          exit $bad
+          python3 --version
+          python3 -m venv b; b/bin/pip install -q "torch==2.7.0" "coremltools==9.0" "numpy<2.4" onnx onnxruntime einops rotary-embedding-torch 2>&1 | tail -3
+          cd src; time ../b/bin/python scripts/beat-model.py out/VitrineBeat.mlmodelc 2>&1 | grep -v "%|" | tail -40; exit ${PIPESTATUS[0]}
