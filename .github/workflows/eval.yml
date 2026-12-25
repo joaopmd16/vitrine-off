@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 261a2416cc90df43db48616e28ced90311956669, persist-credentials: false, path: src}
+        with: {ref: 9dd2dd92e8cc65f00965b49f94c0cca90c1a413c, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -23,6 +23,7 @@ jobs:
           EOS
           sed -i '' 's/^          //' /tmp/one.sh
           find Sources -name '*.m' -o -name '*.x' | sort > /tmp/all; wc -l < /tmp/all
+          sed -i "" "s/-DSG_VERSION/-DSG_DRIVER=0 -I..\/..\/vendor -DSG_VERSION/" /tmp/one.sh
           xargs -P 4 -n 1 bash /tmp/one.sh < /tmp/all | tee /tmp/out
           ! grep -q '^BAD' /tmp/out
   stems:
@@ -30,7 +31,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 261a2416cc90df43db48616e28ced90311956669, persist-credentials: false, path: src}
+        with: {ref: 9dd2dd92e8cc65f00965b49f94c0cca90c1a413c, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
