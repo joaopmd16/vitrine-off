@@ -15,28 +15,9 @@ env:
   THEOS: ${{ github.workspace }}/theos
 
 jobs:
-  # Beat This! (MIT), read from its own repositories at fixed commits, checked and converted for Core ML. On Apple silicon,
-  # which PyTorch is made for.
-  beat:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - run: |
-          python3 -m pip install -q "torch==2.7.0" "coremltools==9.0" "numpy<2.4" onnx onnxruntime einops rotary-embedding-torch
-          python3 scripts/beat-model.py out/VitrineBeat.mlmodelc
-      - uses: actions/upload-artifact@v5
-        with:
-          name: beat-model
-          path: out/VitrineBeat.mlmodelc
-          if-no-files-found: error
-          retention-days: 1
-
   build:
-    needs: beat
-    runs-on: macos-15-intel
+    # Apple silicon: brew has its tools ready made, which it built from source for 24 minutes on Intel.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
 
@@ -69,10 +50,24 @@ jobs:
           command -v gmake dpkg-deb ldid
           python3 -m pip install --break-system-packages git+https://github.com/asdfzxcvbn/pyzule-rw.git
 
-      - uses: actions/download-artifact@v5
+      # Beat This! (MIT), read from its own repositories at fixed commits, checked and converted for Core ML, once.
+      - uses: actions/cache@v4
+        id: beat
         with:
-          name: beat-model
           path: out/VitrineBeat.mlmodelc
+          key: beat-${{ hashFiles('scripts/beat-model.py') }}
+      - uses: actions/setup-python@v5
+        if: steps.beat.outputs.cache-hit != 'true'
+        with:
+          python-version: "3.12"
+          update-environment: false
+        id: python
+      - name: Make the beat model
+        if: steps.beat.outputs.cache-hit != 'true'
+        run: |
+          "${{ steps.python.outputs.python-path }}" -m venv "$RUNNER_TEMP/beat"
+          "$RUNNER_TEMP/beat/bin/pip" install -q "torch==2.7.0" "coremltools==9.0" "numpy<2.4" onnx onnxruntime einops rotary-embedding-torch
+          "$RUNNER_TEMP/beat/bin/python" scripts/beat-model.py out/VitrineBeat.mlmodelc
 
       - run: make release
 
