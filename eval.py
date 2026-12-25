@@ -45,12 +45,13 @@ def sdr(r,e): return 10*np.log10((r**2).sum()/(((r-e)**2).sum()+1e-12)+1e-12)
 def leak(r,o,e):   # how loud the rest of the song (o) still is in the part found, dB against itself
     A=np.stack([r.ravel(),o.ravel()],1).astype(np.float64); c=np.linalg.solve(A.T@A+1e-9*np.eye(2),A.T@e.ravel().astype(np.float64))
     return 20*np.log10(abs(c[1])+1e-6)
+def hf(repo):
+    f=[x['path'] for x in json.load(urllib.request.urlopen('https://huggingface.co/api/models/'+repo+'/tree/main?recursive=1'))]; print(repo,f,flush=True)
+    b='https://huggingface.co/'+repo+'/resolve/main/'
+    return get(b+[x for x in f if x.endswith(('.yaml','.yml'))][0]),get(b+[x for x in f if x.endswith('.ckpt')][0])
 spec={
  'kim':('mel',lambda:('msst/configs/KimberleyJensen/config_vocals_mel_band_roformer_kj.yaml',get('https://huggingface.co/KimberleyJSN/melbandroformer/resolve/main/MelBandRoformer.ckpt'))),
- 'scnet':('scnet',lambda:release('v.1.0.6','scnet')),
- 'scnetL':('scnet',lambda:release('v1.0.8','scnet')),
- 'scnetXL':('scnet',lambda:release('v1.0.13','xl|ep_54')),
- 'bs4':('bs',lambda:release('v1.0.12','roformer')),
+ 'sw':('bs',lambda:hf('jarredou/BS-ROFO-SW-Fixed')),
 }
 models={}
 for k,(kind,where) in spec.items():
@@ -58,6 +59,7 @@ for k,(kind,where) in spec.items():
         cfg,ck=where(); models[k]=load(kind,cfg,ck); p=sum(q.numel() for q in models[k][0].parameters())/1e6
         t=time.time(); run(models[k],np.random.randn(2,W).astype(np.float32)*.1); print('==',k,cfg,models[k][1:],f'{p:.1f}M params, {time.time()-t:.2f} s a window here',flush=True)
     except Exception: print('FAILED',k); traceback.print_exc()
+if 'sw' not in models: sys.exit('the model did not load')
 P=['vocals','drums','bass','other']; res={}
 files=sorted(f for f in glob.glob('mus/**/*.mp4',recursive=True) if '/test/' in f)
 for n,f in enumerate(files):
