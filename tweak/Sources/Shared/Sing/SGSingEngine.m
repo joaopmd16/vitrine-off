@@ -45,10 +45,11 @@ static const float kSwellSeconds = 0.02f;
 // A mixer read faster than Spotify decodes hands over zeros, not always marked silent. Read ahead that ends in this many is
 // cut there, and nothing is read ahead for kBackOffSeconds: short, as a decoder that holds little stops decoding once full, and
 // one long wait after each stop would take in less than plays. How much faster than it plays the mixer is read starts at
-// 1 + kFirstSurplus, halves at each such stop and creeps back up by kSurplusPerSecond while there is none. Zeros still the
+// 1 + kFirstSurplus, halves at each such stop, down to 1 + kLeastSurplus, and creeps back up by kSurplusPerSecond while there is
+// none: any slower and it takes less than Spotify decodes, and the lead is not there when the next song is due. Zeros still the
 // first thing after two back-offs in a row, the second kSurelySeconds long, are the song's own silence.
 enum { kDryFrames = 64 };
-static const float kBackOffSeconds = 0.1f, kSurelySeconds = 0.4f, kFirstSurplus = 0.5f, kLeastSurplus = 0.25f, kSurplusPerSecond = 0.1f;
+static const float kBackOffSeconds = 0.1f, kSurelySeconds = 0.4f, kFirstSurplus = 1, kLeastSurplus = 1, kSurplusPerSecond = 0.1f;
 // While what plays waits, the first window need not be whole: it lands with this much more than the model takes, in seconds,
 // for the next one to land in time, silence before it making up the two seconds. Never less than a second of sound.
 static const double kFirstSpare = 0.61, kFirstLeast = 1;
