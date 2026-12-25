@@ -416,6 +416,7 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 20;
     Force _force;
     CFAbsoluteTime _forcedAt;
     NSUInteger _holds;
+    CFTimeInterval _pulsed;             // the beat the glow last swelled on, or is to
     CFAbsoluteTime _tappedPlay;
 }
 
@@ -600,6 +601,29 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 20;
     if (fabs(_middle.alpha - alpha) > 0.01) _middle.alpha = alpha;
     if (_force > ForceFills) [self pushOn];
     [self showRims];
+    if (!state.isPaused) [self pulse];
+}
+
+// The light behind the discs swells on each beat and sinks until the next: one animation a beat, which the render server plays.
+- (void)pulse {
+    double period = 0, next = 0;
+    if (_open || _bare || SGRReduceMotion() || !SGSingMashupBeat(&period, &next) || next > 0.16) return;
+    CFTimeInterval at = CACurrentMediaTime() + next;
+    if (at - _pulsed < period * 0.6) return;
+    _pulsed = at;
+    for (int i = 0; i < 2; i++) {
+        CALayer *layer = _glow[i].layer;
+        CFTimeInterval begins = [layer convertTime:at fromLayer:nil];
+        CABasicAnimation *swells = [CABasicAnimation animationWithKeyPath:@"transform.scale"], *lights = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        swells.fromValue = @1.14, swells.toValue = @1;
+        lights.fromValue = @1, lights.toValue = @(layer.opacity);
+        for (CABasicAnimation *animation in @[swells, lights]) {
+            animation.beginTime = begins;
+            animation.duration = fmin(period, 0.7);
+            animation.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+            [layer addAnimation:animation forKey:animation.keyPath];
+        }
+    }
 }
 
 - (BOOL)wantsTwo:(SGSingStemBar)bar {
@@ -1244,7 +1268,7 @@ void SGRPlayerStemsToggleParts(void) {
 void SGRPlayerStemsTurn(BOOL on) {
     if (on == (SGSingMashupNow() != SGSingMashupOff)) return;
     SGSingMashupTurn(on);
-    // The background is the cover, blurred and still, while the discs are there, and the one chosen before and after.
+    // The background is the cover's colors, drifting, while the discs are there, and the one chosen before and after.
     SGRPlayerMotionFollowBackground();
     SGRPlayerVisualiserUpdate();
     SGRPlayerFieldApplyBackground();

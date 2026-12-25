@@ -42,7 +42,7 @@ SGRArtworkField *SGRPlayerField(void) {
 }
 
 SGRPlayerBackgroundKind SGRPlayerBackground(void) {
-    return SGSingMashupNow() != SGSingMashupOff ? SGRPlayerBackgroundStill : SGRPlayerBackgroundChosen();
+    return SGSingMashupNow() != SGSingMashupOff ? SGRPlayerBackgroundColours : SGRPlayerBackgroundChosen();
 }
 
 SGRPlayerBackgroundKind SGRPlayerBackgroundChosen(void) {

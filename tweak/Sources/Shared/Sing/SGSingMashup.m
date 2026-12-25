@@ -100,6 +100,7 @@ static SGSingLeave sg_how;           // what asked for the way to the next song
 static BOOL sg_asked;                // the next song was asked for already, for this one's mark
 // Spotify's clock against the engine's: seconds into the song at a position are position / rate + offset, in this generation.
 static struct { BOOL known; unsigned generation; double offset, duration; } sg_clock;
+static struct { BOOL known; unsigned generation; double beat, period, rate; } sg_pulse;   // sg_song's, for main; under sg_barLock
 static double sg_begins;             // where the song's stretch begins, in seconds of the song
 static double sg_joined;             // how far the tail was as the new song came in
 // The tail's place in its song, for the bar: seconds into its stretch it begins at and lasts, the mark and the end.
@@ -716,6 +717,7 @@ static void keepTime(SGSingEnginePlace at) {
     os_unfair_lock_lock(&sg_barLock);
     if (bar.known || sg_now != SGSingStemAlone) sg_bar = bar;
     BOOL loop = sg_now != SGSingStemAlone;
+    sg_pulse = (__typeof__(sg_pulse)){sg_song.known && sg_now != SGSingStemCrossing, sg_song.generation, sg_song.beat, sg_song.period, sg_rate};
     if (bar.known) {
         sg_barRuns.loop = loop;
         sg_barRuns.generation = at.generation;
@@ -785,6 +787,7 @@ static void letGo(void) {
     atomic_store(&sg_canCross, false);
     os_unfair_lock_lock(&sg_barLock);
     sg_bar = (SGSingStemBar){0};
+    sg_pulse.known = NO;
     os_unfair_lock_unlock(&sg_barLock);
     memset(&sg_clock, 0, sizeof sg_clock);
     sg_shown.known = NO;
@@ -955,6 +958,19 @@ SGSingStemBar SGSingMashupBar(void) {
     }
     bar.at = fmax(0, fmin(bar.at, bar.to));
     return bar;
+}
+
+BOOL SGSingMashupBeat(double *period, double *next) {
+    os_unfair_lock_lock(&sg_barLock);
+    __typeof__(sg_pulse) pulse = sg_pulse;
+    os_unfair_lock_unlock(&sg_barLock);
+    if (!pulse.known || !sg_mixes || pulse.period < 1 || pulse.rate <= 0) return NO;
+    SGSingEnginePlace now = SGSingEngineWhere(sg_mixes);
+    if (now.generation != pulse.generation) return NO;
+    double beats = ((double)now.played - pulse.beat) / pulse.period;
+    *period = pulse.period / pulse.rate;
+    *next = (ceil(beats) - beats) * *period;
+    return YES;
 }
 
 void SGSingMashupSeek(double seconds) {

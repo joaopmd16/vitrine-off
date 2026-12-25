@@ -220,6 +220,8 @@ typedef NS_ENUM(NSInteger, SGSingStemPhase) {
 // where that one takes over.
 typedef struct { BOOL known; double at, mark, to; } SGSingStemBar;
 SGSingStemBar SGSingMashupBar(void);
+// The beat of what plays: the seconds from one to the next, and to the next one from now; NO before it is heard, and between two songs.
+BOOL SGSingMashupBeat(double *period, double *next);
 void SGSingMashupSeek(double seconds);   // within it, with one song alone
 SGSingMashupState SGSingMashupNow(void);
 SGSingStemPhase SGSingMashupPhase(void);
