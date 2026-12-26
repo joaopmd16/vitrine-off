@@ -116,6 +116,8 @@ struct SGSingEngine {
     atomic_uint tailJoins;               // a share of the tail, a float: the new song comes in no sooner
     atomic_uint loopPlace;               // how far the loop is, a float from 0 to 1
     atomic_bool loopOver;                // it has played to its end
+    atomic_uint paceBits, glideFrom, glideSeconds;   // SGSingEngineSetGlide; floats
+    atomic_bool glides;
     atomic_uint mashLead;                // SGSingEngineSetMashLead, in frames
     atomic_uint mashOff;                 // the parts heard from neither, a bit each
     atomic_bool loopMute;                // the loop's vocals went round once, and are silent
@@ -155,6 +157,8 @@ struct SGSingEngine {
     int64_t backOff;              // frames still to render with nothing read ahead
     bool dried;                   // since the rings started over the mixer ran dry: until then a wait or a short lead takes all it has
     unsigned dryStops;            // back-offs in a row with no sound since: at 2, zeros are taken as the song's
+    float pace;                   // what is played is to be stretched to this many times its tempo, as told to `paceBits`
+    double owed;                  // of a frame, of the time the stretch added, not in `stalled` yet
     float swell;                  // the gain what plays comes back with, 1 but for kSwellSeconds after a wait
 
     // The worker's.
@@ -394,6 +398,11 @@ static float loopFrame(const int16_t *loop, uint64_t frames, double place) {
     return (loop[i] * (1 - part) + loop[after] * part) * (1.0f / kSGSingLoopScale);
 }
 
+static void setPace(SGSingEngine *engine, float pace) {
+    engine->pace = pace;
+    storeFloat(&engine->paceBits, pace);
+}
+
 // Between two songs: the end of the one before goes round by itself, whole at first and without its vocals once it has been
 // round, and steps through SGSingEngineSetSteps' loops, two beats each, to the next song's tempo. Each step is taken on a
 // beat, at the same beat of the next loop, the two crossfaded.
@@ -445,7 +454,7 @@ static void playTail(SGSingEngine *engine, UInt32 frames, float *left, float *ri
         engine->goesAmount = 1;
         // As many beats in, whichever of them the two count: a loop felt at twice the beats is as long in bars.
         engine->loopAt = fmod(engine->loopAt / length * next->frames, next->frames);
-        engine->step++;
+        if (!engine->step++) setPace(engine, loadFloat(&engine->glideFrom));
         engine->stepBeats = 0;
         base = next;
         atomic_store_explicit(&engine->basePlays, base, memory_order_release);
@@ -603,7 +612,9 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
             atomic_store(&engine->tailSays, kSGSingTailPlays);
         } else if (!engine->tailing) {
             engine->loopShift = 0;
+            setPace(engine, 1);
         } else {
+            setPace(engine, 1);
             endTail(engine);   // another song, or a seek, over the one that was coming
         }
         engine->ranOut = 0;
@@ -622,6 +633,17 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
     if (engine->backOff > 0) engine->backOff -= frames;
     else engine->surplus = fminf(engine->surplus + kSurplusPerSecond * frames / engine->renderRate, kWaitPace - 1);
 
+    if (engine->pace != 1) {
+        // Spotify's clock runs on by itself while the song is played slower or faster than that.
+        engine->owed += frames * (1 / (double)engine->pace - 1);
+        int64_t whole = (int64_t)engine->owed;
+        engine->owed -= (double)whole;
+        if (!engine->waiting) atomic_fetch_add(&engine->stalled, (uint64_t)whole);
+        if (!engine->tailing) {
+            float by = fabsf(1 - loadFloat(&engine->glideFrom)) * frames / (fmaxf(loadFloat(&engine->glideSeconds), 0.5f) * engine->renderRate);
+            setPace(engine, engine->pace + fmaxf(-fmaxf(by, 1e-5f), fminf(1 - engine->pace, fmaxf(by, 1e-5f))));
+        }
+    }
     uint64_t written = atomic_load_explicit(&engine->written, memory_order_relaxed);
     uint64_t played = atomic_load_explicit(&engine->played, memory_order_relaxed);
     uint64_t held = written - played;
@@ -1295,6 +1317,9 @@ SGSingEngine *SGSingEngineCreate(void) {
     for (int k = 0; k < kInstruments; k++) engine->instrumentGain[k] = 1;
     SGSingEngineSetInstruments(engine, 1, 1, 1);
     engine->vocalsGain = engine->otherGain = engine->swell = 1;
+    engine->pace = 1;
+    storeFloat(&engine->paceBits, 1);
+    storeFloat(&engine->glideFrom, 1);
     storeFloat(&engine->levelBits, 1);
     atomic_store(&engine->mashSolo, -1);
     atomic_store(&engine->mashSnap, 4);
@@ -1459,6 +1484,19 @@ float SGSingEngineMashShare(SGSingEngine *engine, int part) {
 void SGSingEngineSetMashOff(SGSingEngine *engine, unsigned parts) {
     atomic_store(&engine->mashOff, parts);
 }
+
+void SGSingEngineSetGlide(SGSingEngine *engine, double from, double seconds) {
+    storeFloat(&engine->glideFrom, atomic_load(&engine->glides) ? (float)from : 1);
+    storeFloat(&engine->glideSeconds, (float)seconds);
+}
+
+void SGSingEngineSetGlides(SGSingEngine *engine, bool glides) {
+    atomic_store(&engine->glides, glides);
+    if (!glides) storeFloat(&engine->glideFrom, 1);
+}
+
+bool SGSingEngineGlides(SGSingEngine *engine) { return atomic_load(&engine->glides); }
+float SGSingEnginePace(SGSingEngine *engine) { return atomic_load(&engine->glides) ? loadFloat(&engine->paceBits) : 1; }
 
 double SGSingEngineLoopPlace(SGSingEngine *engine) {
     return loadFloat(&engine->loopPlace);
@@ -1626,7 +1664,7 @@ double SGSingEngineLeadAt(SGSingEngine *engine, CFAbsoluteTime when) {
     os_unfair_lock_unlock(&engine->lock);
     // Less what was dropped since, which what plays skipped, a flush asked for with it; and what it was held for since.
     double dropped = (double)atomic_load_explicit(&engine->dropped, memory_order_relaxed) + (double)pendingDrop(engine);
-    return ((double)ahead - dropped + (double)atomic_load_explicit(&engine->stalled, memory_order_relaxed)) / atomic_load(&engine->rate);
+    return ((double)ahead - dropped + (double)(int64_t)atomic_load_explicit(&engine->stalled, memory_order_relaxed)) / atomic_load(&engine->rate);
 }
 
 SGSingEngineStats SGSingEngineReadStats(SGSingEngine *engine) {

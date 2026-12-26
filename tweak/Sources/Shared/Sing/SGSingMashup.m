@@ -544,6 +544,11 @@ static void meet(void) {
     if (fabs(remainder(beats, 4)) > 0.01) own = tail->base.period, beats = tail->base.beats, off = sg_song.period / own - 1;
     int between = fabs(off) > kMostSlide ? 0 : MIN(kSGSingMostSteps - 1, (int)ceil(fabs(off) / kStep) - 1);
     between = MAX(0, between);
+    // With the output stretched the old song goes at the new one's tempo from the first step on, and both are heard at the old one's; from
+    // there the two go over to the new one's together, for most of the time they share.
+    BOOL glides = SGSingEngineGlides(sg_engine) && fabs(off) <= kMostSlide;
+    if (glides) between = 0;
+    SGSingEngineSetGlide(sg_engine, glides ? sg_song.period / own : 1, fmax(4, fmin(0.8 * (1 - sg_joins) * beats * sg_song.period / sg_rate, 18)));
     int shift = 0;
     NSInteger keys = setting(SGKeyStemKey);
     if (keys == 0) shift = SGSingKeyShift(sg_tailNotes, sg_song.notes);
@@ -561,7 +566,7 @@ static void meet(void) {
     float gain = sg_loudOf > 0 && loud > 0 ? (float)fmax(0.6, fmin(pow(loud / sg_loudOf, 0.7), 1.4)) : 1;
     for (int i = 1; guide && i <= between + 1; i++) {
         BOOL ends = i == between + 1;
-        double period = own + (sg_song.period - own) * i / (between + 1);
+        double period = glides ? sg_song.period : own + (sg_song.period - own) * i / (between + 1);
         uint64_t frames = (uint64_t)llround(beats * period);
         SGSingLoop *loop = newLoop(frames);
         if (!loop) break;
@@ -983,7 +988,7 @@ BOOL SGSingMashupBeat(double *period, double *next) {
     SGSingEnginePlace now = SGSingEngineWhere(sg_mixes);
     if (now.generation != pulse.generation) return NO;
     double beats = ((double)now.played - pulse.beat) / pulse.period;
-    *period = pulse.period / pulse.rate;
+    *period = pulse.period / pulse.rate / SGSingEnginePace(sg_mixes);
     *next = (ceil(beats) - beats) * *period;
     return YES;
 }

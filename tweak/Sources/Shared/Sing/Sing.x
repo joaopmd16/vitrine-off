@@ -74,6 +74,7 @@
 #import "SGSingMix.h"
 #import "SGSingEngine.h"
 #import "SGSingMashup.h"
+#import "SGSingGlide.h"
 #import "SGSingLoader.h"
 #import "SGSingSeparator.h"
 #import "SingParts.h"
@@ -181,7 +182,7 @@ static OSStatus stage(UInt32 frames, AudioBufferList *data, SGPlayerPull pull, v
     atomic_store(&sg_anchorStageActive, true);
     #endif
     ChainPull chain = {pull, context};
-    return SGSingEngineRender(engine, frames, data->mBuffers[0].mData, data->mBuffers[1].mData, pullChain, &chain);
+    return SGSingGlideRender(engine, frames, data, pullChain, &chain);
 }
 
 #pragma mark - Spotify's audio thread
@@ -1714,6 +1715,7 @@ void SGSingMashupTurn(BOOL on) {
     static float level;
     if (!on) {
         SGSingMashupStop();
+        SGSingGlideOn(atomic_load(&sg_engine), NO);
         sg_picked = nil;
         if (lent && SGSingOn() && SGSingLevel() == 1) {
             SGSetSingOn(NO);
@@ -1731,6 +1733,7 @@ void SGSingMashupTurn(BOOL on) {
         SGSetSingLevel(1);
         SGSetSingOn(YES);
     }
+    SGSingGlideOn(atomic_load(&sg_engine), YES);
     SGSingMashupStart(atomic_load(&sg_engine), SGURIString(SGPlayerState().track.URI));
     apply();
     updateNeeds();

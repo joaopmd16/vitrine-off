@@ -10,6 +10,7 @@
 #import "Shared/Sing/SGSingEngine.h"
 #import "Shared/Sing/SGSingSeparator.h"
 #import "Shared/Sing/SGSingMashup.h"
+#import "Shared/Sing/SGSingGlide.h"
 #import "SGPrefs.h"
 
 enum { kRate = 44100, kSlice = 512, kSeconds = 125 };
@@ -102,7 +103,8 @@ static void *play(void *context) {
             sg_decoded = kRate * 1.5;
         }
         sg_decoded = fmin(sg_decoded + kSlice * 1.5, atomic_load(&sg_place) + 3.0 * kRate);
-        SGSingEngineRender(sg_engine, kSlice, left, right, pull, NULL);
+        struct { AudioBufferList list; AudioBuffer second; } out = {{2, {{1, sizeof left, left}}}, {1, sizeof right, right}};
+        SGSingGlideRender(sg_engine, kSlice, &out.list, pull, NULL);
         memcpy(sg_out + b * kSlice, left, sizeof left);
     }
     atomic_store(&sg_done, true);
@@ -180,6 +182,7 @@ int main(void) {
         SGSingEngineSetLevel(sg_engine, 1);
         SGSingMashupMayHold(true);
         SGSingEngineSetOn(sg_engine, true);
+        SGSingGlideOn(sg_engine, YES);
         SGSingMashupStart(sg_engine, @"song 0");
         pthread_t thread;
         pthread_create(&thread, NULL, play, NULL);
