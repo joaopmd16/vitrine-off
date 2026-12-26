@@ -74,16 +74,21 @@ static double now(void) {
 
 static atomic_int sg_track, sg_next = -1;
 static atomic_ulong sg_place;
-static double sg_decoded = kRate;
+static double sg_decoded = kRate * 1.6, sg_due;
+static bool sg_refills;
+// As Spotify was heard to on an iPhone (2026-12-25): it has 1.6 s, and the next so much a while after that runs low, in the middle of a
+// pull as well as between two; read faster, it hands over zeros and says nothing. A decoded song is hardly ever exactly 0, as these
+// are between two beats: a noise 90 dB down.
 static OSStatus pull(void *context, UInt32 frames, float *left, float *right, UInt32 *sounding) {
     int track = atomic_load(&sg_track);
     unsigned long at = atomic_load(&sg_place);
-    UInt32 i = 0;
-    // A decoded song is hardly ever exactly 0, as these are between two beats: a noise 90 dB down.
-    for (; i < frames && (double)at < sg_decoded; i++, at++) left[i] = right[i] = sg_sound[track][at] + (at & 1 ? 3e-5f : -3e-5f);
-    // As Spotify was heard to do on an iPhone (2026-12-25): read faster than it decodes, it hands over zeros and says nothing.
+    UInt32 dry = 0;
+    for (UInt32 i = 0; i < frames; i++) {
+        if ((double)at >= sg_decoded && sg_refills && dry >= 100) sg_decoded = at + 1.6 * kRate, sg_refills = false, sg_due = 0;
+        if ((double)at < sg_decoded) left[i] = right[i] = sg_sound[track][at] + (at & 1 ? 3e-5f : -3e-5f), at++;
+        else left[i] = right[i] = 0, dry++;
+    }
     if (sounding) *sounding = frames;
-    for (; i < frames; i++) left[i] = right[i] = 0;
     atomic_store(&sg_place, at);
     return noErr;
 }
@@ -100,9 +105,12 @@ static void *play(void *context) {
         if (next >= 0) {
             atomic_store(&sg_track, next);
             atomic_store(&sg_place, 0);
-            sg_decoded = kRate * 1.5;
+            sg_decoded = kRate * 1.6, sg_due = 0, sg_refills = false;
         }
-        sg_decoded = fmin(sg_decoded + kSlice * 1.5, atomic_load(&sg_place) + 3.0 * kRate);
+        double at = b * kSlice / (double)kRate, has = sg_decoded - atomic_load(&sg_place);
+        if (!sg_due && has < 1.2 * kRate) sg_due = at + 1.15;
+        sg_refills = sg_due && at >= sg_due;
+        if (sg_refills && has > 0) sg_decoded = atomic_load(&sg_place) + 1.6 * kRate, sg_due = 0, sg_refills = false;
         struct { AudioBufferList list; AudioBuffer second; } out = {{2, {{1, sizeof left, left}}}, {1, sizeof right, right}};
         SGSingGlideRender(sg_engine, kSlice, &out.list, pull, NULL);
         memcpy(sg_out + b * kSlice, left, sizeof left);
@@ -188,9 +196,9 @@ int main(void) {
         pthread_create(&thread, NULL, play, NULL);
         sg_began = now();
         clocks();
-        after(72, ^{ skipTo(2, SGSingLeaveMash); });
-        after(86, ^{ SGSingMashupHearSong(0); });
-        after(88, ^{ SGSingMashupHearSong(-1); });
+        after(80, ^{ skipTo(2, SGSingLeaveMash); });
+        after(94, ^{ SGSingMashupHearSong(0); });
+        after(96, ^{ SGSingMashupHearSong(-1); });
         while (!atomic_load(&sg_done)) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         int bad = 0;
         // Silence: nothing at all for longer than a beat of the slowest and a little.
@@ -202,7 +210,7 @@ int main(void) {
         printf("longest silence %.3f s, ending at %.2f s\n", longest / (double)kRate, where / (double)kRate);
         bad += longest > kRate * 0.45;
         static Hit one[600], two[600];
-        const double spans[2][2] = {{36, 66}, {72, 122}};
+        const double spans[2][2] = {{6, 70}, {80, 122}};
         for (int c = 0; c < 2; c++) {
             int a = hits(kSongs[c].tone, spans[c][0], spans[c][1], one), b = hits(kSongs[c + 1].tone, spans[c][0], spans[c][1], two);
             printf("going over %d: the old song's beats:", c);
@@ -221,7 +229,7 @@ int main(void) {
             double off = 0;
             for (int i = 1; i < a && b && one[i].at < two[0].at - 4; i++) off = fmax(off, fabs(one[i].at - one[i - 1].at - 60 / kSongs[c].bpm));
             printf("\nthe new one in at %.1f s, the old one over at %.1f s, off its beat by %.0f ms at most before", b ? two[0].at : -1, a ? one[a - 1].at : -1, off * 1000);
-            bad += off > 0.02 || !b || (c == 0 && (fabs(two[0].at - 45) > 4 || one[a - 1].at < 49 || one[a - 1].at > 61));
+            bad += off > 0.02 || !b || (c == 0 && (fabs(two[0].at - 48.5) > 4 || one[a - 1].at < 52 || one[a - 1].at > 66));
             printf("\n%d beats of both, %.0f ms apart at most\n", both, worst * 1000);
             bad += both < 10 || worst > 0.03;
         }
