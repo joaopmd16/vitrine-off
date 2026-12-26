@@ -1632,7 +1632,7 @@ static void keepTime(SGSingEnginePlace at) {
         }
         // The next song asked for ahead of where the two part. With none of its music to be had it is that song itself that comes in at the
         // mark; while its music is on its way that is waited for, to the end and a little past it.
-        NSString *goes = sg_goesTo;
+        NSString *goes = sg_goesTo ?: (mash ? sg_under : nil);
         double near = SGSingMashupOverNear(goes ?: sg_likeliest), until = kStretch[how].length > 0 ? plan.end + (near >= 0.1 ? kComes : 0) * sg_rate : plan.end - (kGetsReady + 3) * sg_rate;
         double asks = sg_auto ? sg_autoEnd - readyIn() * sg_rate : near < 0 ? fmin(plan.mark - kGetsReady * sg_rate, plan.end - (kGetsReady + 3) * sg_rate) : until;
         const char *why = NULL;
@@ -1640,6 +1640,8 @@ static void keepTime(SGSingEnginePlace at) {
             sg_asked = YES;
             SGLog(@"stems: %.1f s before its %@, the next song is asked for", ((sg_auto ? sg_autoEnd : plan.mark) - now) / sg_rate, sg_auto ? @"end" : @"mark");
             onMain(^{ SGSingMashupGoTo(goes, SGSingLeaveAuto); });
+        } else if (mash && !sg_auto && !sg_asked && plan.marks && now > plan.last - 2 * sg_rate) {
+            why = "the song ends in a mashup";
         } else if (sg_auto && !sg_asked && now > sg_autoEnd + barOf) {
             why = "too little of its voice is separated";
         } else if (plan.marks && !sg_auto && !sg_asked && !sg_under && sg_now == SGSingStemAlone && kStretch[how].length > 0 && now > until) {
