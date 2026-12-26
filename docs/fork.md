@@ -79,7 +79,7 @@ dá `no_app_root`. Com Apple ID grátis o app vence em 7 dias.
 **Antes de cada IPA, olhe se saiu beta nova** (passo 1) e, se saiu, junte antes de mexer em qualquer coisa: o João pediu isso em
 25/12/2026.
 
-A base é a versão em `version.txt` (1.0.0-beta.28, junto em 25/12/2026). O histórico daqui não tem o deles, então o merge é
+A base é a versão em `version.txt` (1.0.0-beta.29, junto em 26/12/2026). O histórico daqui não tem o deles, então o merge é
 feito à parte:
 
 1. `git fetch https://github.com/My-Name-Is-Jeff/vitrine 'refs/tags/*:refs/up/tags/*'`

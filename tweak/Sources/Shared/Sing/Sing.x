@@ -68,6 +68,8 @@
 #import "Core/SGCore.h"
 #import "Shared/HeadGestures/HeadGestures.h"
 #import "Shared/Lyrics/Lyrics.h"
+#import "Shared/Player/EpisodeStep.h"
+#import "Shared/Player/EpisodeStep.h"
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/SpeedPitch.h"
 #import "Sing.h"
@@ -245,14 +247,18 @@ static NSString *const kElsewhere = @"Spotify plays, but this iPhone has not pla
                                     @"what this iPhone plays itself. It starts once the song plays here.";
 static NSString *const kNotASong = @"Karaoke works on songs, and what plays now is not one, so it plays as it is.";
 static BOOL sg_elsewhere;         // Spotify plays and its music output has not rendered for 3 s (tick)
-static BOOL readRefusal(void) {
-    NSString *refused = nil;
+static BOOL overAirPlay(void) {
     for (AVAudioSessionPortDescription *port in AVAudioSession.sharedInstance.currentRoute.outputs) {
-        if ([port.portType isEqualToString:AVAudioSessionPortAirPlay]) refused = kOverAirPlay;
+        if ([port.portType isEqualToString:AVAudioSessionPortAirPlay]) return YES;
     }
-    if (!refused && sg_elsewhere) refused = kElsewhere;
+    return NO;
+}
+static BOOL playsASong(void) {
     NSString *uri = SGURIString(SGPlayerState().track.URI);
-    if (!refused && uri && ![uri hasPrefix:@"spotify:track:"] && ![uri hasPrefix:@"spotify:local:"]) refused = kNotASong;
+    return !uri || [uri hasPrefix:@"spotify:track:"] || [uri hasPrefix:@"spotify:local:"];
+}
+static BOOL readRefusal(void) {
+    NSString *refused = overAirPlay() ? kOverAirPlay : sg_elsewhere ? kElsewhere : playsASong() ? nil : kNotASong;
     if (refused == sg_refused || [refused isEqualToString:sg_refused]) return NO;
     sg_refused = refused;
     SGLog(@"sing: %@", refused ?: @"runs again: what plays is a song, on this iPhone, not over AirPlay");
@@ -834,6 +840,12 @@ static void updateRest(void) {
     if (restful() != sg_resting) apply();
 }
 
+// The panel with the instruments' levels, on screen or gone. Both models run for as long as Instruments is chosen, so there is nothing to
+// start for it; what it shows is read as it is.
+void SGSingInstrumentsShown(__unused BOOL shown) {
+    updateRest();
+}
+
 void SGStageShown(BOOL shown) {
     sg_stagesShown += shown ? 1 : -1;
     updateRest();
@@ -1014,6 +1026,19 @@ NSString *SGSingMissing(void) {
     return nil;
 }
 
+static SGSingState stateNow(void);
+static NSString *textOf(SGSingState state);
+
+// Not sg_refused, which is read only while Karaoke or the stage is on, and not sg_elsewhere, which only the watch keeps true.
+NSString *SGSingRefusedText(void) {
+    if (SGSingMissing()) return textOf(stateNow());
+    return overAirPlay() ? SGL(@"Off over AirPlay") : SGPlaysElsewhere() ? SGL(@"Not on this iPhone") : playsASong() ? nil : SGL(@"Songs only");
+}
+
+BOOL SGSingMenuOffered(void) {
+    return !SGSingRefusedText();
+}
+
 // What the engine is doing, for Karaoke, the stage or both.
 static SGSingState stateNow(void) {
     if (!SGSingOSSupported()) return SGSingStateUnavailable;
@@ -1116,6 +1141,10 @@ static NSString *runsOnNote(void) {
 
 NSString *SGSingStatusText(void) {
     return textOf(SGSingCurrentState());
+}
+
+NSString *SGSingShortStatusText(void) {
+    return SGSingCurrentState() == SGSingStateSinging ? SGL(@"On") : SGSingStatusText();
 }
 
 NSString *SGStageStatusText(void) {
