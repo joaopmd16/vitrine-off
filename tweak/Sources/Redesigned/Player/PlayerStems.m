@@ -1153,6 +1153,7 @@ static id<SPTPlayer> player(void) {
 - (void)force:(Force)force {
     if (force == _force) return;
     if (force == ForceWaits && _phase != SGSingStemAlone) force = ForceNone;
+    if ((force == ForceWaits) != (_force == ForceWaits)) SGSingMashupHurry(force == ForceWaits);
     _force = force;
     _forcedAt = CFAbsoluteTimeGetCurrent();
     [CATransaction begin];
@@ -1181,9 +1182,11 @@ static id<SPTPlayer> player(void) {
 // Asked by the look ten times a second while a way over is wanted: it goes out once it can, and the ring goes as the next song is in.
 - (void)pushOn {
     double since = CFAbsoluteTimeGetCurrent() - _forcedAt;
-    // The ring is how much of the song is ready to go over with.
-    if (_force == ForceWaits) _ring.strokeEnd = MAX(0.04, SGSingMashupNear());
-    if (_force == ForceWaits && _phase == SGSingStemAlone && SGSingMashupCanCross()) {
+    // The mix begins by itself, on the bar after the next song's music is in hand (SGSingMashupHurry), and the ring is how near that is.
+    // A song with none anywhere is gone over to as this one's own sound ahead allows.
+    double near = _force == ForceWaits ? SGSingMashupOverNear(SGURIString(coming().firstObject.URI)) : 0;
+    if (_force == ForceWaits) _ring.strokeEnd = MAX(0.04, near < 0 ? SGSingMashupNear() : near);
+    if (_force == ForceWaits && _phase == SGSingStemAlone && near < 0 && SGSingMashupCanCross()) {
         [self force:ForceSent];
         SGSingMashupGo(nil, _forcedAs);
     } else if (_force == ForceSent ? since > 1.5 && _phase != SGSingStemCrossing : since > kForceMost || _phase != SGSingStemAlone) {
