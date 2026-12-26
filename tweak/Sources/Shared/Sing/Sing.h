@@ -234,6 +234,9 @@ void SGSingMashupTurn(BOOL on);
 // SGSingLeaveNow goes to the next song at once, with nothing of this one left: a tap on next, here or anywhere.
 typedef NS_ENUM(NSInteger, SGSingLeave) { SGSingLeaveSkip, SGSingLeaveMash, SGSingLeaveAuto, SGSingLeaveNow };
 void SGSingMashupGo(id track, SGSingLeave how);
+// Not at the mark but from the next bar on, wherever that is: a finger that holds next. It begins once the next song's music is in
+// hand (OverNear), which is before that is asked for as a rule; NO takes the wish back.
+void SGSingMashupHurry(BOOL on);
 // The music of `uri`, a song to come, under the voice of the one that plays, which goes on as it was to its end; nil for that one whole
 // again. It is taken from the song's clip (SGSingClip.h), so it begins once that is ready: OverNear is how near it is, 0 to 1, and
 // -1 where the song has none. Clips says which songs are likely to be asked for next, so theirs are ready before.
