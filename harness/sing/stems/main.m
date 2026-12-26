@@ -242,8 +242,9 @@ int main(void) {
             SGSingMashupOver(nil);
             SGSingMashupClips(@[@"song 1"]);
         });
-        after(95, ^{ SGSingMashupClips(@[@"song 2"]); });
-        after(95, ^{ SGSingMashupHurry(YES); });   // before its music is in hand, and with little of this song ahead
+        after(64, ^{ SGSingMashupClips(@[@"song 2"]); });
+        after(65, ^{ SGSingMashupHurry(YES); });
+        after(88, ^{ SGSingMashupClips(@[]); });   // before its music is in hand, and with little of this song ahead
         while (!atomic_load(&sg_done)) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         int bad = 0;
         // Silence: nothing at all for longer than a beat of the slowest and a little.
@@ -271,7 +272,7 @@ int main(void) {
         bad += !main0 || clip < 8 || apart > 0.03 || left > 0;
         printf("the bar went backward %d times, %.2f s at worst (at %.1f s)\n", sg_drops, sg_drop, sg_dropAt);
         bad += sg_drops > 0;
-        const double spans[2][2] = {{6, 95}, {88, 157}};
+        const double spans[2][2] = {{6, 63}, {61, 120}};
         for (int c = 0; c < 2; c++) {
             int a = hits(kSongs[c].tone, spans[c][0], spans[c][1], one), b = hits(kSongs[c + 1].tone, spans[c][0], spans[c][1], two);
             printf("going over %d: the old song's beats:", c);
@@ -294,7 +295,7 @@ int main(void) {
                 off = fmax(off, fabs(one[i].at - one[i - 1].at - 60 / kSongs[c].bpm));
             }
             printf("\nthe new one in at %.1f s, the old one over at %.1f s, off its beat by %.0f ms at most before", b ? two[0].at : -1, a ? one[a - 1].at : -1, off * 1000);
-            bad += off > 0.02 || !b || !a || (c == 0 && (two[0].at < 48 || two[0].at > 72)) || (c && (two[0].at < 95 || two[0].at > 108)) || one[a - 1].at - two[0].at < (c ? 5 : 8) || one[a - 1].at - two[0].at > (c ? 35 : 20);
+            bad += off > 0.02 || !b || !a || (c == 0 && (two[0].at < 38 || two[0].at > 72)) || (c && (two[0].at < 65 || two[0].at > 78)) || one[a - 1].at - two[0].at < (c ? 5 : 8) || one[a - 1].at - two[0].at > (c ? 35 : 20);
             printf("\n%d beats of both, %.0f ms apart at most\n", both, worst * 1000);
             bad += both < 8 || worst > 0.04;   // as far as a stretch moves two tones apart in the last bars, where the tempo goes over
         }

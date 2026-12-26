@@ -1144,9 +1144,11 @@ static void keepTime(SGSingEnginePlace at) {
             // At the mark this song plays on, and the next one's music comes in under its voice (under()).
             if (sg_now == SGSingStemAlone && sg_song.known && (rush || at.played > plan.mark - sg_song.period) && at.ready > at.played + (uint64_t)(2.5 * sg_rate)) {
                 double bar = 4 * sg_song.period;
+                // Its music came in hand only after the mark was gone by: from here on, as if asked for now.
+                BOOL late = !rush && at.played > plan.mark + 0.5 * bar;
                 sg_fromRest = sg_song.beat + ceil(((double)at.played + 0.1 * sg_rate - sg_song.beat) / bar) * bar;
                 sg_autoEnd = fmax(plan.end, sg_fromRest + 4 * bar);
-                if (rush) {
+                if (rush || late) {
                     // A stretch of its own, as long as the kind of mix has it, or what is left of the song.
                     double shared = kStretch[how].shared > 0 ? kStretch[how].shared : 12;
                     // Early in a song little is separated ahead, and it is left only with enough for the wait: longer together, then.
