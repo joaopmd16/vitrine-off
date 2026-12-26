@@ -42,6 +42,10 @@ static const uint64_t kBudget = kSGSingRate * 8;
 static const uint64_t kMostWait = kSGSingRate * 6, kMostKept = kSGSingRate, kMostTail = kSGSingRate * 40;
 enum { kWaitPace = 8, kHushFrames = 256 };
 static const float kSwellSeconds = 0.02f;
+// A part goes from the one song to the other this many seconds ahead of the beat, the length of its shortest fade: a kick struck in the
+// middle of one has lost its attack.
+static const double kSooner = 0.022;
+enum { kAllButVocals = 1u << kSGSingMashDrums | 1u << kSGSingMashBass | 1u << kSGSingMashRest };
 // Spotify's mixer has its sound in blocks: 1.6 s of it, then nothing until about a second on, however fast it is read (recorded on an
 // iPhone, 2026-12-25), and the nothing is zeros, not always marked silent. So it is read as fast as it goes, and what is zeros for
 // this many frames is taken out wherever it stands. Zeros for kSurelySeconds and more are the song's own silence.
@@ -458,12 +462,14 @@ static void playTail(SGSingEngine *engine, UInt32 frames, float *left, float *ri
             float to = p == kSGSingMashVocals && engine->tailSang ? 0 : 1;
             engine->partAmount[p] += fmaxf(-partBy, fminf(to - engine->partAmount[p], partBy));
             if (engine->partAmount[p] <= 0) continue;
-            float in = engine->partAmount[p] * (1 - engine->goesAmount) * base->gain, out = engine->partAmount[p] * engine->goesAmount;
+            // A part the last one had not is there at once: what it is the rest of was heard until now.
+            float goes = engine->goesAmount > 0 && engine->goes->loop[p][0] ? engine->goesAmount : 0;
+            float in = engine->partAmount[p] * (1 - goes) * base->gain, out = engine->partAmount[p] * goes;
             if (base->loop[p][0]) {
                 l += in * loopFrame(base->loop[p][0], base->frames, engine->loopAt);
                 r += in * loopFrame(base->loop[p][1], base->frames, engine->loopAt);
             }
-            if (engine->goesAmount > 0 && engine->goes->loop[p][0]) {
+            if (goes > 0) {
                 l += out * engine->goes->gain * loopFrame(engine->goes->loop[p][0], engine->goes->frames, engine->goesAt);
                 r += out * engine->goes->gain * loopFrame(engine->goes->loop[p][1], engine->goes->frames, engine->goesAt);
             }
@@ -478,7 +484,7 @@ static void playTail(SGSingEngine *engine, UInt32 frames, float *left, float *ri
         engine->loopAt += 1;
         bool beats = floor(engine->loopAt / beat) != was;
         // The next song not there by the end of it: its last eight bars again.
-        if (engine->loopAt >= length) engine->loopAt -= fmin(length, beat * 32), engine->tailSang = beats = true;
+        if (engine->loopAt >= length) engine->loopAt -= base->again > 0 ? base->again : fmin(length, beat * 32), engine->tailSang = beats = true;
         if (!beats) continue;
         engine->stepBeats++;
         unsigned count = atomic_load_explicit(&engine->stepCount, memory_order_acquire);
@@ -509,7 +515,7 @@ static double tailLeft(SGSingEngine *engine, uint64_t position) {
     const SGSingBase *base = atomic_load_explicit(&engine->basePlays, memory_order_relaxed);
     unsigned count = atomic_load_explicit(&engine->stepCount, memory_order_acquire);
     if (!count || engine->step < count || engine->goesAmount > 0 || !baseIsFor(engine, base, position)) return -1;
-    double bar = base->period * 4, left = fmod((double)position - base->beat - engine->loopAt, bar);
+    double bar = base->period * 4, left = fmod((double)position - base->beat - (engine->loopAt - base->entry), bar);
     if (left < 0) left += bar;
     // Not before it is to come in, half a beat of doubt given.
     return (engine->loopAt + left + base->period / 2) / (double)base->frames < loadFloat(&engine->tailJoins) ? -1 : left;
@@ -530,9 +536,13 @@ static void mashGains(SGSingEngine *engine, UInt32 frames, uint64_t position, fl
         const SGSingBase *coming = atomic_load_explicit(&engine->baseWanted, memory_order_acquire);
         // Another song's music comes in on a bar too, though nothing of it is heard yet.
         bool begins = true, plays = engine->baseAmount > 0;
-        if (!plays && coming && coming->repeats) base = coming, plays = true;
-        if (plays && baseIsFor(engine, base, position)) {
-            double bar = base->period * atomic_load_explicit(&engine->mashSnap, memory_order_relaxed), into = bar > 0 ? fmod((double)position - base->beat, bar) : 0;
+        if (!plays && coming && (coming->repeats || coming->baked)) base = coming, plays = true;
+        // A little ahead of the beat, so the fade is over as it is struck and takes nothing off it.
+        double sooner = (double)position + kSooner * engine->renderRate;
+        if (plays && base && base->baked && base->generation == atomic_load_explicit(&engine->generation, memory_order_relaxed) && sooner + frames < base->beat) {
+            begins = false;
+        } else if (plays && baseIsFor(engine, base, position)) {
+            double bar = base->period * atomic_load_explicit(&engine->mashSnap, memory_order_relaxed), into = bar > 0 ? fmod(sooner - base->beat, bar) : 0;
             if (into < 0) into += bar;
             begins = bar <= 0 || into < 1 || into + frames > bar;
         }
@@ -542,7 +552,8 @@ static void mashGains(SGSingEngine *engine, UInt32 frames, uint64_t position, fl
     bool over = atomic_load_explicit(&engine->loopOver, memory_order_relaxed);
     if (over) now = 0;
     unsigned heard = now;
-    bool gone = over || !atomic_load_explicit(&engine->basePlays, memory_order_relaxed), whole = false;
+    const SGSingBase *plays = atomic_load_explicit(&engine->basePlays, memory_order_relaxed);
+    bool gone = over || !plays, whole = false, baked = !gone && plays->baked;
     int solo = atomic_load_explicit(&engine->mashSolo, memory_order_relaxed);
     unsigned off = atomic_load_explicit(&engine->mashOff, memory_order_relaxed) | now >> kSGSingMashRests;
     if (solo >= kSGSingMashOldSong) {
@@ -561,6 +572,9 @@ static void mashGains(SGSingEngine *engine, UInt32 frames, uint64_t position, fl
         float share = whole ? now >> p & 1 : engine->shares[p];
         loop[p] = share <= 0 ? 0 : share >= 1 ? on : on * sinf(share * (float)M_PI_2);
         song[p] = share <= 0 ? on : share >= 1 ? 0 : on * cosf(share * (float)M_PI_2);
+        if (!baked || whole) continue;
+        if (heard >> p & 1) loop[p] = on;
+        else song[p] = on;
     }
 }
 
@@ -576,13 +590,13 @@ static float addBase(SGSingEngine *engine, bool sounds, const float parts[kSGSin
         atomic_store_explicit(&engine->basePlays, wanted, memory_order_release);
         base = wanted;
         if (carried) engine->loopShift = 0, engine->baseAmount = engine->baseAmount > 0 ? base->gain : 0;
-        if (base && base->repeats && !same) engine->loopShift = 0;
+        if (base && (base->repeats || (base->baked && !engine->tailing)) && !same) engine->loopShift = 0;
     }
     if (!base) return 0;
     float rate = engine->renderRate, to = sounds && base == wanted && baseIsFor(engine, base, position) ? base->gain : 0;
     double length = (double)base->frames, perBeat = length / base->beats, pace = perBeat / base->period, wants = 0, off = 0;
     if (to > 0) {
-        wants = fmod(((double)position - base->beat) * pace + engine->loopShift, length);
+        wants = fmod(((double)position - base->beat) * pace + base->entry + engine->loopShift, length);
         if (wants < 0) wants += length;
         off = remainder(wants - engine->loopAt, length);
         if (engine->baseAmount <= 0) {
@@ -623,7 +637,7 @@ static float addBase(SGSingEngine *engine, bool sounds, const float parts[kSGSin
         heard = fmaxf(heard, engine->baseAmount * fmaxf(engine->partAmount[kSGSingMashRest], engine->partAmount[kSGSingMashDrums]));
         engine->loopAt += step;
     }
-    storeFloat(&engine->loopPlace, (float)(engine->loopAt / length));
+    storeFloat(&engine->loopPlace, atomic_load_explicit(&engine->loopOver, memory_order_relaxed) ? 1 : (float)(engine->loopAt / length));
     return heard > 0.05f ? base->headroom : 0;
 }
 
@@ -649,11 +663,15 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
         const SGSingBase *tail = atomic_load_explicit(&engine->baseWanted, memory_order_acquire);
         if (atomic_exchange(&engine->tailArmed, false) && baseIsFor(engine, tail, at)) {
             // From the very frame the song was at: the loop is its own last bars.
-            engine->loopAt = fmod((double)at - tail->beat, (double)tail->frames);
+            const SGSingBase *last = atomic_load_explicit(&engine->basePlays, memory_order_relaxed);
+            double place = fmod((double)at - tail->beat + tail->entry, (double)tail->frames);
+            engine->goesAmount = 0;
+            // Its music is what plays under the song already, and may be a hair off the song by now: over from the one place to the other.
+            if (last && last->loop[kSGSingMashRest][0] == tail->loop[kSGSingMashRest][0] && engine->baseAmount > 0) engine->goes = last, engine->goesAt = engine->loopAt, engine->goesAmount = 1;
+            engine->loopAt = place;
             atomic_store_explicit(&engine->basePlays, tail, memory_order_release);
             engine->tailing = true;
             engine->tailSang = false;
-            engine->goesAmount = 0;
             engine->step = engine->stepBeats = 0;
             for (int p = 0; p < kSGSingMashParts; p++) engine->partAmount[p] = 1;
             atomic_store(&engine->loopOver, false);
@@ -714,12 +732,13 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
             if (status != noErr) return status;
         }
         const SGSingBase *base = atomic_load_explicit(&engine->basePlays, memory_order_relaxed);
-        engine->loopShift = engine->loopAt - fmod((double)played - base->beat, (double)base->frames);
+        engine->loopShift = engine->loopAt - fmod((double)played - base->beat + base->entry, (double)base->frames);
         engine->baseAmount = base->gain;
         if (engine->tailSang) atomic_store(&engine->loopMute, true);
         endTail(engine);
         atomic_store(&engine->tailSays, kSGSingTailJoined);
-        atomic_store_explicit(&engine->mashNow, atomic_load_explicit(&engine->mashWanted, memory_order_relaxed), memory_order_relaxed);
+        // The new song's own music takes over on its first bar; what is sung before that is heard.
+        atomic_store_explicit(&engine->mashNow, base->baked ? kAllButVocals : atomic_load_explicit(&engine->mashWanted, memory_order_relaxed), memory_order_relaxed);
         engine->waiting = false;
         engine->established = true;
         engine->steady = 0;
@@ -1653,7 +1672,7 @@ void SGSingEngineMashFrom(SGSingEngine *engine, uint64_t position) {
 }
 
 void SGSingEngineSetBase(SGSingEngine *engine, const SGSingBase *base) {
-    if (base && base->repeats) atomic_store(&engine->loopOver, false), atomic_store(&engine->loopMute, false);
+    if (base && (base->repeats || base->baked)) atomic_store(&engine->loopOver, false), atomic_store(&engine->loopMute, false);
     atomic_store(&engine->baseWanted, base);
 }
 

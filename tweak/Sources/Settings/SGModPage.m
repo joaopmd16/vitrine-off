@@ -1,5 +1,6 @@
 #import <CoreText/SFNTLayoutTypes.h>
 #import "SGModPage.h"
+#import "SGMotion.h"
 #import "SGPageStyle.h"
 #import "SGPictureCell.h"
 #import "SGGlowSwitch.h"
@@ -302,6 +303,11 @@ SGModRow *SGNeedsRestart(SGModRow *row) {
 SGModRow *SGAppliesAtOnce(SGModRow *row) {
     row.appliesAtOnce = YES;
     return row;
+}
+
+SGModRow *SGMotionRow(SGModRow *row) {
+    row.changed = ^(BOOL on) { [NSNotificationCenter.defaultCenter postNotificationName:SGMotionChangedNotification object:nil]; };
+    return SGAppliesAtOnce(row);
 }
 
 // What a page row carrying a value shows on the right: the value, then the chevron, the same
@@ -854,6 +860,7 @@ static void markRestartRows(NSArray<SGModSection *> *sections, BOOL page) {
 @implementation SGModPage {
     SGModRow *_picking;   // the picture row a card was tapped on, while the rows that follow come in
     NSArray<SGModSection *> *_sections;
+    BOOL _opened;
     NSArray<NSArray<SGModRow *> *> *_shown;   // each section's rows that show now (SGModRow.visible)
     UIView *_intro;
     UIView *_footer;
@@ -1316,6 +1323,9 @@ BOOL SGModRowIsWaiting(SGModRow *row, NSArray<SGModSection *> *sections) {
     // Reloaded whether or not anything ticks: a choice row is showing whatever was picked on the
     // page it opened, which is gone by the time this one comes back, and may bring rows or take them.
     _shown = [self rowsToShow];
+    // Not on the way back from a page of its own.
+    if (!_opened) for (NSArray<SGModRow *> *rows in _shown) for (SGModRow *row in rows) if (row.glows) [SGGlowRing turnOnce];
+    _opened = YES;
     [self.tableView reloadData];
     // The row the page left through stays lit under the slide back and fades with it.
     if (left && left.section < self.tableView.numberOfSections && left.row < [self.tableView numberOfRowsInSection:left.section]) {

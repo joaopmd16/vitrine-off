@@ -107,16 +107,20 @@ SGSingState SGSingCurrentState(void);
 // What Sing is doing, a few words for the button's label and the page, and what it means where there is
 // more to say (what is missing, why it failed), nil otherwise.
 NSString *SGSingStatusText(void);
+// The same with only On where Karaoke does its work, whatever it runs on.
+NSString *SGSingShortStatusText(void);
 NSString *SGSingStatusDetail(void);
 // Whether Karaoke has failed in a way that switching it off and on can change.
 BOOL SGSingCanRestart(void);
 // Which of the OS, the voice model or the iPhone Sing was built for is missing; nil when none is.
 NSString *SGSingMissing(void);
-// Where each model runs now and why, a line each, nil with none in use; Runs on's choice by name; and whether something did not
-// load or was left out that SGSingComputeUnitsChanged would try again.
 NSString *SGSingWhereText(void);
 NSString *SGSingRunsOnName(void);
 BOOL SGSingCanRetry(void);
+// Why Karaoke cannot run on what plays, in a few words, whether it is on or off: something is missing, or what plays is not
+// a song, not on this iPhone or over AirPlay. nil where it can, and then the player's ⋯ has Karaoke.
+NSString *SGSingRefusedText(void);
+BOOL SGSingMenuOffered(void);
 
 BOOL SGSingOn(void);
 void SGSetSingOn(BOOL on);
@@ -127,6 +131,9 @@ void SGSetSingLevel(float level);
 // An instrument's level by its key, 1 unless the chosen model gives the instruments; and stored and heard at once.
 float SGSingInstrument(NSString *key);
 void SGSetSingInstrument(NSString *key, float level);
+// The panel with the instruments' levels came on screen, or left it: Combined runs Instruments meanwhile, so a level moved
+// is heard at once. Sing goes on resting where nothing needs the voice model. Each YES is followed by its NO.
+void SGSingInstrumentsShown(BOOL shown);
 // The loudness (RMS) of the vocals and of the rest of the song as heard, per tenth of a second, for the `count`
 // tenths up to what plays now, oldest first; NO, and nothing written, unless Sing is turning the vocals down now.
 // Reading them says a page shows them: with everything as sung and nothing on the stage, Sing separates only while
@@ -245,6 +252,10 @@ double SGSingMashupOverNear(NSString *uri);
 void SGSingMashupClips(NSArray<NSString *> *uris);
 BOOL SGSingMashupCanCross(void);
 double SGSingMashupNear(void);   // how near it is to that, 0 to 1
+// What keeps it from going over, or from telling the four parts apart, in a few words: the models on their way, the heat. nil for nothing.
+NSString *SGSingMashupNote(void);
+// How it does, in numbers and where each model runs, for a screenshot to tell.
+NSString *SGSingMashupReport(void);
 // The song to go over to by itself, by its URI; nil for the queue's next.
 void SGSingMashupPick(NSString *uri);
 NSString *SGSingMashupPicked(void);

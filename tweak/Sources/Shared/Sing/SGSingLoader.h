@@ -56,6 +56,8 @@ SGSingFastState SGSingLoaderPartsFastState(void);
 void SGSingLoaderTick(void);
 // A Neural Engine copy failed a window (SGSingSeparatorStats): it goes, and the CPU's comes in.
 void SGSingLoaderFastFailed(void);
+// The drums' and the bass's Neural Engine copy failed a window: SGSingLoaderFastFailed is for that too.
+BOOL SGSingLoaderPartsLost(void);
 // The user asks again for what failed or was left out.
 void SGSingLoaderRetry(void);
 // Compiles the Neural Engine copy of `url` ahead of the mic, with nothing else loading and the memory for it,

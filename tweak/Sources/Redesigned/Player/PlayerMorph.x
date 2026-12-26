@@ -804,7 +804,7 @@ static CGRect coverTarget(UIView *overlay) {
                 self->_cover.layer.cornerRadius = lerp(barRadius, targetRadius, t) / coverAvgScale;
                 self->_cover.layer.cornerCurve = round ? kCACornerCurveCircular : kCACornerCurveContinuous;
                 // When lyrics are open, the 72pt thumbnail stays visible even over animated artwork unless controls auto-hid it.
-                BOOL hidesAtTop = lyricsOpen ? !SGRPlayerLyricsThumbShown() : SGRPlayerMotionShowing();
+                BOOL hidesAtTop = lyricsOpen ? !SGRPlayerLyricsThumbShown() : SGRPlayerCoverReplaced();
                 self->_cover.alpha = hidesAtTop ? 1 - ramp(0.6, 1, t) : 1;
             }
         }

@@ -454,7 +454,7 @@ static BOOL shown(void);
 
 // A hold on next: the ring fills; full, the way over is asked for as soon as there is enough of the song ahead; and it is on its way.
 typedef NS_ENUM(NSInteger, Force) { ForceNone, ForceFills, ForceWaits, ForceSent };
-static const NSTimeInterval kFills = 0.7, kForceMost = 120;
+static const NSTimeInterval kFills = 0.7, kForceMost = 14;
 
 @implementation SGRStemDeck {
     UIView *_drop;                      // the two discs and what is between them, masked to their outline
@@ -467,7 +467,7 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 120;
     NSInteger _heldSong;                // 0 the first, 1 the second, -1 for none
     NSArray<SGRStemPart *> *_parts;     // in SGSingMixPart's order
     SGRStemNames *_names[2];
-    UILabel *_title, *_artist;
+    UILabel *_title, *_artist, *_note;  // _note: what the models still keep it from, for as long as they do
     SGRGlyphButton *_middle, *_fold, *_add, *_share, *_queue, *_previous, *_play, *_next, *_more;
     UIButton *_type;
     SGRStemBar *_bar;
@@ -565,7 +565,12 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 120;
     _artist = [UILabel new];
     _artist.font = SGRFont(UIFontTextStyleSubheadline, UIFontWeightRegular, UIContentSizeCategoryExtraExtraLarge);
     _artist.textColor = SGRSecondary();
-    for (UILabel *label in @[_title, _artist]) {
+    _note = [UILabel new];
+    _note.font = SGRFont(UIFontTextStyleCaption1, UIFontWeightMedium, UIContentSizeCategoryLarge);
+    _note.textColor = SGRSecondary();
+    _note.adjustsFontSizeToFitWidth = YES;
+    _note.minimumScaleFactor = 0.7;
+    for (UILabel *label in @[_title, _artist, _note]) {
         label.textAlignment = NSTextAlignmentCenter;
         [self addSubview:label];
     }
@@ -690,8 +695,15 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 120;
     [self showLoad];
     // Spotify adds views of its own with a song, a while after it began (Switch to video): faded as the rest, looked for once a second.
     if (++_looks % 10 == 0 && self.superview && shown()) SGRPlayerStemsFade(YES);
+    if (_looks % 10 == 1) [self showNote];
     [self showRims];
     if (!state.isPaused) [self pulse];
+}
+
+- (void)showNote {
+    NSString *note = _two || _open || _bare ? nil : SGSingMashupNote();
+    if (note == _note.text || [note isEqualToString:_note.text]) return;
+    _note.text = note;
 }
 
 // The light behind the discs swells on each beat and sinks until the next: one animation a beat, which the render server plays.
@@ -747,6 +759,7 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 120;
     _drop.layer.mask.frame = _drop.bounds;
     _title.frame = CGRectMake(left + margin, nameTop, width - 2 * margin, titleHeight);
     _artist.frame = CGRectMake(left + margin, nameTop + titleHeight + 2, width - 2 * margin, artistHeight);
+    _note.frame = CGRectMake(left + margin, CGRectGetMaxY(_artist.frame) + 1, width - 2 * margin, ceil(_note.font.lineHeight));
 
     NSArray<UIView *> *row = @[_fold, _type, _add, _share, _queue];
     CGFloat step = MIN(62, (width - 2 * margin) / row.count), first = size.width / 2 - step * (row.count - 1) / 2;
@@ -1189,7 +1202,12 @@ static id<SPTPlayer> player(void) {
     if (_force == ForceWaits && _phase == SGSingStemAlone && near < 0 && SGSingMashupCanCross()) {
         [self force:ForceSent];
         SGSingMashupGo(nil, _forcedAs);
-    } else if (_force == ForceSent ? since > 1.5 && _phase != SGSingStemCrossing : since > kForceMost || _phase != SGSingStemAlone) {
+    } else if (_force == ForceWaits && _phase == SGSingStemAlone && since > kForceMost) {
+        // Asked for, it goes there: with this one's own sound for the way, or as a tap does.
+        SGLog(@"stems: next was held for %.0f s with no music of the next song to go over with (%.0f%% of it)", since, near * 100);
+        [self force:ForceSent];
+        SGSingMashupGo(nil, SGSingMashupCanCross() ? _forcedAs : SGSingLeaveNow);
+    } else if (_force == ForceSent ? since > 1.5 && _phase != SGSingStemCrossing : _phase != SGSingStemAlone) {
         [self force:ForceNone];
     }
 }
@@ -1379,6 +1397,13 @@ static NSString *factsText(NSString *uri) {
         UIAction *told = [UIAction actionWithTitle:facts image:[UIImage systemImageNamed:@"metronome"] identifier:nil handler:^(UIAction *action) {}];
         told.attributes = UIMenuElementAttributesDisabled;
         [items addObject:[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[told]]];
+    }
+    NSArray<NSString *> *report = [SGSingMashupReport() componentsSeparatedByString:@"\n"];
+    if (report) {
+        UIAction *does = [UIAction actionWithTitle:report.firstObject image:[UIImage systemImageNamed:@"waveform.path.ecg"] identifier:nil handler:^(UIAction *action) {}];
+        does.subtitle = report.count > 1 ? [[report subarrayWithRange:NSMakeRange(1, report.count - 1)] componentsJoinedByString:@"\n"] : nil;
+        does.attributes = UIMenuElementAttributesDisabled;
+        [items addObject:[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[does]]];
     }
     return items;
 }

@@ -22,6 +22,12 @@ jobs:
 
       - uses: levibostian/action-hide-sensitive-inputs@39cfbde19b3251728d2357dd0648172d1202c1ee # v1
 
+      - name: A shader pack needs Clover
+        if: inputs.shader_pack_url != '' && !inputs.clover
+        run: |
+          echo "::error::You gave a link to a shader pack, but Build in Clover is not ticked. Tick it, or leave the link out."
+          exit 1
+
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
           xcode-version: latest-stable

@@ -62,6 +62,8 @@ UIViewController *SGLicensesPage(void) {
                                      @"https://huggingface.co/HiDolen/Mini-BS-RoFormer-18M");
     // Inside the app's bundle where the build made it (scripts/beat-model.py).
     SGModRow *beat = SGLinkRow(@"The stem mode's beat model", @"Beat This! · MIT License", @"https://github.com/CPJKU/beat_this");
+    // SGSingStretch.m is ported from its TimeStretcher.swift, and SGSingBed.m follows its transitions.
+    SGModRow *stretch = SGLinkRow(@"The stem mode's stretcher and transitions", @"Passable · MIT License", @"https://github.com/nikolaus018/passable");
     SGModRow *stemsVoice = SGLinkRow(@"Karaoke's instruments model", @"SCNet · MIT License", @"https://github.com/starrytong/SCNet");
     SGModRow *match = SGLinkRow(@"Vitrine DJ's match file", @"Embeat Track2Vec · MIT License", @"https://github.com/gdstudio-org/Embeat");
     SGModRow *cmu = SGLinkRow(@"CMU Pronouncing Dictionary", @"Highlight rhymes · BSD License", @"https://github.com/cmusphinx/cmudict");
@@ -99,6 +101,9 @@ UIViewController *SGLicensesPage(void) {
                                       @"Core ML export: Vitrine, with 8-bit weights, from the ONNX export in https://github.com/mosynthkey/beat_this_cpp "
                                       @"(MIT, Copyright (c) 2025 Masaki Ono / Melissa Audio).\n\n"
                                       @"Copyright (c) 2024 Institute of Computational Perception, JKU Linz, Austria\n\n" stringByAppendingString:kMIT]),
+        SGNotedSection(nil, @[stretch], [@"Passable by Nikolaus Marek. The time stretcher is its TimeStretcher.swift in Objective-C, and the way from one "
+                                         @"song into the next follows its transitions.\n\n"
+                                         @"Copyright (c) 2026 Nikolaus Marek\n\n" stringByAppendingString:kMIT]),
         SGNotedSection(nil, @[match], [@"Track2Vec by GD Studio, https://huggingface.co/GD-Studio/embeat-track2vec, whose README puts the code and the "
                                        @"weights under the MIT License.\n"
                                        @"The two files Vitrine DJ downloads: Vitrine, from its song vectors, rounded and packed.\n\n"

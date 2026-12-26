@@ -68,6 +68,8 @@
 #import "Core/SGCore.h"
 #import "Shared/HeadGestures/HeadGestures.h"
 #import "Shared/Lyrics/Lyrics.h"
+#import "Shared/Player/EpisodeStep.h"
+#import "Shared/Player/EpisodeStep.h"
 #import "Shared/Player/PlayerState.h"
 #import "Shared/Player/SpeedPitch.h"
 #import "Sing.h"
@@ -245,14 +247,18 @@ static NSString *const kElsewhere = @"Spotify plays, but this iPhone has not pla
                                     @"what this iPhone plays itself. It starts once the song plays here.";
 static NSString *const kNotASong = @"Karaoke works on songs, and what plays now is not one, so it plays as it is.";
 static BOOL sg_elsewhere;         // Spotify plays and its music output has not rendered for 3 s (tick)
-static BOOL readRefusal(void) {
-    NSString *refused = nil;
+static BOOL overAirPlay(void) {
     for (AVAudioSessionPortDescription *port in AVAudioSession.sharedInstance.currentRoute.outputs) {
-        if ([port.portType isEqualToString:AVAudioSessionPortAirPlay]) refused = kOverAirPlay;
+        if ([port.portType isEqualToString:AVAudioSessionPortAirPlay]) return YES;
     }
-    if (!refused && sg_elsewhere) refused = kElsewhere;
+    return NO;
+}
+static BOOL playsASong(void) {
     NSString *uri = SGURIString(SGPlayerState().track.URI);
-    if (!refused && uri && ![uri hasPrefix:@"spotify:track:"] && ![uri hasPrefix:@"spotify:local:"]) refused = kNotASong;
+    return !uri || [uri hasPrefix:@"spotify:track:"] || [uri hasPrefix:@"spotify:local:"];
+}
+static BOOL readRefusal(void) {
+    NSString *refused = overAirPlay() ? kOverAirPlay : sg_elsewhere ? kElsewhere : playsASong() ? nil : kNotASong;
     if (refused == sg_refused || [refused isEqualToString:sg_refused]) return NO;
     sg_refused = refused;
     SGLog(@"sing: %@", refused ?: @"runs again: what plays is a song, on this iPhone, not over AirPlay");
@@ -357,6 +363,14 @@ static void apply(void);
 static void partsOut(NSString *why) {
     sg_partsOut = YES;
     sg_partsOuts++;
+    // The stem mode is its four parts: they are tried again in a while, not with the next song alone.
+    if (SGSingMashupNow() != SGSingMashupOff) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 45 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+            if (!sg_partsOut || SGSingMashupNow() == SGSingMashupOff) return;
+            sg_partsOut = NO;
+            if (SGSingRuns()) apply();
+        });
+    }
     SGLog(@"sing: %@, so the drums and the bass are not told apart %@; the vocals go on", why, sg_partsOuts > 1 ? @"until Runs on or Feature Beta is switched" : @"until the next song");
     wantModel();   // in the background too, where nothing would load
     apply();
@@ -616,7 +630,7 @@ static void applyHold(SGSingEngine *engine) {
     // The CPU's copy may do while the other loads, if it has shown that it keeps up.
     SGSingEngineStats stats = SGSingEngineReadStats(engine);
     BOOL quick = SGSingLoaderFastState() != SGSingFastLoading || (stats.windows > 2 && stats.averageMS < 1100);
-    SGSingMashupMayHold(quick);
+    SGSingMashupMayHold(quick && SGSingLoaderCurrentState() == SGSingLoaderReady && SGSingEngineSeparating(engine));
     SGSingEngineSetHold(engine, mixed && quick);
 }
 
@@ -834,6 +848,12 @@ static void updateRest(void) {
     if (restful() != sg_resting) apply();
 }
 
+// The panel with the instruments' levels, on screen or gone. Both models run for as long as Instruments is chosen, so there is nothing to
+// start for it; what it shows is read as it is.
+void SGSingInstrumentsShown(__unused BOOL shown) {
+    updateRest();
+}
+
 void SGStageShown(BOOL shown) {
     sg_stagesShown += shown ? 1 : -1;
     updateRest();
@@ -1014,6 +1034,19 @@ NSString *SGSingMissing(void) {
     return nil;
 }
 
+static SGSingState stateNow(void);
+static NSString *textOf(SGSingState state);
+
+// Not sg_refused, which is read only while Karaoke or the stage is on, and not sg_elsewhere, which only the watch keeps true.
+NSString *SGSingRefusedText(void) {
+    if (SGSingMissing()) return textOf(stateNow());
+    return overAirPlay() ? SGL(@"Off over AirPlay") : SGPlaysElsewhere() ? SGL(@"Not on this iPhone") : playsASong() ? nil : SGL(@"Songs only");
+}
+
+BOOL SGSingMenuOffered(void) {
+    return !SGSingRefusedText();
+}
+
 // What the engine is doing, for Karaoke, the stage or both.
 static SGSingState stateNow(void) {
     if (!SGSingOSSupported()) return SGSingStateUnavailable;
@@ -1116,6 +1149,10 @@ static NSString *runsOnNote(void) {
 
 NSString *SGSingStatusText(void) {
     return textOf(SGSingCurrentState());
+}
+
+NSString *SGSingShortStatusText(void) {
+    return SGSingCurrentState() == SGSingStateSinging ? SGL(@"On") : SGSingStatusText();
 }
 
 NSString *SGStageStatusText(void) {
@@ -1562,7 +1599,7 @@ static void tick(void) {
     if (state == SGSingStateSinging) sg_sangThisTrack = YES;
     // A Neural Engine copy that failed a window (Core ML's error) goes. One that is only slow stays: falling behind is the
     // budget's, as on any copy.
-    if ([SGSingLoaderSeparator() stats].fastFailed) SGSingLoaderFastFailed();
+    if ([SGSingLoaderSeparator() stats].fastFailed || SGSingLoaderPartsLost()) SGSingLoaderFastFailed();
     if (SGSingRuns() && !sg_resting && !sg_stopped) SGSingLoaderTick();
     if (engine && SGSingRuns() && !sg_stopped && SGSingEngineGaveUp(engine) && partsURL() && SGSingLoaderPartsState() != SGSingLoaderIdle) {
         // Two models a window were too much: the second goes before Karaoke stops.
@@ -1709,11 +1746,36 @@ void SGSingMashupGo(id track, SGSingLeave how) {
 
 // At each tick: where the song is, for its mark and its bar.
 static void tellStems(void) {
-    if (SGSingMashupNow() == SGSingMashupOff || SGSingMashupPhase() == SGSingStemCrossing) return;
+    if (SGSingMashupNow() == SGSingMashupOff) return;
+    applyHold(atomic_load(&sg_engine));
+    if (SGSingMashupPhase() == SGSingStemCrossing) return;
     SPTPlayerState *state = SGPlayerState();
     if (!state.isPlaying || state.isPaused || atomic_load(&sg_commandAt)) return;
     SGSingMashupClock(state.position, state.duration);
 }
+
+NSString *SGSingMashupNote(void) {
+    if (SGSingMashupNow() == SGSingMashupOff) return nil;
+    SGSingEngine *engine = atomic_load(&sg_engine);
+    if (sg_hot && !SGHidden(SGKeySingIgnoreHeat)) return SGL(@"The iPhone is too hot, so the stems wait until it cools down");
+    if (sg_stopped || sg_refused || SGSingLoaderCurrentState() == SGSingLoaderFailed) return SGL(SGSingStatusText());
+    SGSingEngineStats stats = engine ? SGSingEngineReadStats(engine) : (SGSingEngineStats){0};
+    BOOL slow = SGSingLoaderFastState() == SGSingFastLoading && !(stats.windows > 2 && stats.averageMS < 1100);
+    if (SGSingLoaderCurrentState() != SGSingLoaderReady || slow) return SGL(@"Preparing the stems, which takes a minute or two after each install");
+    if (sg_partsOut || !partsURL() || (engine && SGSingEngineTellsParts(engine))) return nil;
+    return SGL(@"Drums and bass are still being prepared");
+}
+
+NSString *SGSingMashupReport(void) {
+    SGSingEngine *engine = atomic_load(&sg_engine);
+    if (!engine || SGSingMashupNow() == SGSingMashupOff) return nil;
+    SGSingEngineStats stats = SGSingEngineReadStats(engine);
+    NSString *numbers = [NSString stringWithFormat:SGL(@"%.0f s ahead · next song %.0f%% · %.0f ms a window"), fmax(0, stats.ready), fmax(0, SGSingMashupOverNear(nextTrack(SGPlayerState()))) * 100, stats.averageMS];
+    NSString *where = SGSingWhereText();
+    return where ? [NSString stringWithFormat:@"%@\n%@", numbers, where] : numbers;
+}
+
+static void readHeat(void);
 
 void SGSingMashupTurn(BOOL on) {
     // What Karaoke was before, put back as the mode goes, unless it was changed meanwhile.
@@ -1721,6 +1783,7 @@ void SGSingMashupTurn(BOOL on) {
     static float level;
     if (!on) {
         SGSingMashupStop();
+        readHeat();
         SGSingGlideOn(atomic_load(&sg_engine), NO);
         sg_picked = nil;
         if (lent && SGSingOn() && SGSingLevel() == 1) {
@@ -1739,6 +1802,7 @@ void SGSingMashupTurn(BOOL on) {
         SGSetSingLevel(1);
         SGSetSingOn(YES);
     }
+    dispatch_async(dispatch_get_main_queue(), ^{ readHeat(); });   // which has another limit there
     SGSingGlideOn(atomic_load(&sg_engine), YES);
     SGSingMashupStart(atomic_load(&sg_engine), SGURIString(SGPlayerState().track.URI));
     apply();
@@ -1755,7 +1819,9 @@ static void readHeat(void) {
     // A cooler iPhone runs the model faster.
     if (cooler) retry([NSString stringWithFormat:@"the iPhone is cooler (%s)", SGSingThermalName()], NO);
     if (cooler) prepareAhead();
-    BOOL hot = thermal >= NSProcessInfoThermalStateSerious;
+    // The stem mode goes on at Serious, which charging alone brings: iOS slows the Neural Engine down by itself, and without the model
+    // no song goes over into the next.
+    BOOL hot = thermal >= (SGSingMashupNow() != SGSingMashupOff ? NSProcessInfoThermalStateCritical : NSProcessInfoThermalStateSerious);
     if (hot == sg_hot) return;
     sg_hot = hot;
     SGLog(@"sing: the iPhone is %@ (thermal state %s)%@", hot ? @"hot" : @"cool again", SGSingThermalName(),
@@ -1920,6 +1986,13 @@ static void readHeat(void) {
             forget(@"iOS warned that memory is low", YES);
             if (SGHidden(SGKeySingIgnoreMemory)) {
                 SGLog(@"sing: iOS warned that memory is low; the model is kept (Ignore memory warnings)");
+                return;
+            }
+            // The stem mode's songs to come are let go of first: they are fetched again, and the four parts go on.
+            static CFAbsoluteTime shed;
+            if (CFAbsoluteTimeGetCurrent() - shed > 20 && SGSingMashupShed()) {
+                shed = CFAbsoluteTimeGetCurrent();
+                SGLog(@"sing: iOS warned that memory is low: the stem mode lets go of the songs after the next");
                 return;
             }
             if (SGSingRuns() && partsURL() && SGSingLoaderPartsState() != SGSingLoaderIdle) {
