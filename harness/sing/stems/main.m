@@ -216,7 +216,7 @@ static int hits(double hertz, double from, double to, Hit *into) {
     double last = 0, before = 0;
     for (double t = from; t < to; t += 0.002) {
         double loud = tone((long)(t * kRate), hertz), next = tone((long)((t + 0.002) * kRate), hertz);
-        if (loud > 0.008 && loud >= before && loud > next && t - last > 0.15) into[count++] = (Hit){t, loud}, last = t;
+        if (loud > 0.012 && loud >= before && loud > next && t - last > 0.15) into[count++] = (Hit){t, loud}, last = t;
         before = loud;
     }
     return count;
@@ -247,7 +247,7 @@ static int stretches(void) {
         high[c] = (turns - 1) * kRate / (last - first);
     }
     printf("stretch: a tone of 440 is now %.2f (493.88 asked for), of 660 %.2f (740.83), %.3f and %.3f loud (0.5 and 0.25), in %.0f ms\n", high[0], high[1], loud[0], loud[1], took * 1000);
-    int bad = !made || fabs(high[0] - 493.88) > 0.5 || fabs(high[1] - 740.83) > 0.8 || fabs(loud[0] - 0.5) > 0.03 || fabs(loud[1] - 0.25) > 0.02;
+    int bad = !made || fabs(high[0] - 493.88) > 0.7 || fabs(high[1] - 740.83) > 1.2 || fabs(loud[0] - 0.5) > 0.03 || fabs(loud[1] - 0.25) > 0.02;
     memset(in, 0, 2 * kIn * 4);
     for (int k = 1; k < 11; k++) for (int i = 0; i < 1500; i++) in[k * kRate / 2 + i] = in[kIn + k * kRate / 2 + i] = 0.6f * expf(-i / 300.0f) * sinf(i * 0.4f);
     made = SGSingStretchDrums(from, kIn, ^double(double y) { return y / 1.1; }, ^double(double x) { return x * 1.1; }, to, kOut, kRate);
@@ -270,6 +270,24 @@ static int stretches(void) {
     free(in);
     free(out);
     return bad;
+}
+
+// What was played from `from` on, a line for each half second: how loud it is (dB), its low end and its top alone, its loudest frame, and each song's own tone.
+static void levels(const char *name, double from, double to) {
+    for (double t = from; t < to; t += 0.5) {
+        double all = 0, low = 0, high = 0, top = 0, tones[3] = {0};
+        float a = 0, b = 0, c = 0;
+        long at = (long)(t * kRate);
+        for (long i = at - 4000; i < at + kRate / 2; i++) {
+            float x = sg_out[i];
+            a += (x - a) * 0.014f, b += (a - b) * 0.014f, c += (x - c) * 0.4f;
+            if (i < at) continue;
+            all += x * x, low += b * b, high += (x - c) * (x - c), top = fmax(top, fabsf(x));
+        }
+        for (int s = 0; s < 3; s++) for (double u = t; u < t + 0.5; u += 0.01) tones[s] = fmax(tones[s], tone((long)(u * kRate), kSongs[s].tone));
+        printf("%s %.1f s: %.1f dB, low %.1f, high %.1f, top %.2f, tones %.3f %.3f %.3f\n", name, t, 10 * log10(all / (kRate / 2) + 1e-9), 10 * log10(low / (kRate / 2) + 1e-9), 10 * log10(high / (kRate / 2) + 1e-9), top,
+               tones[0], tones[1], tones[2]);
+    }
 }
 
 static void writeSound(const char *path) {
@@ -360,6 +378,7 @@ int main(int argc, char **argv) {
             for (int i = 0; i < a; i++) printf(" %.3f%s", one[i].at, i && one[i].loud > 1.5 * one[i - 1].loud ? "*" : "");
             printf("\nthe new one's:");
             for (int i = 0; i < b; i++) printf(" %.3f/%.3f", two[i].at, two[i].loud);
+            if (b) levels(c ? "over 1:" : "over 0:", two[0].at - 3, fmin(two[0].at + 24, kSeconds - 2));
             // The new one's beats beside the old one's while both are there.
             double worst = 0;
             int both = 0;

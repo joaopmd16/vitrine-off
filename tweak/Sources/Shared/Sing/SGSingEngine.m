@@ -637,7 +637,7 @@ static float addBase(SGSingEngine *engine, bool sounds, const float parts[kSGSin
         heard = fmaxf(heard, engine->baseAmount * fmaxf(engine->partAmount[kSGSingMashRest], engine->partAmount[kSGSingMashDrums]));
         engine->loopAt += step;
     }
-    storeFloat(&engine->loopPlace, (float)(engine->loopAt / length));
+    storeFloat(&engine->loopPlace, atomic_load_explicit(&engine->loopOver, memory_order_relaxed) ? 1 : (float)(engine->loopAt / length));
     return heard > 0.05f ? base->headroom : 0;
 }
 
@@ -1672,7 +1672,7 @@ void SGSingEngineMashFrom(SGSingEngine *engine, uint64_t position) {
 }
 
 void SGSingEngineSetBase(SGSingEngine *engine, const SGSingBase *base) {
-    if (base && base->repeats) atomic_store(&engine->loopOver, false), atomic_store(&engine->loopMute, false);
+    if (base && (base->repeats || base->baked)) atomic_store(&engine->loopOver, false), atomic_store(&engine->loopMute, false);
     atomic_store(&engine->baseWanted, base);
 }
 

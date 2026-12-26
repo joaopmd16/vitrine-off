@@ -42,7 +42,8 @@ static const double kRushed = 12;                           // seconds the two s
 static const double kFullAhead = 7;                         // and what a stretch leaves time for
 static const double kFills = 0.42;                          // how fast that fills at the least, a second of it in a second (Spotify decodes no faster)
 static const double kMixLead = 15;                          // held ahead while two songs play: the beat is told near what plays
-static const double kLeastShared = 5;                       // left of the old song as it is left
+static const double kLeastShared = 3.5;                     // left of the old song as it is left, in whole bars
+static const double kComes = 10;                            // and past its end the next song's music is waited for, where it is on its way
 static const double kStep = 0.04, kMostSlide = 0.1;         // of the tempo: a step of the way to the next song's, and the most that is slid over
 static const double kHeardKnown = 3;                         // enough of a song whose clip was heard already
 enum { kSongsKept = 3000, kPairsKept = 300, kMisses = 3 };
@@ -107,6 +108,7 @@ static double sg_loudOf;             // of the tail's instruments
 static float sg_tailNotes[12];
 static BOOL sg_hand;                 // sg_byHand, here
 static SGSingLeave sg_how;           // what asked for the way to the next song
+static BOOL sg_sought;                // since the last look at the time
 static BOOL sg_asked;                // the next song was asked for already, for this one's mark
 // Spotify's clock against the engine's: seconds into the song at a position are position / rate + offset, in this generation.
 static struct { BOOL known; unsigned generation; double offset, duration; } sg_clock;
@@ -1304,7 +1306,9 @@ static void keepTime(SGSingEnginePlace at) {
         static NSInteger before = -1;
         BOOL comes = before == kNoMix && how != kNoMix;
         before = how;
-        if (heard < sg_begins - 1 || heard > secondsAt(plan.end) + (sg_auto ? 12 : 3) || (comes && !sg_auto)) {
+        BOOL past = heard > secondsAt(plan.end) + kComes + 3 || (sg_sought && heard > secondsAt(plan.end) - 5);
+        sg_sought = NO;
+        if (heard < sg_begins - 1 || past || (comes && !sg_auto)) {
             if (sg_auto && sg_now == SGSingStemAlone) alone();
             sg_auto = NO;
             sg_begins = fmax(0, heard < 5 ? 0 : heard);
@@ -1356,8 +1360,9 @@ static void keepTime(SGSingEnginePlace at) {
             may = NO;
         }
         // The next song asked for ahead of where the two part. With none of its music to be had it is that song itself that comes in at the
-        // mark; while its music is still on its way that is waited for, as long as there is time.
-        double late = plan.end - (kGetsReady + 3) * sg_rate, asks = sg_auto ? sg_autoEnd - kGetsReady * sg_rate : SGSingMashupOverNear(sg_likeliest) < 0 ? fmin(plan.mark - kGetsReady * sg_rate, late) : late;
+        // mark; while its music is on its way that is waited for, to the end and a little past it.
+        double near = SGSingMashupOverNear(sg_likeliest), until = kStretch[how].length > 0 ? plan.end + (near >= 0.1 ? kComes : 0) * sg_rate : plan.end - (kGetsReady + 3) * sg_rate;
+        double asks = sg_auto ? sg_autoEnd - kGetsReady * sg_rate : near < 0 ? fmin(plan.mark - kGetsReady * sg_rate, plan.end - (kGetsReady + 3) * sg_rate) : until;
         const char *why = NULL;
         if (may && !rush && atomic_load(&sg_canCross) && now > asks) {
             sg_asked = YES;
@@ -1365,7 +1370,7 @@ static void keepTime(SGSingEnginePlace at) {
             onMain(^{ SGSingMashupGo(nil, SGSingLeaveAuto); });
         } else if (sg_auto && !sg_asked && now > sg_autoEnd + barOf) {
             why = "too little of its voice is separated";
-        } else if (plan.marks && !sg_auto && !sg_asked && !sg_under && sg_now == SGSingStemAlone && kStretch[how].length > 0 && now > plan.end) {
+        } else if (plan.marks && !sg_auto && !sg_asked && !sg_under && sg_now == SGSingStemAlone && kStretch[how].length > 0 && now > until) {
             // Whatever kept the two from going together, the bar's end is the next song's.
             why = !sg_song.known ? "no beat is heard" : !blends() ? "none of the next song's music is in hand" : "too little is separated ahead";
         }
@@ -1411,6 +1416,7 @@ static void tick(void) {
         if (sg_now != SGSingStemAlone || sg_auto) alone();
         begin(at.generation, MAX(at.base, MIN(at.played, at.ready)));
         sg_asked = NO;
+        sg_sought = YES;
         sg_moved = CFAbsoluteTimeGetCurrent();
     }
     take(at);
@@ -1434,11 +1440,11 @@ static void tick(void) {
     // Ready to go over: a beat, the clock, and enough of the song ahead to play on with. With the next one's music under it that is no
     // more than its voice for the while until that song is asked for.
     BOOL here = sg_song.known && sg_clock.known && sg_clock.generation == at.generation;
-    double least = sg_auto ? 0.8 : kLeastAhead, ahead = at.ready > at.played ? (at.ready - at.played) / sg_rate : 0;
+    double least = sg_auto ? 0.8 : fmax(kLeastAhead, kLeastShared + 0.3 + 4 * sg_song.period / sg_rate), ahead = at.ready > at.played ? (at.ready - at.played) / sg_rate : 0;
     SGSingEngineSetAsideAhead(sg_engine, (sg_under && !sg_auto) || (sg_now == SGSingStemAlone && !clipOf(sg_likeliest).heard) ? 2 : kLeastAhead + 1);
     BOOL can = here && (sg_now == SGSingStemAlone ? !sg_auto : sg_now == SGSingStemOver && sg_auto) && ahead > least;
     atomic_store(&sg_canCross, can);
-    atomic_store(&sg_near, can ? 1 : (float)fmin(ahead / kLeastAhead, sg_song.known ? 0.98 : 0.9));
+    atomic_store(&sg_near, can ? 1 : (float)fmin(ahead / least, sg_song.known ? 0.98 : 0.9));
     keepTime(at);
     // With the models still on their way nothing is told apart for a while: the song plays, and the rest comes when they do.
     say(sg_song.known ? 1 : fmin(0.99, sg_song.heard / (kHeardIn * sg_rate)), NO);
