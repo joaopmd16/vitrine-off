@@ -4,15 +4,18 @@ permissions:
   contents: read
 jobs:
   syntax:
-    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix: {os: [macos-15, macos-15-intel]}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 16ea434acbd4361f14f3725653ebdfe1b010f88c, persist-credentials: false, path: src}
+        with: {ref: 6c5384ca8030162a7cfb902f92d331687b253b58, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
-          ls -d /Applications/Xcode_*; sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version
+          ls -d /Applications/Xcode_*; sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"; xcodebuild -version
           mkdir -p theos-headers/CydiaSubstrate; printf '#import <objc/runtime.h>\n#include <stdbool.h>\nvoid MSHookMessageEx(Class c, SEL s, IMP i, IMP *r);\nvoid MSHookFunction(void *a, void *b, void **c);\n' > theos-headers/CydiaSubstrate/CydiaSubstrate.h; cp theos-headers/CydiaSubstrate/CydiaSubstrate.h theos-headers/substrate.h
           cd src/tweak
           export SDK=$(xcrun --sdk iphoneos --show-sdk-path)
@@ -29,12 +32,12 @@ jobs:
   stems:
     strategy:
       fail-fast: false
-      matrix: {os: [macos-14, macos-15, macos-26]}
+      matrix: {os: [macos-15-intel, macos-15, macos-26]}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 16ea434acbd4361f14f3725653ebdfe1b010f88c, persist-credentials: false, path: src}
+        with: {ref: 6c5384ca8030162a7cfb902f92d331687b253b58, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
