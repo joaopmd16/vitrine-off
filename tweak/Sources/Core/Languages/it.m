@@ -1,6 +1,12 @@
 // Italian: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_it[] = {
+    "The iPhone is too hot, so the stems wait until it cools down", "L'iPhone è troppo caldo, gli stem aspettano che si raffreddi",
+    "Preparing the stems, which takes a minute or two after each install", "Preparazione degli stem, un minuto o due dopo ogni installazione",
+    "Drums and bass are still being prepared", "Batteria e basso sono ancora in preparazione",
+    "%.0f s ahead · next song %.0f%% · %.0f ms a window", "%.0f s in anticipo · brano successivo %.0f%% · %.0f ms per finestra",
+    "The stem mode's stretcher and transitions", "L'allungamento e le transizioni della modalità stem",
+    "Passable · MIT License", "Passable · Licenza MIT",
     "The stem mode's beat model", "Modello del ritmo della modalità stem",
     "Beat This! · MIT License", "Beat This! · Licenza MIT",
     "The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song.", "Il brano diventa un disco e la barra mostra dove entra il successivo. Lì i due si mescolano a tempo finché resta solo il nuovo. Il pulsante sul disco li mescola subito, e un dito su un disco fa sentire solo quel brano.",

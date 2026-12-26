@@ -252,6 +252,10 @@ double SGSingMashupOverNear(NSString *uri);
 void SGSingMashupClips(NSArray<NSString *> *uris);
 BOOL SGSingMashupCanCross(void);
 double SGSingMashupNear(void);   // how near it is to that, 0 to 1
+// What keeps it from going over, or from telling the four parts apart, in a few words: the models on their way, the heat. nil for nothing.
+NSString *SGSingMashupNote(void);
+// How it does, in numbers and where each model runs, for a screenshot to tell.
+NSString *SGSingMashupReport(void);
 // The song to go over to by itself, by its URI; nil for the queue's next.
 void SGSingMashupPick(NSString *uri);
 NSString *SGSingMashupPicked(void);

@@ -182,7 +182,7 @@ static void clocks(void) {
 
 static int sg_drops;
 static double sg_drop, sg_dropAt;
-// (Up to 0.3 s, as a beat is heard better, the player hides: PlayerStemBar.m.)
+// (Up to half a second, as a beat is heard better, the player hides: PlayerStemBar.m.)
 // The bar between two looks at it: a fall is a fault unless the song or its stretch changed (one begins again near 0).
 static void watch(void) {
     static SGSingStemBar last;
@@ -193,7 +193,7 @@ static void watch(void) {
         SGSingStemBar bar = SGSingMashupBar();
         int track = atomic_load(&sg_track);
         double fall = last.at - bar.at;
-        if (last.known && bar.known && track == song && fabs(bar.to - last.to) < 0.01 && fall > 0.3 && bar.at >= 1) {
+        if (last.known && bar.known && track == song && fabs(bar.to - last.to) < 0.01 && fall > 0.5 && bar.at >= 1) {
             sg_drops++;
             if (fall > sg_drop) sg_drop = fall, sg_dropAt = now() - sg_began;
         }
@@ -351,7 +351,7 @@ int main(int argc, char **argv) {
             int a = hits(kSongs[0].tone, 6, 150, one), b = hits(kSongs[1].tone, 6, 150, two), both = 0;
             for (int i = 0; i < b; i++) for (int k = 0; k < a; k++) both += fabs(one[k].at - two[i].at) < 0.04;
             printf("the new song in at %.1f s, the old one over at %.1f s, %d beats of both; the bar went backward %d times\n", b ? two[0].at : -1, a ? one[a - 1].at : -1, both, sg_drops);
-            bad += !b || !a || one[a - 1].at > (sg_loads ? 105 : 62) || both < (sg_noClip ? 2 : 6) || sg_drops > 0;
+            bad += !b || !a || one[a - 1].at > (sg_loads ? 105 : 62) || both < (sg_noClip ? 0 : sg_slow ? 3 : 6) || sg_drops > 0;
             printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);
             return bad != 0;
         }

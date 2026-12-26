@@ -1,6 +1,12 @@
 // Korean: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_ko[] = {
+    "The iPhone is too hot, so the stems wait until it cools down", "iPhone이 너무 뜨거워 식을 때까지 스템이 기다립니다",
+    "Preparing the stems, which takes a minute or two after each install", "스템을 준비하는 중입니다. 설치할 때마다 1~2분이 걸립니다",
+    "Drums and bass are still being prepared", "드럼과 베이스를 아직 준비하는 중입니다",
+    "%.0f s ahead · next song %.0f%% · %.0f ms a window", "%.0f초 앞 · 다음 곡 %.0f%% · 창당 %.0fms",
+    "The stem mode's stretcher and transitions", "스템 모드의 타임 스트레치와 전환",
+    "Passable · MIT License", "Passable · MIT 라이선스",
     "The stem mode's beat model", "스템 모드의 비트 모델",
     "Beat This! · MIT License", "Beat This! · MIT 라이선스",
     "The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song.", "노래가 디스크가 되고 막대에 다음 노래가 들어오는 지점이 표시됩니다. 그 지점에서 두 곡이 박자에 맞춰 섞이고 마지막에는 새 노래만 남습니다. 디스크의 버튼을 누르면 바로 섞이고, 디스크에 손가락을 대고 있으면 그 노래만 재생됩니다.",

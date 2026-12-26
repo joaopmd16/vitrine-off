@@ -1,6 +1,12 @@
 // Dutch: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_nl[] = {
+    "The iPhone is too hot, so the stems wait until it cools down", "De iPhone is te warm, dus de stems wachten tot hij afkoelt",
+    "Preparing the stems, which takes a minute or two after each install", "De stems worden voorbereid, wat na elke installatie een minuut of twee duurt",
+    "Drums and bass are still being prepared", "Drums en bas worden nog voorbereid",
+    "%.0f s ahead · next song %.0f%% · %.0f ms a window", "%.0f s vooruit · volgend nummer %.0f%% · %.0f ms per venster",
+    "The stem mode's stretcher and transitions", "De tijdrekker en overgangen van de stem-modus",
+    "Passable · MIT License", "Passable · MIT-licentie",
     "The stem mode's beat model", "Beatmodel van de stemmodus",
     "Beat This! · MIT License", "Beat This! · MIT-licentie",
     "The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song.", "Het nummer wordt een schijf en de balk toont waar het volgende invalt. Daar worden de twee op de maat gemixt tot alleen het nieuwe over is. De knop op de schijf mixt ze meteen, en een vinger op een schijf speelt alleen dat nummer.",

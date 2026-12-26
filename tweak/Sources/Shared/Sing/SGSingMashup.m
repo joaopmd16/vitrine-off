@@ -135,6 +135,7 @@ static NSMutableDictionary<NSString *, id> *clips(void) {
 }
 static NSArray<NSString *> *sg_likely;                  // main's
 static BOOL sg_fetches;                                 // main's
+static BOOL sg_frugal;                                  // main's: memory ran low, so only the next song's is kept, until the stem mode ends
 static NSString *sg_under;                              // asked for, here; nil for none
 static NSString *sg_likeliest;                          // here
 static SGSingLoop *sg_underLoop;                        // made for the tempo of the song that plays, of sg_underOf
@@ -720,6 +721,9 @@ static SGSingLoop *restOfSong(SGSingEnginePlace at, SGSingLeave how, double *joi
     loop->base.period = sg_song.period;
     loop->base.beat = begins;
     loop->base.generation = at.generation;
+    // Round again it goes from the first bar that is there from its beginning on, eight at the most.
+    double whole = (double)frames - bar * ceil(fmax(0, (double)have - begins) / bar - 0.001);
+    loop->base.again = whole >= bar ? fmin(whole, 8 * bar) : 0;
     double mark = how == SGSingLeaveAuto ? fmin(plan.mark, end - 4 * bar) : 0;
     *joins = sg_joins = fmax(0, (mark - begins) / (double)frames);
     sg_tail.from = secondsAt(begins) - sg_begins;
@@ -832,6 +836,7 @@ static void meet(void) {
         loop->base.beats = beats;
         loop->base.period = period;
         loop->base.headroom = tail->base.headroom;
+        loop->base.again = tail->base.again * (double)frames / (double)tail->base.frames;
         loop->base.gain = 1 + (gain - 1) * i / (between + 1);
         if (ends) {
             loop->base.beat = sg_song.beat;
@@ -1528,7 +1533,7 @@ void SGSingMashupStop(void) {
     sg_solo = 0;
     sg_base = nil;
     sg_likely = nil;
-    sg_fetches = NO;
+    sg_fetches = sg_frugal = NO;
     atomic_store(&sg_rush, false);
     @synchronized (clips()) {
         [clips() removeAllObjects];
@@ -1674,11 +1679,27 @@ static void fetchNext(void) {
 }
 
 void SGSingMashupClips(NSArray<NSString *> *uris) {
+    if (sg_frugal && uris.count > 1) uris = @[uris.firstObject];
     if (sg_state == SGSingMashupOff || [uris isEqualToArray:sg_likely]) return;
     sg_likely = [uris copy];
     NSString *first = uris.firstObject;
     dispatch_async(sg_queue, ^{ sg_likeliest = first; });
     fetchNext();
+}
+
+BOOL SGSingMashupShed(void) {
+    if (sg_state == SGSingMashupOff || sg_frugal) return NO;
+    sg_frugal = YES;
+    BOOL any = NO;
+    @synchronized (clips()) {
+        for (NSString *kept in clips().allKeys) {
+            if ([kept isEqualToString:sg_likely.firstObject] || [kept isEqualToString:sg_base] || clips()[kept] == NSNull.null) continue;
+            [clips() removeObjectForKey:kept];
+            any = YES;
+        }
+    }
+    if (sg_likely.count > 1) sg_likely = @[sg_likely.firstObject];
+    return any;
 }
 
 double SGSingMashupOverNear(NSString *uri) {

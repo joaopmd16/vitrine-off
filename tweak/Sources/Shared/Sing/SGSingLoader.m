@@ -408,6 +408,10 @@ void SGSingLoaderWant(NSURL *url, NSURL *parts, SGSingRunsOn runsOn) {
     advance();
 }
 
+BOOL SGSingLoaderPartsLost(void) {
+    return sg_parts.fast == SGSingFastReady && [sg_parts.separator stats].fastFailed;
+}
+
 void SGSingLoaderFastFailed(void) {
     makeSlots();
     for (SGSingSlot *slot in @[sg_vocals, sg_parts]) {

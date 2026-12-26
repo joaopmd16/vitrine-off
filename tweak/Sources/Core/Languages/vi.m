@@ -1,6 +1,12 @@
 // Vietnamese: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_vi[] = {
+    "The iPhone is too hot, so the stems wait until it cools down", "iPhone quá nóng nên các stem chờ đến khi máy nguội",
+    "Preparing the stems, which takes a minute or two after each install", "Đang chuẩn bị các stem, mất một hai phút sau mỗi lần cài đặt",
+    "Drums and bass are still being prepared", "Trống và bass vẫn đang được chuẩn bị",
+    "%.0f s ahead · next song %.0f%% · %.0f ms a window", "Trước %.0f giây · bài tiếp theo %.0f%% · %.0f ms mỗi cửa sổ",
+    "The stem mode's stretcher and transitions", "Bộ kéo giãn và chuyển bài của chế độ stem",
+    "Passable · MIT License", "Passable · Giấy phép MIT",
     "The stem mode's beat model", "Mô hình nhịp của chế độ stem",
     "Beat This! · MIT License", "Beat This! · Giấy phép MIT",
     "The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song.", "Bài hát trở thành một đĩa, và thanh cho thấy chỗ bài tiếp theo vào. Ở đó hai bài được trộn theo nhịp cho đến khi chỉ còn bài mới. Nút trên đĩa trộn ngay, và giữ ngón tay trên một đĩa chỉ phát bài đó.",

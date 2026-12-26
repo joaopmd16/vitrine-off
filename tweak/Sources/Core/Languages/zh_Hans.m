@@ -1,6 +1,12 @@
 // Simplified Chinese: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_zh_Hans[] = {
+    "The iPhone is too hot, so the stems wait until it cools down", "iPhone 过热，音轨会等它冷却后继续",
+    "Preparing the stems, which takes a minute or two after each install", "正在准备音轨，每次安装后需要一两分钟",
+    "Drums and bass are still being prepared", "鼓和贝斯仍在准备中",
+    "%.0f s ahead · next song %.0f%% · %.0f ms a window", "提前 %.0f 秒 · 下一首 %.0f%% · 每窗口 %.0f 毫秒",
+    "The stem mode's stretcher and transitions", "音轨模式的拉伸与过渡",
+    "Passable · MIT License", "Passable · MIT 许可证",
     "The stem mode's beat model", "分轨模式的节拍模型",
     "Beat This! · MIT License", "Beat This! · MIT 许可证",
     "The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song.", "歌曲变成一张唱片，进度条显示下一首进入的位置。两首歌在那里按节拍混合，直到只剩新歌。唱片上的按钮可立即混合，手指按住某张唱片时只播放那首歌。",

@@ -1,6 +1,12 @@
 // Japanese: the English text of a settings page and its translation, one pair to a line (Core/SGLanguage.h).
 // Machine translated and not yet checked by a speaker. scripts/check-languages.py reads this file.
 const char *const SGLanguage_ja[] = {
+    "The iPhone is too hot, so the stems wait until it cools down", "iPhoneが熱すぎるため、冷えるまでステムは待機します",
+    "Preparing the stems, which takes a minute or two after each install", "ステムを準備中です。インストールのたびに1〜2分かかります",
+    "Drums and bass are still being prepared", "ドラムとベースはまだ準備中です",
+    "%.0f s ahead · next song %.0f%% · %.0f ms a window", "%.0f秒先 · 次の曲 %.0f%% · 1窓 %.0fms",
+    "The stem mode's stretcher and transitions", "ステムモードのタイムストレッチとトランジション",
+    "Passable · MIT License", "Passable · MITライセンス",
     "The stem mode's beat model", "ステムモードのビートモデル",
     "Beat This! · MIT License", "Beat This! · MITライセンス",
     "The song becomes a disc, and its bar shows where the next one comes in. There the two are mixed on the beat until the new one is alone. The button on the disc mixes them now, and a finger resting on a disc plays only that song.", "曲がディスクになり、バーに次の曲が入る位置が表示されます。そこで2曲が拍に合わせてミックスされ、最後は新しい曲だけになります。ディスクのボタンですぐにミックスでき、ディスクに指を置くとその曲だけが流れます。",
