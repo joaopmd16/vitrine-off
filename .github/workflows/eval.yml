@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 1e8a2a76c960c5251a397f62b4bf8178af4d0d37, persist-credentials: false, path: src}
+        with: {ref: d84f470d30a260f8dad5ff5f403f9367213f9efd, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 1e8a2a76c960c5251a397f62b4bf8178af4d0d37, persist-credentials: false, path: src}
+        with: {ref: d84f470d30a260f8dad5ff5f403f9367213f9efd, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
@@ -49,5 +49,5 @@ jobs:
           ./stems main.wav 2>&1 | sed "s/^/STEMS /"; wait
           ./stems noclip noclip.wav 2>&1 | sed "s/^/STEMS noclip: /" > noclip.txt
           cat slow.txt loads.txt noclip.txt
-      - uses: actions/upload-artifact@v4
-        with: {name: sound, path: src/harness/sing/build/stems/*.wav, retention-days: 1}
+
+
