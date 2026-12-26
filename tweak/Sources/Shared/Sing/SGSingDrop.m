@@ -13,7 +13,7 @@ static NSArray *listOf(NSDictionary *analysis, NSString *key) {
 double SGSingDropIn(NSDictionary *analysis, NSArray<NSNumber *> *choruses, double soonest, double latest, double *bar) {
     NSArray *bars = listOf(analysis, @"bars"), *segments = listOf(analysis, @"segments");
     enum { kMost = 1200 };   // half seconds: ten minutes
-    float power[kMost] = {0}, lasts[kMost] = {0};
+    float powers[kMost] = {0}, times[kMost] = {0}, *power = powers, *lasts = times;
     int count = 0;
     for (id segment in segments) {
         double start = number(segment, @"start"), length = number(segment, @"duration"), loud = number(segment, @"loudness_max"), begins = number(segment, @"loudness_start");

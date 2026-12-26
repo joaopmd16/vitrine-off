@@ -7,6 +7,7 @@
 #import "Core/SGGlass.h"
 #import "Settings/SGModPage.h"
 #import "Settings/SGPageStyle.h"
+#import "Shared/Player/PlayerState.h"
 #import "Shared/Sing/Sing.h"
 #import "Shared/Sing/SGSingMix.h"
 #import "PlayerMix.h"
