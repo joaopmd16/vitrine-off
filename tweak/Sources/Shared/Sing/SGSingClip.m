@@ -94,7 +94,17 @@ static const uint64_t kOver = kSGSingRate / 4, kHop = kSGSingWindowFrames - kOve
         // At once without the beat model, which takes an iPhone some seconds.
         BOOL told = SGSingHearPulse(rest, frames, kSGSingRate, 0, &pulse);
         if (told) SGSingSharpenPulse(rest, frames, kSGSingRate, &pulse);
-        SGSingHearNotes(rest, frames, kSGSingRate, pulse.notes);
+        memset(&tones, 0, sizeof tones);
+        for (uint64_t from = 0; told && from < frames; from += 4096) {
+            float piece[4096];
+            uint64_t count = MIN(4096, frames - from);
+            for (uint64_t i = 0; i < count; i++) {
+                int sum = 0;
+                for (int c = 0; c < 2; c++) sum += parts[kSGSingMashBass][c][from + i] + parts[kSGSingMashRest][c][from + i];
+                piece[i] = (float)sum * (0.5f / kSGSingLoopScale);
+            }
+            SGSingTonesAdd(&tones, piece, count, kSGSingRate);
+        }
         self.failed = !told;
         self.progress = 1;
         self.heard = told;
@@ -107,7 +117,6 @@ static const uint64_t kOver = kSGSingRate / 4, kHop = kSGSingWindowFrames - kOve
         SGSingPulse model;
         if (SGSingBeatModelHear(whole, frames, kSGSingRate, &model)) {
             SGSingSharpenPulse(rest, frames, kSGSingRate, &model);
-            memcpy(model.notes, pulse.notes, sizeof model.notes);
             better = model;
             self.refined = YES;
         }

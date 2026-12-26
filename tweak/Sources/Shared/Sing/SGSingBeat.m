@@ -1,5 +1,5 @@
 // See SGSingBeat.h. The beat: how much louder each of eight bands gets, two hundred times a second, compared with itself a beat
-// later, then beats laid over it at every tempo and offset nearby. The notes: how strongly each of four octaves of semitones rings.
+// later, then beats laid over it at every tempo and offset nearby.
 // The loop: short pieces of it, each taken where it best carries on the one before, laid over one another at the new pace.
 #include <math.h>
 #include <stdlib.h>
@@ -23,36 +23,6 @@ static float comb(const float *values, int count, double step, double offset) {
     int beats = 0;
     for (double place = offset; place < count - 1; place += step, beats++) sum += at(values, count, place);
     return beats ? sum / beats : 0;
-}
-
-static void hearNotes(const float *mono, uint64_t frames, double rate, float notes[12]) {
-    enum { kEvery = 8, kPiece = 2048, kOctaves = 4 };
-    double slow = rate / kEvery, sums[12] = {0};
-    uint64_t count = frames / kEvery;
-    float *low = malloc((size_t)(count + 1) * sizeof(float));
-    if (!low) return;
-    for (uint64_t i = 0; i < count; i++) {
-        float sum = 0;
-        for (int k = 0; k < kEvery; k++) sum += mono[i * kEvery + (uint64_t)k];
-        low[i] = sum / kEvery;
-    }
-    for (uint64_t start = 0; start + kPiece <= count; start += kPiece) {
-        for (int n = 0; n < 12 * kOctaves; n++) {
-            double w = 2 * M_PI * 130.8128 * pow(2, n / 12.0) / slow, c = 2 * cos(w), a = 0, b = 0;
-            for (int i = 0; i < kPiece; i++) {
-                double hann = 0.5 - 0.5 * cos(2 * M_PI * i / kPiece), next = low[start + (uint64_t)i] * hann + c * a - b;
-                b = a;
-                a = next;
-            }
-            sums[n % 12] += sqrt(fmax(0, a * a + b * b - c * a * b));
-        }
-    }
-    free(low);
-    double mean = 0, length = 0;
-    for (int n = 0; n < 12; n++) mean += sums[n] / 12;
-    for (int n = 0; n < 12; n++) length += (sums[n] - mean) * (sums[n] - mean);
-    length = sqrt(length);
-    for (int n = 0; n < 12; n++) notes[n] = length > 0 ? (float)((sums[n] - mean) / length) : 0;
 }
 
 // The envelope: how much louder the sound gets at each of `count` moments, kEnvelopeRate a second, and after it the same of its bass
@@ -159,12 +129,7 @@ bool SGSingHearPulse(const float *mono, uint64_t frames, double rate, double nea
     pulse->period = period * hop;
     pulse->beat = (offset + first * period) * hop;
     free(rises);
-    hearNotes(mono, frames, rate, pulse->notes);
     return true;
-}
-
-void SGSingHearNotes(const float *mono, uint64_t frames, double rate, float notes[12]) {
-    hearNotes(mono, frames, rate, notes);
 }
 
 bool SGSingMovePulse(const float *mono, uint64_t frames, double rate, const SGSingPulse *to, SGSingPulse *pulse) {
@@ -248,23 +213,6 @@ bool SGSingKeysAgree(int one, int other) {
     int a = SGSingCamelot(one), b = SGSingCamelot(other), apart = abs(a - b);
     if (a == b) return true;
     return (one < 12) == (other < 12) && (apart == 1 || apart == 11);
-}
-
-int SGSingKeyShiftTo(int key, int song) {
-    if (key < 0 || song < 0) return 0;
-    int from = key < 12 ? key : (key - 12 + 3) % 12, to = song < 12 ? song : (song - 12 + 3) % 12, shift = ((to - from) % 12 + 12) % 12;
-    return shift > 6 ? shift - 12 : shift;
-}
-
-int SGSingKeyShift(const float base[12], const float song[12]) {
-    int best = 0;
-    float most = -INFINITY;
-    for (int shift = -3; shift <= 3; shift++) {
-        float like = -0.04f * (float)abs(shift);   // each semitone costs a little of the sound
-        for (int n = 0; n < 12; n++) like += base[((n - shift) % 12 + 12) % 12] * song[n];
-        if (like > most) most = like, best = shift;
-    }
-    return best;
 }
 
 double SGSingFoldPeriod(double period, double to) {

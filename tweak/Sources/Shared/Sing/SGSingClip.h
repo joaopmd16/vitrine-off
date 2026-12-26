@@ -5,12 +5,14 @@
 #import "SGSingBeat.h"
 #import "SGSingEngine.h"
 #import "SGSingSeparator.h"
+#import "SGSingTones.h"
 
 @interface SGSingClip : NSObject {
 @public
     int16_t *parts[kSGSingMashParts][2];   // at kSGSingRate, full scale at kSGSingLoopScale
     uint64_t frames;
     SGSingPulse pulse;                     // in frames at kSGSingRate, once `heard`
+    SGSingTones tones;                     // of its music, the drums left out; once `heard`
     SGSingPulse better;                    // the same by the beat model, which knows a bar's first beat; once `refined`
 }
 @property (nonatomic, copy) NSString *uri;

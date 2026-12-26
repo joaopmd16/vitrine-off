@@ -41,6 +41,8 @@ void SGSingMixMoveToTwoParts(void);
 // at once, wherever they are from; 0 for all.
 BOOL SGSingMashupHasPart(SGSingMixPart part);
 BOOL SGSingMashupFromBase(SGSingMixPart part);
+// Whether what is heard of a part is the other song's by now: the next one's on the way to that, each from its own bar on.
+BOOL SGSingMashupIsNext(SGSingMixPart part);
 void SGSingMashupSetFromBase(SGSingMixPart part, BOOL fromBase);
 void SGSingMashupShuffle(void);   // another mix, with something of each
 BOOL SGSingMashupSettled(SGSingMixPart part);

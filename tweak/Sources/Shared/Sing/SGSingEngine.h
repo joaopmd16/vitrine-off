@@ -130,8 +130,9 @@ typedef struct {
     double entry;     // the frame of the loop that is heard at `beat`: 0 unless something leads up to it
     double again;     // with the next song late, the frames at its end that go round until it is there: 0 for eight bars
     // The whole way over made in advance (SGSingBed.h), each part of it silent until its bar: what of it is asked for is there at once,
-    // whole, and only what goes, the song's or its own, fades. Nothing of it is taken up before its first bar.
+    // whole, and only what goes, the song's or its own, fades. No part of it is taken up before its own bar, `turns` beats after `beat`.
     bool baked;
+    float turns[kSGSingMashParts];
 } SGSingBase;
 // On, the song that plays goes on as it was; the next flush, or a position told to MashFrom, begins the first one mashed.
 void SGSingEngineSetMash(SGSingEngine *engine, bool on);
@@ -161,6 +162,8 @@ typedef enum { kSGSingTailNone, kSGSingTailPlays, kSGSingTailJoined } SGSingTail
 // Another place for the new song to come in, before it has.
 void SGSingEngineSetTailJoins(SGSingEngine *engine, double joins);
 void SGSingEngineArmTail(SGSingEngine *engine, double joins);
+// While on, a flush is a seek within the song that is coming, and leaves the tail as it is.
+void SGSingEngineKeepTail(SGSingEngine *engine, bool keeps);
 // How far the loop is, 0 to 1, and whether it has ended.
 double SGSingEngineLoopPlace(SGSingEngine *engine);
 // Once, on the worker with the separator to itself, when it next has nothing to do and is well ahead; another takes its place. Any thread.
