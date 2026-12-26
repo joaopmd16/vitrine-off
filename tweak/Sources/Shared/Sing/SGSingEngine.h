@@ -154,6 +154,8 @@ void SGSingEngineArmTail(SGSingEngine *engine, double joins);
 double SGSingEngineLoopPlace(SGSingEngine *engine);
 // Once, on the worker with the separator to itself, when it next has nothing to do and is well ahead; another takes its place. Any thread.
 @class SGSingSeparator;
+// `ahead`, the seconds that are to be separated ahead of what plays before it gets its turn.
+void SGSingEngineSetAsideAhead(SGSingEngine *engine, double ahead);
 void SGSingEngineSetAside(SGSingEngine *engine, void (^aside)(SGSingSeparator *separator));
 // A tempo the two songs share (SGSingGlide.h). With the first of SetSteps' loops the pace goes to `from`, and once the new song is in to
 // 1 over `seconds`; at the pace the output is stretched. SetGlides says whether anything stretches it.

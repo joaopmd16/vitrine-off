@@ -25,7 +25,7 @@ static const double kLeadPerModelTime = 2.5, kLeadSpare = 0.75;
 static const float kFadeSeconds = 0.1f;
 // Changes in what Spotify's clock runs ahead of what plays, kept for SGSingEngineLeadAt: a fill or two's worth, as
 // it is read soon after each report; and the moments last asked about, kept for as long as their report stands.
-enum { kHistory = 4096, kAsked = 8 };
+enum { kHistory = 1 << 14, kAsked = 8 };
 // Hysteresis, so a model about as fast as the song fades the vocals out once rather than at every window: the mix
 // goes back to the song as it is when the vocals separated ahead of what plays fall under the reserve (more than
 // the fade), and comes back to them only with a full hop separated ahead, which the lead (a window, 1.5 times the
@@ -115,6 +115,7 @@ struct SGSingEngine {
     atomic_bool loopOver;                // it has played to its end
     atomic_uint paceBits, glideFrom, glideSeconds;   // SGSingEngineSetGlide; floats
     atomic_bool glides;
+    atomic_uint asideAhead;              // SGSingEngineSetAsideAhead; a float
     atomic_uint mashLead;                // SGSingEngineSetMashLead, in frames
     atomic_uint mashOff;                 // the parts heard from neither, a bit each
     atomic_bool loopMute;                // the loop's vocals went round once, and are silent
@@ -328,7 +329,8 @@ static void setWritten(SGSingEngine *engine, uint64_t written, bool moved) {
 static void keepHistory(SGSingEngine *engine, uint64_t written, uint64_t played) {
     int64_t counted = (int64_t)(written - played + atomic_load_explicit(&engine->dropped, memory_order_relaxed)
                                 - atomic_load_explicit(&engine->stalled, memory_order_relaxed));
-    if (counted == engine->ahead) return;
+    // To a hundredth of a second: while the lead fills it changes with every render, and the list is to reach minutes back.
+    if (llabs(counted - engine->ahead) < (int64_t)(engine->renderRate / 100)) return;
     engine->ahead = counted;
     uint64_t n = atomic_load_explicit(&engine->historyCount, memory_order_relaxed);
     atomic_store_explicit(&engine->history[n % kHistory].at, CFAbsoluteTimeGetCurrent(), memory_order_relaxed);
@@ -1194,7 +1196,7 @@ static void *work(void *argument) {
         if (recalls || !begun || written < start + span - lead) {
             // Work of another's, a window of it, while there is time for one.
             uint64_t ready = atomic_load(&engine->ready);
-            if (begun && ready > played + 3 * (uint64_t)rate && takeAside(engine, separator)) continue;
+            if (begun && ready > played + (uint64_t)(loadFloat(&engine->asideAhead) * rate) && takeAside(engine, separator)) continue;
             if (written != lastWritten) {
                 lastWritten = written;
                 still = 0;
@@ -1344,6 +1346,7 @@ SGSingEngine *SGSingEngineCreate(void) {
     engine->pace = 1;
     storeFloat(&engine->paceBits, 1);
     storeFloat(&engine->glideFrom, 1);
+    storeFloat(&engine->asideAhead, 12);
     storeFloat(&engine->levelBits, 1);
     atomic_store(&engine->mashSolo, -1);
     atomic_store(&engine->mashSnap, 4);
@@ -1392,6 +1395,10 @@ void SGSingEngineDestroy(SGSingEngine *engine) {
     }
     SGSingStageFree(engine->stage);
     free(engine);
+}
+
+void SGSingEngineSetAsideAhead(SGSingEngine *engine, double ahead) {
+    storeFloat(&engine->asideAhead, (float)ahead);
 }
 
 void SGSingEngineSetAside(SGSingEngine *engine, void (^aside)(SGSingSeparator *separator)) {

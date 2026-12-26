@@ -16,11 +16,11 @@
 @property (atomic) BOOL apart;             // drums and bass on their own
 @property (atomic) BOOL heard, failed;
 @property (atomic) double progress;        // of the work on it, 0 to 1
-// Stereo at kSGSingRate, copied; at most 24 s are kept.
+// Stereo at kSGSingRate, copied; at most 18 s are kept.
 - (instancetype)initWithLeft:(const float *)left right:(const float *)right frames:(uint64_t)count;
 // Tells it apart on the engine's worker while that has nothing of its own to do; `done` there.
 - (void)separateOn:(SGSingEngine *)engine done:(void (^)(void))done;
-// Its beat, on a queue where the beat model is not in use; seconds of work.
+// Its beat, off the main thread.
 - (void)hear;
 @end
 

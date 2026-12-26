@@ -505,8 +505,6 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 120;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     _soloed = _heldSong = -1;
     _feedback = [UISelectionFeedbackGenerator new];
-    // The colors behind, dark enough that the discs are all there is to see.
-    self.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.62];
     for (int i = 0; i < 2; i++) {
         _glow[i] = [UIImageView new];
         [self addSubview:_glow[i]];
@@ -891,6 +889,7 @@ static BOOL sg_reading;
     if (hidden) [self openParts:NO];
     _away = hidden;
     _drop.alpha = hidden || _open ? 0 : 1;
+    for (int i = 0; i < 2; i++) _glow[i].alpha = _drop.alpha;
 }
 
 // The cover becomes the disc: it starts where that was.
@@ -1012,6 +1011,7 @@ static BOOL sg_reading;
         self->_names[0].alpha = self->_names[1].alpha = two && !open ? 1 : 0;
         self->_third.alpha = two && !open && !bare ? 1 : 0;
         self->_drop.alpha = open || self->_away ? 0 : 1;
+        for (int i = 0; i < 2; i++) self->_glow[i].alpha = open || self->_away ? 0 : 1;
     }, nil);
 }
 
@@ -1382,6 +1382,24 @@ static void hideCovers(BOOL hide) {
     if (list && list.alpha != 0) list.alpha = 0;
 }
 
+// The colors behind, dark enough that the discs are all there is to see; under the header, which it leaves as it is.
+static UIView *sg_shade;
+
+static void shade(BOOL on) {
+    if (!on) {
+        [sg_shade removeFromSuperview];
+        return;
+    }
+    if (!sg_shade) {
+        sg_shade = [UIView new];
+        sg_shade.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.62];
+        sg_shade.userInteractionEnabled = NO;
+    }
+    if (sg_shade.superview != sg_host) [sg_host insertSubview:sg_shade atIndex:0];
+    CGRect all = CGRectInset(sg_host.bounds, 0, -200);
+    if (!CGRectEqualToRect(sg_shade.frame, all)) sg_shade.frame = all;
+}
+
 void SGRPlayerStemsLayout(UIView *host) {
     if (host) sg_host = host;
     if (!sg_host) return;
@@ -1390,6 +1408,7 @@ void SGRPlayerStemsLayout(UIView *host) {
         if (deck.superview) {
             hideCovers(NO);
             [deck removeFromSuperview];
+            shade(NO);
             SGRPlayerStemsFade(NO);
         }
         if (SGSingMashupNow() == SGSingMashupOff) SGRPlayerFieldHoldArtwork(nil, nil);
@@ -1422,6 +1441,7 @@ void SGRPlayerStemsLayout(UIView *host) {
         if (!SGRPlayerClean() && sg_host.subviews.lastObject != deck) [sg_host bringSubviewToFront:deck];
     }
     hideCovers(YES);
+    shade(YES);
     [deck setBare:SGRPlayerClean()];
 }
 

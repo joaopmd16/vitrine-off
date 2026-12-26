@@ -142,6 +142,10 @@ static const double kSpareMS = 900;
     return parts ? kSGSingMostStems : 1;
 }
 
+- (void)vocalsAlone {
+    _partsNow = nil;
+}
+
 - (void)dealloc {
     if (_inverse) vDSP_DFT_DestroySetup(_inverse);
     if (_forward) vDSP_DFT_DestroySetup(_forward);
