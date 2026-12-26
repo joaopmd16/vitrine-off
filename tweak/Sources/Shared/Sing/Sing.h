@@ -207,6 +207,7 @@ typedef NS_ENUM(NSInteger, SGSingStemPhase) {
     SGSingStemAlone,      // one song
     SGSingStemCrossing,   // its last bars go round while the next one comes in (SGSingMashupProgress)
     SGSingStemMixed,      // both
+    SGSingStemOver,       // one song, with the music of another under its voice (SGSingMashupOver)
 };
 // Whether the player offers it at all: its button, the mic and the slider. On until switched off in the player's menu.
 #define SGKeyStemMode @"spotifyglass.sing.stem"
@@ -233,6 +234,12 @@ void SGSingMashupTurn(BOOL on);
 // SGSingLeaveNow goes to the next song at once, with nothing of this one left: a tap on next, here or anywhere.
 typedef NS_ENUM(NSInteger, SGSingLeave) { SGSingLeaveSkip, SGSingLeaveMash, SGSingLeaveAuto, SGSingLeaveNow };
 void SGSingMashupGo(id track, SGSingLeave how);
+// The music of `uri`, a song to come, under the voice of the one that plays, which goes on as it was to its end; nil for that one whole
+// again. It is taken from the song's clip (SGSingClip.h), so it begins once that is ready: OverNear is how near it is, 0 to 1, and
+// -1 where the song has none. Clips says which songs are likely to be asked for next, so theirs are ready before.
+void SGSingMashupOver(NSString *uri);
+double SGSingMashupOverNear(NSString *uri);
+void SGSingMashupClips(NSArray<NSString *> *uris);
 BOOL SGSingMashupCanCross(void);
 double SGSingMashupNear(void);   // how near it is to that, 0 to 1
 // The song to go over to by itself, by its URI; nil for the queue's next.

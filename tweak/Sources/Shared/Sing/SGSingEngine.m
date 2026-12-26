@@ -163,6 +163,7 @@ struct SGSingEngine {
     os_unfair_lock lock;          // the separator, the error, `asked` and `rest`
     struct { uint64_t from, to; unsigned generation; } rest;   // SGSingEngineSetBreak's, for the rings of that generation
     void *separator;              // retained
+    void *aside;                  // SGSingEngineSetAside, retained; under `lock`
     NSString *error;
     float *window[2], *stems[kSGSingMostStems][2];  // at the song's rate, kMostWindow each: the vocals, the drums, the bass
     bool gaveInstruments;          // a model has given the drums and the bass: their rings are written from then on
@@ -541,6 +542,7 @@ static void addBase(SGSingEngine *engine, bool sounds, const float parts[kSGSing
     if (wanted != base && (same || engine->baseAmount <= 0)) {
         atomic_store_explicit(&engine->basePlays, wanted, memory_order_release);
         base = wanted;
+        if (base && base->repeats && !same) engine->loopShift = 0;
     }
     if (!base) return;
     float rate = engine->renderRate, to = sounds && base == wanted && baseIsFor(engine, base, position) ? base->gain : 0;
@@ -562,6 +564,7 @@ static void addBase(SGSingEngine *engine, bool sounds, const float parts[kSGSing
     bool muted = atomic_load_explicit(&engine->loopMute, memory_order_relaxed);
     for (UInt32 i = 0; i < frames; i++) {
         engine->baseAmount += fmaxf(-by, fminf(to - engine->baseAmount, by));
+        if (engine->loopAt >= length && base->repeats) engine->loopAt -= length;
         if (engine->loopAt >= length) {
             // It was the old song itself, and does not come again.
             engine->loopAt = 0;
@@ -1119,6 +1122,19 @@ static void *recall(void *argument) {
 
 #pragma mark - the worker's loop
 
+static bool takeAside(SGSingEngine *engine, SGSingSeparator *separator) {
+    os_unfair_lock_lock(&engine->lock);
+    void *held = engine->aside;
+    engine->aside = NULL;
+    os_unfair_lock_unlock(&engine->lock);
+    if (!held) return false;
+    void (^aside)(SGSingSeparator *) = CFBridgingRelease(held);
+    @autoreleasepool {
+        aside(separator);
+    }
+    return true;
+}
+
 static void *work(void *argument) {
     SGSingEngine *engine = argument;
     pthread_setname_np("spotifyglass.sing");
@@ -1176,6 +1192,9 @@ static void *work(void *argument) {
             pthread_mutex_unlock(&engine->memoryLock);
         }
         if (recalls || !begun || written < start + span - lead) {
+            // Work of another's, a window of it, while there is time for one.
+            uint64_t ready = atomic_load(&engine->ready);
+            if (begun && ready > played + 3 * (uint64_t)rate && takeAside(engine, separator)) continue;
             if (written != lastWritten) {
                 lastWritten = written;
                 still = 0;
@@ -1361,6 +1380,7 @@ void SGSingEngineDestroy(SGSingEngine *engine) {
     SGSingMemoryFree(engine->memory);
     pthread_mutex_destroy(&engine->memoryLock);
     if (engine->separator) CFRelease(engine->separator);
+    if (engine->aside) CFRelease(engine->aside);
     engine->error = nil;
     engine->toModel = engine->fromModel = nil;
     engine->song = engine->model = engine->modelStem = nil;
@@ -1372,6 +1392,15 @@ void SGSingEngineDestroy(SGSingEngine *engine) {
     }
     SGSingStageFree(engine->stage);
     free(engine);
+}
+
+void SGSingEngineSetAside(SGSingEngine *engine, void (^aside)(SGSingSeparator *separator)) {
+    void *held = aside ? (void *)CFBridgingRetain([aside copy]) : NULL;
+    os_unfair_lock_lock(&engine->lock);
+    void *old = engine->aside;
+    engine->aside = held;
+    os_unfair_lock_unlock(&engine->lock);
+    if (old) CFRelease(old);
 }
 
 void SGSingEngineSetSeparator(SGSingEngine *engine, SGSingSeparator *separator) {
@@ -1552,6 +1581,7 @@ void SGSingEngineMashFrom(SGSingEngine *engine, uint64_t position) {
 }
 
 void SGSingEngineSetBase(SGSingEngine *engine, const SGSingBase *base) {
+    if (base && base->repeats) atomic_store(&engine->loopOver, false), atomic_store(&engine->loopMute, false);
     atomic_store(&engine->baseWanted, base);
 }
 

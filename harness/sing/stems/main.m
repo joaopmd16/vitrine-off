@@ -11,6 +11,7 @@
 #import "Shared/Sing/SGSingSeparator.h"
 #import "Shared/Sing/SGSingMashup.h"
 #import "Shared/Sing/SGSingGlide.h"
+#import "Shared/Sing/SGSingClip.h"
 #import "SGPrefs.h"
 
 enum { kRate = 44100, kSlice = 512, kSeconds = 160 };
@@ -141,6 +142,7 @@ static void skipTo(int track, SGSingLeave how) {
 
 void SGSingMashupGo(id track, SGSingLeave how) { if (atomic_load(&sg_track) == 0) skipTo(MIN(atomic_load(&sg_track) + 1, 2), how); }
 void SGKaraokeSeekTo(double seconds) {}
+void SGSingFetchClip(NSString *uri, void (^done)(SGSingClip *clip)) { done(nil); }
 
 // What Sing.x tells twice a second, and the bar as the player draws it.
 static void clocks(void) {

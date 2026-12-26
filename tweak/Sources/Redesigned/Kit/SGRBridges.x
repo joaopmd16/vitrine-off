@@ -153,6 +153,12 @@ void SGRTrackArtwork(id track, void (^done)(UIImage *image)) {
         done(nil);
         return;
     }
+    // A queue's songs often name a smaller size: an album cover's is in its first digits, and this is the 640 one.
+    NSString *address = url.absoluteString;
+    NSRange album = [address rangeOfString:@"/ab67616d0000"];
+    if (album.location != NSNotFound && NSMaxRange(album) + 4 <= address.length) {
+        url = [NSURL URLWithString:[address stringByReplacingCharactersInRange:NSMakeRange(NSMaxRange(album), 4) withString:@"b273"]] ?: url;
+    }
     [[artworkSession() dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
         UIImage *image = data.length ? [UIImage imageWithData:data] : nil;
         image = image.imageByPreparingForDisplay ?: image;

@@ -5,6 +5,7 @@
 #import <CoreML/CoreML.h>
 #import "Core/SGLog.h"
 #import "SGSingBeatModel.h"
+#import <pthread.h>
 
 enum { kRate = 22050, kFFT = 1024, kHop = 441, kBins = kFFT / 2 + 1, kBands = 128, kFrames = 1500, kPerSecond = 50, kMostSound = kFrames * kHop };
 
@@ -30,7 +31,7 @@ static MLModel *model(void) {
     return sg_model;
 }
 
-void SGSingBeatModelRelease(void) {
+static void letGoAlone(void) {
     sg_model = nil;
 }
 
@@ -140,7 +141,7 @@ static float along(const float *values, int rows, double step, double offset) {
     return beats ? sum / beats : 0;
 }
 
-BOOL SGSingBeatModelHear(const float *song, uint64_t frames, double rate, SGSingPulse *pulse) {
+static BOOL hearAlone(const float *song, uint64_t frames, double rate, SGSingPulse *pulse) {
     memset(pulse, 0, sizeof *pulse);
     MLModel *hears = model();
     // The last of it, where there is more than it takes.
@@ -235,4 +236,20 @@ BOOL SGSingBeatModelHear(const float *song, uint64_t frames, double rate, SGSing
     if (has && SGSingMovePulse(song + from, frames - from, rate, &other, pulse)) SGLog(@"beat: moved onto the attacks");
     pulse->beat = fmod(pulse->beat + (double)from, pulse->period * 4);
     return YES;
+}
+
+// The song that plays and a clip of the next (SGSingClip.h) are heard on queues of their own, one at a time here.
+static pthread_mutex_t sg_one = PTHREAD_MUTEX_INITIALIZER;
+
+BOOL SGSingBeatModelHear(const float *song, uint64_t frames, double rate, SGSingPulse *pulse) {
+    pthread_mutex_lock(&sg_one);
+    BOOL heard = hearAlone(song, frames, rate, pulse);
+    pthread_mutex_unlock(&sg_one);
+    return heard;
+}
+
+void SGSingBeatModelRelease(void) {
+    pthread_mutex_lock(&sg_one);
+    letGoAlone();
+    pthread_mutex_unlock(&sg_one);
 }
