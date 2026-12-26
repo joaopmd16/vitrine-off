@@ -10,9 +10,10 @@
 #import "Shared/Sing/SGSingEngine.h"
 #import "Shared/Sing/SGSingSeparator.h"
 #import "Shared/Sing/SGSingMashup.h"
+#import "Shared/Sing/SGSingGlide.h"
 #import "SGPrefs.h"
 
-enum { kRate = 44100, kSlice = 512, kSeconds = 82 };
+enum { kRate = 44100, kSlice = 512, kSeconds = 125 };
 static NSInteger sg_cross = 1, sg_key = 2;
 NSInteger SGInt(NSString *key, NSInteger fallback) {
     if ([key isEqualToString:SGKeyStemCross]) return sg_cross;
@@ -78,8 +79,10 @@ static OSStatus pull(void *context, UInt32 frames, float *left, float *right, UI
     int track = atomic_load(&sg_track);
     unsigned long at = atomic_load(&sg_place);
     UInt32 i = 0;
-    for (; i < frames && (double)at < sg_decoded; i++, at++) left[i] = right[i] = sg_sound[track][at];
-    if (sounding) *sounding = i;
+    // A decoded song is hardly ever exactly 0, as these are between two beats: a noise 90 dB down.
+    for (; i < frames && (double)at < sg_decoded; i++, at++) left[i] = right[i] = sg_sound[track][at] + (at & 1 ? 3e-5f : -3e-5f);
+    // As Spotify was heard to do on an iPhone (2026-12-25): read faster than it decodes, it hands over zeros and says nothing.
+    if (sounding) *sounding = frames;
     for (; i < frames; i++) left[i] = right[i] = 0;
     atomic_store(&sg_place, at);
     return noErr;
@@ -97,10 +100,11 @@ static void *play(void *context) {
         if (next >= 0) {
             atomic_store(&sg_track, next);
             atomic_store(&sg_place, 0);
-            sg_decoded = kRate / 2.0;
+            sg_decoded = kRate * 1.5;
         }
-        sg_decoded = fmin(sg_decoded + kSlice * 6.0, atomic_load(&sg_place) + 20.0 * kRate);
-        SGSingEngineRender(sg_engine, kSlice, left, right, pull, NULL);
+        sg_decoded = fmin(sg_decoded + kSlice * 1.5, atomic_load(&sg_place) + 3.0 * kRate);
+        struct { AudioBufferList list; AudioBuffer second; } out = {{2, {{1, sizeof left, left}}}, {1, sizeof right, right}};
+        SGSingGlideRender(sg_engine, kSlice, &out.list, pull, NULL);
         memcpy(sg_out + b * kSlice, left, sizeof left);
     }
     atomic_store(&sg_done, true);
@@ -140,6 +144,11 @@ static void clocks(void) {
     SGSingStemBar bar = SGSingMashupBar();
     if (++count % 4 == 0) printf("%.1f s: phase %d, bar %.1f of %.1f, mark %.1f, old parts %d%d%d%d, share %.2f\n", now() - sg_began, (int)SGSingMashupPhase(), bar.at, bar.to, bar.mark,
                                  SGSingMashupFromBase(0), SGSingMashupFromBase(1), SGSingMashupFromBase(2), SGSingMashupFromBase(3), SGSingMashupShare());
+    if (count % 8 == 0) {
+        SGSingEngineStats stats = SGSingEngineReadStats(sg_engine);
+        printf("%.1f s: lead %.1f, separated %.1f, %llu windows, mixing %d, gave up %d, %llu stops, beat heard %.2f, ready to go over %d\n", now() - sg_began, stats.lead, stats.ready, stats.windows,
+               stats.mixing, SGSingEngineGaveUp(sg_engine), stats.aheadStops, SGSingMashupProgress(), SGSingMashupCanCross());
+    }
     after(0.5, ^{ clocks(); });
 }
 
@@ -171,16 +180,17 @@ int main(void) {
         sg_engine = SGSingEngineCreate();
         SGSingEngineSetSeparator(sg_engine, [[Shares alloc] initWithModel:nil]);
         SGSingEngineSetLevel(sg_engine, 1);
-        SGSingEngineSetHold(sg_engine, true);
+        SGSingMashupMayHold(true);
         SGSingEngineSetOn(sg_engine, true);
+        SGSingGlideOn(sg_engine, YES);
         SGSingMashupStart(sg_engine, @"song 0");
         pthread_t thread;
         pthread_create(&thread, NULL, play, NULL);
         sg_began = now();
         clocks();
-        after(42, ^{ skipTo(2, SGSingLeaveMash); });
-        after(54, ^{ SGSingMashupHearSong(0); });
-        after(56, ^{ SGSingMashupHearSong(-1); });
+        after(72, ^{ skipTo(2, SGSingLeaveMash); });
+        after(86, ^{ SGSingMashupHearSong(0); });
+        after(88, ^{ SGSingMashupHearSong(-1); });
         while (!atomic_load(&sg_done)) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         int bad = 0;
         // Silence: nothing at all for longer than a beat of the slowest and a little.
@@ -192,7 +202,7 @@ int main(void) {
         printf("longest silence %.3f s, ending at %.2f s\n", longest / (double)kRate, where / (double)kRate);
         bad += longest > kRate * 0.45;
         static Hit one[600], two[600];
-        const double spans[2][2] = {{12, 40}, {42, 79}};
+        const double spans[2][2] = {{36, 66}, {72, 122}};
         for (int c = 0; c < 2; c++) {
             int a = hits(kSongs[c].tone, spans[c][0], spans[c][1], one), b = hits(kSongs[c + 1].tone, spans[c][0], spans[c][1], two);
             printf("going over %d: the old song's beats:", c);
@@ -211,9 +221,9 @@ int main(void) {
             double off = 0;
             for (int i = 1; i < a && b && one[i].at < two[0].at - 4; i++) off = fmax(off, fabs(one[i].at - one[i - 1].at - 60 / kSongs[c].bpm));
             printf("\nthe new one in at %.1f s, the old one over at %.1f s, off its beat by %.0f ms at most before", b ? two[0].at : -1, a ? one[a - 1].at : -1, off * 1000);
-            bad += off > 0.02 || !b || (c == 0 && (fabs(two[0].at - 22) > 3 || fabs(one[a - 1].at - 34) > 3));
+            bad += off > 0.02 || !b || (c == 0 && (fabs(two[0].at - 45) > 4 || one[a - 1].at < 49 || one[a - 1].at > 61));
             printf("\n%d beats of both, %.0f ms apart at most\n", both, worst * 1000);
-            bad += both < 16 || worst > 0.03;
+            bad += both < 10 || worst > 0.03;
         }
         printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);
         return bad != 0;

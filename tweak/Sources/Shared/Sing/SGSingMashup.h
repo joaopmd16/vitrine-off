@@ -15,5 +15,9 @@ void SGSingMashupSongBegan(uint64_t position, NSString *track);
 BOOL SGSingMashupLeave(SGSingLeave how);
 // Where the song that plays is, as heard, in seconds, and how long it is. Now and then while it plays, and no seek or skip is on its way.
 void SGSingMashupClock(double heard, double duration);
+// Whether what is heard cannot do without separated sound, so it is waited for: two songs, or a part turned off. One song whole is
+// played as it came, whether the model keeps up or not. And Sing.x says whether the model may be waited for at all.
+BOOL SGSingMashupHolds(void);
+void SGSingMashupMayHold(BOOL may);
 // Sing.x's: Spotify asked to go to this second of the song.
 void SGKaraokeSeekTo(double seconds);

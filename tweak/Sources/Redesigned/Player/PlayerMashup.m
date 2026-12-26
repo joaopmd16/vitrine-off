@@ -5,6 +5,7 @@
 #import "Redesigned/Kit/SGRKit.h"
 #import "Settings/SGPageStyle.h"
 #import "Shared/Sing/Sing.h"
+#import "Shared/Sing/SGSingMix.h"
 #import "Player.h"
 #import "PlayerMix.h"
 
@@ -83,6 +84,9 @@ static void tell(NSString *message, NSString *action, void (^then)(void)) {
         SGRPlayerStemsTurn(NO);
         return;
     }
+    // The stem mode is the four parts: Feature Beta comes on with it and goes with it (SGRPlayerStemsTurn). Without its model here, the
+    // card that follows has the download.
+    SGSingMixSetBeta(YES);
     if (!SGRPlayerMixReady()) return;
     if (SGRPlayerLyricsOpen()) SGRPlayerToggleLyrics();
     if (SGFlag(kTold, NO)) {

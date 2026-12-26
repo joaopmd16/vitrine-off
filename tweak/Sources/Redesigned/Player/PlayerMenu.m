@@ -639,7 +639,6 @@ static UIMenu *stemItems(void) {
     };
     NSMutableArray<UIMenuElement *> *items = [NSMutableArray array];
     [items addObject:item(SGL(@"Parts"), @"circle.grid.cross", NO, ^{ SGRPlayerStemsToggleParts(); })];
-    if (SGRPlayerLyricsAvailable()) [items addObject:item(SGL(@"Lyrics"), @"quote.bubble", NO, ^{ SGRPlayerToggleLyrics(); })];
     [items addObject:item(SGL(@"Devices"), @"airplayaudio", NO, ^{ SGRPlayerOpenConnect(); })];
     if (shuffle) [items addObject:item(SGL(@"Shuffle"), @"shuffle", options.shufflingContext, ^{ SGRActivate(shuffle); })];
     if (repeat) [items addObject:item(SGL(@"Repeat"), options.repeatingTrack ? @"repeat.1" : @"repeat", options.repeatingContext || options.repeatingTrack, ^{ SGRActivate(repeat); })];
@@ -651,7 +650,7 @@ static NSArray<UIMenuElement *> *playerItems(UIView *more) {
     if (SGSingMashupNow() != SGSingMashupOff && !SGRPlayerLyricsOpen()) [items insertObject:stemItems() atIndex:0];
     [items addObject:sleepTimerMenu()];
     [items addObject:SGRPlayerCustomizeItem(more)];
-    UIAction *line = lyricsSwitchItem();
+    UIAction *line = SGSingMashupNow() == SGSingMashupOff ? lyricsSwitchItem() : nil;
     if (line) [items addObject:line];
     UIAction *lyrics = lyricsSourceItem(more);
     if (lyrics) [items addObject:lyrics];

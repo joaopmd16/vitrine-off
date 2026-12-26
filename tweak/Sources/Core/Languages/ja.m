@@ -9,6 +9,7 @@ const char *const SGLanguage_ja[] = {
     "Mix with the next song", "次の曲とミックス",
     "Mix type", "ミックスの種類",
     "Hold to hear only this song", "長押しでこの曲だけを再生",
+    "Go over with a transition", "トランジションで次へ",
     "The next song after about half a minute", "約30秒で次の曲へ",
     "Balanced", "バランス",
     "The next song after about a minute", "約1分で次の曲へ",

@@ -9,6 +9,7 @@ const char *const SGLanguage_vi[] = {
     "Mix with the next song", "Trộn với bài tiếp theo",
     "Mix type", "Kiểu trộn",
     "Hold to hear only this song", "Giữ để chỉ nghe bài này",
+    "Go over with a transition", "Chuyển bài có hiệu ứng",
     "The next song after about half a minute", "Bài tiếp theo sau khoảng nửa phút",
     "Balanced", "Cân bằng",
     "The next song after about a minute", "Bài tiếp theo sau khoảng một phút",

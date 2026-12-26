@@ -74,6 +74,7 @@
 #import "SGSingMix.h"
 #import "SGSingEngine.h"
 #import "SGSingMashup.h"
+#import "SGSingGlide.h"
 #import "SGSingLoader.h"
 #import "SGSingSeparator.h"
 #import "SingParts.h"
@@ -181,7 +182,7 @@ static OSStatus stage(UInt32 frames, AudioBufferList *data, SGPlayerPull pull, v
     atomic_store(&sg_anchorStageActive, true);
     #endif
     ChainPull chain = {pull, context};
-    return SGSingEngineRender(engine, frames, data->mBuffers[0].mData, data->mBuffers[1].mData, pullChain, &chain);
+    return SGSingGlideRender(engine, frames, data, pullChain, &chain);
 }
 
 #pragma mark - Spotify's audio thread
@@ -605,11 +606,12 @@ static void applyInstruments(SGSingEngine *engine) {
 // too slow: the song would stop again and again.
 static void applyHold(SGSingEngine *engine) {
     if (!engine) return;
-    BOOL mixed = SGSingMashupNow() != SGSingMashupOff || (SGSingOn() && (fabsf(SGSingLevel() - 1) > 0.001f || instrumentNow(SGKeySingDrums) != 1 || instrumentNow(SGKeySingBass) != 1
+    BOOL stems = SGSingMashupNow() != SGSingMashupOff, mixed = stems ? SGSingMashupHolds() || atomic_load(&sg_commandAt) : (SGSingOn() && (fabsf(SGSingLevel() - 1) > 0.001f || instrumentNow(SGKeySingDrums) != 1 || instrumentNow(SGKeySingBass) != 1
                                 || instrumentNow(SGKeySingOther) != 1));
     // The CPU's copy may do while the other loads, if it has shown that it keeps up.
     SGSingEngineStats stats = SGSingEngineReadStats(engine);
     BOOL quick = SGSingLoaderFastState() != SGSingFastLoading || (stats.windows > 2 && stats.averageMS < 1100);
+    SGSingMashupMayHold(quick);
     SGSingEngineSetHold(engine, mixed && quick);
 }
 
@@ -1428,6 +1430,8 @@ static void commanded(NSString *why, double target) {
     os_unfair_lock_unlock(&sg_commandLock);
     SGSingEngine *engine = atomic_load(&sg_engine);
     if (engine) SGSingEngineSetLeadCap(engine, 0);
+    // The stem mode drops half a minute here: until Spotify is there, its mixer's sound is from that far on, and not to be heard.
+    if (engine && SGSingMashupNow() != SGSingMashupOff) SGSingEngineSetHold(engine, true);
     // Last: flushed before the cap, the worker could read ahead again what comes before the jump.
     flush(why);
 }
@@ -1468,6 +1472,7 @@ static void checkLanding(SPTPlayerState *state) {
     // What of the new sound Spotify has handed over since, by its own clock: what plays starts from there, not after it.
     SGSingEngine *engine = atomic_load(&sg_engine);
     if (engine) SGSingEngineLanded(engine, landed && target >= 0 ? rawPosition(state) - target : 0);
+    applyHold(engine);
     SGLog(@"sing: %@ %.2f s after it was asked, the lead is read ahead again", landed ? [NSString stringWithFormat:@"Spotify landed at %.2f s", at]
           : [NSString stringWithFormat:@"no landing reported (Spotify at %.2f s, %@)", at, target < 0 ? @"a relative seek" : [NSString stringWithFormat:@"asked for %.2f s", target]], waited);
     updateCap();
@@ -1511,7 +1516,7 @@ static SGSingState tell(void) {
 }
 
 static void tellStems(void);
-static _Atomic NSInteger sg_leaving = SGSingLeaveSkip;   // what the skip on its way was asked for as
+static _Atomic NSInteger sg_leaving = SGSingLeaveNow;   // what the skip on its way was asked for as
 static NSString *sg_picked;   // SGSingMashupPick
 
 static void tick(void) {
@@ -1693,7 +1698,7 @@ void SGSingMashupGo(id track, SGSingLeave how) {
     if (to && [player respondsToSelector:@selector(skipToNextTrackWithOptions:track:)]) [(id<SPTPlayer>)player skipToNextTrackWithOptions:nil track:to];
     else if ([player respondsToSelector:@selector(skipToNextTrackWithOptions:)]) [(id<SPTPlayer>)player skipToNextTrackWithOptions:nil];
     else SGLog(@"stems: Spotify could not be asked for the next song");
-    sg_leaving = SGSingLeaveSkip;
+    sg_leaving = SGSingLeaveNow;
 }
 
 // At each tick: where the song is, for its mark and its bar.
@@ -1710,6 +1715,7 @@ void SGSingMashupTurn(BOOL on) {
     static float level;
     if (!on) {
         SGSingMashupStop();
+        SGSingGlideOn(atomic_load(&sg_engine), NO);
         sg_picked = nil;
         if (lent && SGSingOn() && SGSingLevel() == 1) {
             SGSetSingOn(NO);
@@ -1727,6 +1733,7 @@ void SGSingMashupTurn(BOOL on) {
         SGSetSingLevel(1);
         SGSetSingOn(YES);
     }
+    SGSingGlideOn(atomic_load(&sg_engine), YES);
     SGSingMashupStart(atomic_load(&sg_engine), SGURIString(SGPlayerState().track.URI));
     apply();
     updateNeeds();

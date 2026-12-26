@@ -9,6 +9,7 @@ const char *const SGLanguage_es[] = {
     "Mix with the next song", "Mezclar con la siguiente",
     "Mix type", "Tipo de mezcla",
     "Hold to hear only this song", "Mantén pulsado para oír solo esta canción",
+    "Go over with a transition", "Pasar con una transición",
     "The next song after about half a minute", "La siguiente tras medio minuto",
     "Balanced", "Equilibrada",
     "The next song after about a minute", "La siguiente tras un minuto",

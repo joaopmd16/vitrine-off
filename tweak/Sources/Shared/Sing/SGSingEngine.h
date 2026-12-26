@@ -151,6 +151,12 @@ typedef enum { kSGSingTailNone, kSGSingTailPlays, kSGSingTailJoined } SGSingTail
 void SGSingEngineArmTail(SGSingEngine *engine, double joins);
 // How far the loop is, 0 to 1, and whether it has ended.
 double SGSingEngineLoopPlace(SGSingEngine *engine);
+// A tempo the two songs share (SGSingGlide.h). With the first of SetSteps' loops the pace goes to `from`, and once the new song is in to
+// 1 over `seconds`; at the pace the output is stretched. SetGlides says whether anything stretches it.
+void SGSingEngineSetGlide(SGSingEngine *engine, double from, double seconds);
+void SGSingEngineSetGlides(SGSingEngine *engine, bool glides);
+bool SGSingEngineGlides(SGSingEngine *engine);
+float SGSingEnginePace(SGSingEngine *engine);
 bool SGSingEngineLoopOver(SGSingEngine *engine);
 // With the mash on, the seconds separated ahead of what plays: a whole stretch of a song, to play on while Spotify hands over the
 // next. At least what the engine holds anyway, and as much as its rings have room for.

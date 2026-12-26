@@ -9,6 +9,7 @@ const char *const SGLanguage_zh_Hans[] = {
     "Mix with the next song", "与下一首混合",
     "Mix type", "混音类型",
     "Hold to hear only this song", "按住只听这首歌",
+    "Go over with a transition", "带过渡切换",
     "The next song after about half a minute", "约半分钟后进入下一首",
     "Balanced", "均衡",
     "The next song after about a minute", "约一分钟后进入下一首",

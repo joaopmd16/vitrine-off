@@ -385,6 +385,12 @@ static BOOL springOn(Spring *s, double seconds) {
 - (void)comeFrom:(CGRect)cover;
 @end
 
+static BOOL shown(void);
+
+// A hold on next: the ring fills; full, the way over is asked for as soon as there is enough of the song ahead; and it is on its way.
+typedef NS_ENUM(NSInteger, Force) { ForceNone, ForceFills, ForceWaits, ForceSent };
+static const NSTimeInterval kFills = 0.7, kForceMost = 20;
+
 @implementation SGRStemDeck {
     UIView *_drop;                      // the two discs and what is between them, masked to their outline
     CAShapeLayer *_shapes[3];
@@ -408,6 +414,11 @@ static BOOL springOn(Spring *s, double seconds) {
     BOOL _open, _bare, _placed, _away;   // _away: a stand-in flies in the discs' place
     NSInteger _soloed;
     SGSingStemPhase _phase;
+    CAShapeLayer *_ring;                // round next, while a hold on it asks for the way over
+    Force _force;
+    CFAbsoluteTime _forcedAt;
+    NSUInteger _holds, _looks;
+    CFTimeInterval _pulsed;             // the beat the glow last swelled on, or is to
     CFAbsoluteTime _tappedPlay;
 }
 
@@ -516,6 +527,20 @@ static BOOL springOn(Spring *s, double seconds) {
     _previous = [self button:@"backward.fill" size:26 title:SGL(@"Previous track") tap:^(SGRStemDeck *deck) { [deck skip:-1]; }];
     _play = [self button:@"pause.fill" size:38 title:SGL(@"Pause") tap:^(SGRStemDeck *deck) { [deck togglePlay]; }];
     _next = [self button:@"forward.fill" size:26 title:SGL(@"Next track") tap:^(SGRStemDeck *deck) { [deck skip:1]; }];
+    UILongPressGestureRecognizer *force = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(nextHeld:)];
+    force.minimumPressDuration = 0.2;
+    [_next addGestureRecognizer:force];
+    _next.accessibilityCustomActions = @[[[UIAccessibilityCustomAction alloc] initWithName:SGL(@"Go over with a transition") actionHandler:^BOOL(UIAccessibilityCustomAction *action) {
+        [weakSelf force:ForceWaits];
+        return YES;
+    }]];
+    _ring = [CAShapeLayer layer];
+    _ring.fillColor = nil;
+    _ring.strokeColor = UIColor.whiteColor.CGColor;
+    _ring.lineWidth = 3;
+    _ring.lineCap = kCALineCapRound;
+    _ring.opacity = 0;
+    [_next.layer addSublayer:_ring];
     // Spotify's own ⋯, which is faded with the title row it is in.
     _more = [self button:@"ellipsis" size:20 title:SGL(@"More") tap:^(SGRStemDeck *deck) {
         SGRActivate(SGRFindByIdentifier(sg_host, @"Context menu", &kSpotifyMoreKey));
@@ -576,7 +601,33 @@ static BOOL springOn(Spring *s, double seconds) {
     BOOL can = _phase == SGSingStemMixed || (_phase == SGSingStemAlone && SGSingMashupCanCross() && _bar.nextName);
     CGFloat alpha = _bare ? 0 : can ? 1 : 0.45;
     if (fabs(_middle.alpha - alpha) > 0.01) _middle.alpha = alpha;
+    if (_force > ForceFills) [self pushOn];
+    // Spotify adds views of its own with a song, a while after it began (Switch to video): faded as the rest, looked for once a second.
+    if (++_looks % 10 == 0 && self.superview && shown()) SGRPlayerStemsFade(YES);
     [self showRims];
+    if (!state.isPaused) [self pulse];
+}
+
+// The light behind the discs swells on each beat and sinks until the next: one animation a beat, which the render server plays.
+- (void)pulse {
+    double period = 0, next = 0;
+    if (_open || _bare || SGRReduceMotion() || !SGSingMashupBeat(&period, &next) || next > 0.16) return;
+    CFTimeInterval at = CACurrentMediaTime() + next;
+    if (at - _pulsed < period * 0.6) return;
+    _pulsed = at;
+    for (int i = 0; i < 2; i++) {
+        CALayer *layer = _glow[i].layer;
+        CFTimeInterval begins = [layer convertTime:at fromLayer:nil];
+        CABasicAnimation *swells = [CABasicAnimation animationWithKeyPath:@"transform.scale"], *lights = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        swells.fromValue = @1.14, swells.toValue = @1;
+        lights.fromValue = @1, lights.toValue = @(layer.opacity);
+        for (CABasicAnimation *animation in @[swells, lights]) {
+            animation.beginTime = begins;
+            animation.duration = fmin(period, 0.7);
+            animation.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionEaseOut];
+            [layer addAnimation:animation forKey:animation.keyPath];
+        }
+    }
 }
 
 - (BOOL)wantsTwo:(SGSingStemBar)bar {
@@ -621,6 +672,7 @@ static BOOL springOn(Spring *s, double seconds) {
     put(_previous, size.width / 2 - width * 0.24, play, 64);
     put(_play, size.width / 2, play, 72);
     put(_next, size.width / 2 + width * 0.24, play, 64);
+    if (!_ring.path) _ring.path = [UIBezierPath bezierPathWithArcCenter:CGPointMake(32, 32) radius:30 startAngle:-M_PI_2 endAngle:1.5 * M_PI clockwise:YES].CGPath;
 
     // Over against the stem mode's own button (PlayerHeader.x).
     CGFloat side = SGRGlassCircleSize;
@@ -747,6 +799,8 @@ static BOOL sg_reading;
 }
 
 - (void)setMainHidden:(BOOL)hidden {
+    // The player opens and closes on the one disc.
+    if (hidden) [self openParts:NO];
     _away = hidden;
     _drop.alpha = hidden || _open ? 0 : 1;
 }
@@ -777,6 +831,7 @@ static BOOL sg_reading;
     NSString *artOf = nil;
     UIImage *art = SGRNowPlayingArtwork(&artOf, NULL);
     if (art && !playing.cover && [artOf isEqualToString:playing.uri]) playing.cover = art;
+    SGSingStemPhase was = _phase;
     _phase = SGSingMashupPhase();
     NSString *base = SGSingMashupBaseTrack();
     NSArray<SPTPlayerTrack *> *queue = coming();
@@ -788,6 +843,8 @@ static BOOL sg_reading;
     SGRStemSong *after = _phase == SGSingStemAlone ? nil : songOf(queue.firstObject);
 
     if (_discs[_main].song != first && _discs[_main].song) {
+        // Skipped to, forward or back, it starts as one disc, not as the parts of the last one.
+        if (was == SGSingStemAlone && _phase == SGSingStemAlone) [self openParts:NO], [self force:ForceNone];
         // Another song is the first now: its disc takes over, from where it is as the second, or grown from nothing.
         NSInteger other = 1 - _main;
         if (_discs[other].song != first) {
@@ -902,7 +959,12 @@ static UIControl *addControl(void) {
 
 - (void)toggleParts {
     [_feedback selectionChanged];
-    BOOL open = _open = !_open;
+    [self openParts:!_open];
+}
+
+- (void)openParts:(BOOL)open {
+    if (open == _open) return;
+    _open = open;
     if (!open) [self solo:-1];
     _fold.glyph.tintColor = open ? SGRPlayerLitColor() : SGRPrimary();
     for (SGRStemPart *part in _parts) {
@@ -939,12 +1001,70 @@ static id<SPTPlayer> player(void) {
     [_feedback selectionChanged];
 }
 
-// With both songs there, on is to the one that came in, at its next bar.
+// A tap goes there at once. With both songs there, on is to the one that came in, at its next bar; on the way to it Spotify is at
+// that song already, and it begins.
 - (void)skip:(int)by {
     [_feedback selectionChanged];
+    [self force:ForceNone];
+    [self openParts:NO];
     if (by > 0 && _phase == SGSingStemMixed) SGSingMashupFinish();
-    else if (by > 0) SGSingMashupGo(nil, SGSingLeaveSkip);
+    else if (by > 0 && _phase == SGSingStemCrossing) SGKaraokeSeek(0);
+    else if (by > 0) SGSingMashupGo(nil, SGSingLeaveNow);
     else [player() skipToPreviousTrackWithOptions:nil];
+}
+
+- (void)nextHeld:(UILongPressGestureRecognizer *)hold {
+    if (hold.state == UIGestureRecognizerStateBegan) {
+        if (_phase != SGSingStemAlone || !_bar.nextName || _force != ForceNone) return;
+        [self force:ForceFills];
+        NSUInteger holds = ++_holds;
+        __weak typeof(self) weakSelf = self;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kFills * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            SGRStemDeck *deck = weakSelf;
+            if (deck && deck->_force == ForceFills && deck->_holds == holds) [deck force:ForceWaits];
+        });
+    } else if (hold.state != UIGestureRecognizerStateChanged && _force == ForceFills) {
+        [self force:ForceNone];   // let go too soon
+    }
+}
+
+- (void)force:(Force)force {
+    if (force == _force) return;
+    if (force == ForceWaits && _phase != SGSingStemAlone) force = ForceNone;
+    _force = force;
+    _forcedAt = CFAbsoluteTimeGetCurrent();
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    if (force != ForceSent) [_ring removeAllAnimations];
+    _ring.opacity = force == ForceNone ? 0 : 1;
+    _ring.strokeEnd = 1;
+    [CATransaction commit];
+    if (force == ForceFills) {
+        CABasicAnimation *fills = [CABasicAnimation animationWithKeyPath:@"strokeEnd"];
+        fills.fromValue = @0;
+        fills.duration = kFills;
+        [_ring addAnimation:fills forKey:@"fills"];
+    } else if (force == ForceWaits) {
+        [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
+        CABasicAnimation *waits = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        waits.toValue = @0.3;
+        waits.duration = 0.5;
+        waits.autoreverses = YES;
+        waits.repeatCount = HUGE_VALF;
+        if (!SGRReduceMotion()) [_ring addAnimation:waits forKey:@"waits"];
+        [self pushOn];
+    }
+}
+
+// Asked by the look ten times a second while a way over is wanted: it goes out once it can, and the ring goes as the next song is in.
+- (void)pushOn {
+    double since = CFAbsoluteTimeGetCurrent() - _forcedAt;
+    if (_force == ForceWaits && _phase == SGSingStemAlone && SGSingMashupCanCross()) {
+        [self force:ForceSent];
+        SGSingMashupGo(nil, SGSingLeaveSkip);
+    } else if (_force == ForceSent ? since > 1.5 && _phase != SGSingStemCrossing : since > kForceMost || _phase != SGSingStemAlone) {
+        [self force:ForceNone];
+    }
 }
 
 - (void)save {
@@ -1154,11 +1274,13 @@ void SGRPlayerStemsToggleParts(void) {
 void SGRPlayerStemsTurn(BOOL on) {
     if (on == (SGSingMashupNow() != SGSingMashupOff)) return;
     SGSingMashupTurn(on);
-    // The background is the cover, blurred and still, while the discs are there, and the one chosen before and after.
+    if (!on) SGSingMixSetBeta(NO);
+    // The background is the cover's colors, drifting, while the discs are there, and the one chosen before and after.
     SGRPlayerMotionFollowBackground();
     SGRPlayerVisualiserUpdate();
     SGRPlayerFieldApplyBackground();
     SGRPlayerLandscapeBackgroundChanged();
+    SGRPlayerLyricLineUpdate();
     SGRPlayerStemsLayout(nil);
     [sg_host setNeedsLayout];   // the slider in the title row comes and goes with it
 }

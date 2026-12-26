@@ -10,6 +10,7 @@ const char *const SGLanguage_ru[] = {
     "Mix with the next song", "Смешать со следующей песней",
     "Mix type", "Тип микса",
     "Hold to hear only this song", "Удерживайте, чтобы слышать только эту песню",
+    "Go over with a transition", "Перейти с плавным переходом",
     "The next song after about half a minute", "Следующая примерно через полминуты",
     "Balanced", "Сбалансированный",
     "The next song after about a minute", "Следующая примерно через минуту",

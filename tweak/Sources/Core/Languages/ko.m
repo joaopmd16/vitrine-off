@@ -9,6 +9,7 @@ const char *const SGLanguage_ko[] = {
     "Mix with the next song", "다음 노래와 섞기",
     "Mix type", "믹스 유형",
     "Hold to hear only this song", "길게 누르면 이 노래만 들립니다",
+    "Go over with a transition", "전환 효과로 넘어가기",
     "The next song after about half a minute", "약 30초 후 다음 노래",
     "Balanced", "균형",
     "The next song after about a minute", "약 1분 후 다음 노래",
