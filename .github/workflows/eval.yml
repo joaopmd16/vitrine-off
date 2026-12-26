@@ -27,7 +27,10 @@ jobs:
           xargs -P 4 -n 1 bash /tmp/one.sh < /tmp/all | tee /tmp/out
           ! grep -q '^BAD' /tmp/out
   stems:
-    runs-on: macos-26
+    strategy:
+      fail-fast: false
+      matrix: {os: [macos-14, macos-15, macos-26]}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
@@ -42,7 +45,7 @@ jobs:
           python3 -m venv b; b/bin/pip install -q "torch==2.7.0" "coremltools==9.0" "numpy<2.4" onnx onnxruntime einops rotary-embedding-torch 2>&1 | tail -3
           b/bin/python src/scripts/beat-model.py model/VitrineBeat.mlmodelc 2>&1 | grep "beat model"
       - run: |
-          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)"
           src/harness/sing/stems/build.sh "$PWD/model"
           cd src/harness/sing/build/stems
           (./stems slow slow.wav 2>&1 | sed "s/^/STEMS slow: /" > slow.txt) & (./stems loads loads.wav 2>&1 | sed "s/^/STEMS loads: /" > loads.txt) &
