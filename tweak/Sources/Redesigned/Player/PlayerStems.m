@@ -1289,7 +1289,10 @@ static id<SPTPlayer> player(void) {
 
 - (void)turn:(SGSingMixPart)part {
     if (!SGSingMashupHasPart(part)) {
-        [self offerParts];
+        // Chosen but not told apart yet: their model loads after the vocals', for a while after each install. Which is where, is said.
+        NSString *where = SGSingMixBeta() ? SGSingWhereText() : nil;
+        if (where) SGShowNotice(SGTopController(), SGL(@"Runs on"), where);
+        else [self offerParts];
         return;
     }
     if (_phase == SGSingStemCrossing) return;

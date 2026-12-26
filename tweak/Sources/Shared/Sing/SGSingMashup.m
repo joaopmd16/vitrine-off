@@ -1333,7 +1333,9 @@ void SGSingMashupHearSong(NSInteger which) {
 
 #pragma mark - the parts
 
-BOOL SGSingMashupHasPart(SGSingMixPart part) { return sg_fourParts || part == SGSingMixVocals || part == SGSingMixMelody; }
+BOOL SGSingMashupHasPart(SGSingMixPart part) {
+    return part == SGSingMixVocals || part == SGSingMixMelody || (sg_fourParts && sg_mixes && SGSingEngineTellsParts(sg_mixes));
+}
 BOOL SGSingMashupFromBase(SGSingMixPart part) { return sg_parts >> part & 1; }
 
 BOOL SGSingMashupSettled(SGSingMixPart part) {

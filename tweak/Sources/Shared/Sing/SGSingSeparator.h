@@ -68,6 +68,8 @@ typedef struct {
 // its parts are needed, and otherwise only where the Neural Engine has time to spare.
 - (void)setParts:(SGSingSeparator *)parts;
 - (void)setPartsNeeded:(BOOL)needed;
+// NO keeps them from running where they are not needed: they are only held ready, for Feature Beta to come on.
+- (void)setPartsSpare:(BOOL)spare;
 - (BOOL)hasParts;
 - (SGSingSeparatorStats)stats;
 // The stems the next window will have: 1, the vocals, or kSGSingMostStems. Asked once before each, by the thread that separates.

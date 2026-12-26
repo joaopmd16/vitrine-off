@@ -342,7 +342,11 @@ static BOOL sg_partsOut;
 static int sg_partsOuts;
 
 static NSURL *partsURL(void) {
-    return SGSingVoiceModelURL() && !sg_partsOut ? SGSingModelURL() : nil;
+    if (sg_partsOut) return nil;
+    if (SGSingVoiceModelURL()) return SGSingModelURL();
+    // With the stem mode there to be opened they are loaded beside the vocals' before Feature Beta comes on with it, and stay as it
+    // goes: let go each time, they came back a while after the four parts were on screen.
+    return SGEnabled(SGKeyStemMode) && SGSingChosenModel() == SGSingModelFull && SGSingModelURLOf(SGSingModelFull) ? SGSingModelURLOf(SGSingModelStems) : nil;
 }
 
 static void wantModel(void) {
@@ -591,6 +595,7 @@ static void updateNeeds(void) {
     float drums = instrumentNow(SGKeySingDrums), bass = instrumentNow(SGKeySingBass), other = instrumentNow(SGKeySingOther);
     BOOL needed = SGStagePartsApart() && (drums != other || bass != other || SGStageOn() || SGSingMashupNow() != SGSingMashupOff);
     [SGSingLoaderSeparator() setPartsNeeded:needed];
+    [SGSingLoaderSeparator() setPartsSpare:SGStagePartsApart()];
     SGSingEngine *engine = atomic_load(&sg_engine);
     if (engine) SGSingEngineSetPartsNeeded(engine, needed);
 }
@@ -1651,7 +1656,8 @@ static void watch(void) {
             if ([track isEqualToString:sg_picked]) SGSingMashupPick(nil);
         }
         forget(@"another song plays", NO);
-        if (sg_partsOut && sg_partsOuts < 2) {
+        // The stem mode is its four parts, so there they are tried again with each song.
+        if (sg_partsOut && (sg_partsOuts < 2 || SGSingMashupNow() != SGSingMashupOff)) {
             sg_partsOut = NO;
             if (SGSingRuns()) apply();
         }

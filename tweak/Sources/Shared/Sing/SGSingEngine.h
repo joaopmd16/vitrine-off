@@ -184,6 +184,8 @@ unsigned SGSingEngineLandedIn(SGSingEngine *engine);
 // Whether what is heard needs the drums and the bass apart: what was kept without them is then not taken from the memory. Where
 // they are not told apart, the instruments are one part, as loud as the loudest of them is asked for.
 void SGSingEngineSetPartsNeeded(SGSingEngine *engine, bool needed);
+// Whether the last window it separated told the drums and the bass apart, which takes their model, loaded after the vocals'.
+bool SGSingEngineTellsParts(SGSingEngine *engine);
 // Where the rings are: positions count frames of Spotify's sound since the engine was made, from `base` on in this `generation`.
 typedef struct { unsigned generation; uint64_t base, written, ready, played; } SGSingEnginePlace;
 SGSingEnginePlace SGSingEngineWhere(SGSingEngine *engine);

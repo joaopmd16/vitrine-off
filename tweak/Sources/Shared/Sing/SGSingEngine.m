@@ -84,6 +84,7 @@ struct SGSingEngine {
     _Atomic uint64_t stalled;     // frames of silence played with the song held where it was, and frames gone back
     atomic_bool hold;             // SGSingEngineSetHold
     atomic_bool partsNeeded;      // SGSingEngineSetPartsNeeded
+    atomic_bool tellsParts;       // SGSingEngineTellsParts
     atomic_bool landed;           // SGSingEngineLanded, with the frames of the new sound handed over by then
     atomic_uint landedFrames;
     _Atomic uint64_t aheadStops;  // renders whose reading ahead stopped where Spotify's mixer had no sound yet
@@ -1229,6 +1230,25 @@ static void *work(void *argument) {
         NSError *error;
         BOOL separated = YES;
         int stems = separator.stems;
+        // The drums and the bass are told apart from here on. While one song plays whole nothing is heard of what was separated ahead
+        // without them, half a minute of it at most, so it is done again with them, from where the sound is.
+        if (stems > 1 && !atomic_load(&engine->tellsParts)) {
+            atomic_store(&engine->tellsParts, true);
+            if (atomic_load(&engine->mash) && !atomic_load(&engine->hold) && start > played + 2 * hop) {
+                pthread_mutex_lock(&engine->memoryLock);
+                if (engine->ownedGeneration == generation && atomic_load(&engine->generation) == generation) {
+                    start = previousEnd = played + hop;
+                    lead = 0;
+                    atomic_store_explicit(&engine->ready, start, memory_order_release);
+                    engine->nextLevel = start / kLevelBlock + 1;
+                    SGSingMemoryBreak(engine->memory);
+                    engine->kept = start;
+                }
+                pthread_mutex_unlock(&engine->memoryLock);
+                continue;
+            }
+        }
+        if (stems == 1) atomic_store(&engine->tellsParts, false);
         bool rests = inBreak(engine, generation, start, sound);
         if (rests) {
             for (int c = 0; c < 2 * stems; c++) memset(engine->stems[c / 2][c % 2], 0, span * sizeof(float));
@@ -1507,6 +1527,10 @@ void SGSingEngineSetMashSnap(SGSingEngine *engine, unsigned beats) {
 
 void SGSingEngineSetPartsNeeded(SGSingEngine *engine, bool needed) {
     atomic_store(&engine->partsNeeded, needed);
+}
+
+bool SGSingEngineTellsParts(SGSingEngine *engine) {
+    return atomic_load(&engine->tellsParts);
 }
 
 void SGSingEngineSetMashLead(SGSingEngine *engine, double seconds) {
