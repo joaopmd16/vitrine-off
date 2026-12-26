@@ -292,7 +292,7 @@ int main(void) {
                 off = fmax(off, fabs(one[i].at - one[i - 1].at - 60 / kSongs[c].bpm));
             }
             printf("\nthe new one in at %.1f s, the old one over at %.1f s, off its beat by %.0f ms at most before", b ? two[0].at : -1, a ? one[a - 1].at : -1, off * 1000);
-            bad += off > 0.02 || !b || (c == 0 && (fabs(two[0].at - 68.5) > 4 || one[a - 1].at < 73 || one[a - 1].at > 86));
+            bad += off > 0.02 || !b || (c == 0 && (fabs(two[0].at - 68.5) > 4 || one[a - 1].at < 67 || one[a - 1].at > 75));
             printf("\n%d beats of both, %.0f ms apart at most\n", both, worst * 1000);
             bad += !c && (both < 2 || worst > 0.03);
         }
