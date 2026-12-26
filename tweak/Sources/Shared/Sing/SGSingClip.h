@@ -4,6 +4,7 @@
 #import <Foundation/Foundation.h>
 #import "SGSingBeat.h"
 #import "SGSingEngine.h"
+#import "SGSingSeparator.h"
 
 @interface SGSingClip : NSObject {
 @public
