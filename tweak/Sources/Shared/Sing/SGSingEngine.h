@@ -125,6 +125,7 @@ typedef struct {
     unsigned generation;
     float gain;
     bool repeats;     // goes round for as long as it is the base, rather than once
+    bool carries;     // goes on with the very sound of the base before it: taken up with no fade
 } SGSingBase;
 // On, the song that plays goes on as it was; the next flush, or a position told to MashFrom, begins the first one mashed.
 void SGSingEngineSetMash(SGSingEngine *engine, bool on);
@@ -151,6 +152,8 @@ enum { kSGSingMostSteps = 4 };
 typedef enum { kSGSingTailNone, kSGSingTailPlays, kSGSingTailJoined } SGSingTailState;
 // `joins`, a share of the tail from 0 to 1, is where the new song comes in at the soonest. Once in, the tail is played to its end
 // and not again: from there on all is the song's.
+// Another place for the new song to come in, before it has.
+void SGSingEngineSetTailJoins(SGSingEngine *engine, double joins);
 void SGSingEngineArmTail(SGSingEngine *engine, double joins);
 // How far the loop is, 0 to 1, and whether it has ended.
 double SGSingEngineLoopPlace(SGSingEngine *engine);

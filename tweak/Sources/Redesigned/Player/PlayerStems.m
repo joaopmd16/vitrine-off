@@ -939,9 +939,10 @@ static BOOL sg_reading;
         SGSingMashupClips(likely);
     }
     _two = [self wantsTwo:SGSingMashupBar()];
+    if (_two && !before && !_over) [self openParts:NO];   // the next song comes in: that is shown, not the parts
     // Spotify is at the next song already as this one goes on to the mark (Sing.h): what is heard is what is shown.
     SGRStemSong *first = one ? playing : (base ? sg_songs[base] : nil) ?: _discs[_main].song ?: playing;
-    SGRStemSong *coming1 = songOf(queue.firstObject), *next = !one ? playing : _over ? songOf(queue.count ? queue[_pick] : nil) : (_phase == SGSingStemOver && base ? sg_songs[base] : nil) ?: coming1;
+    SGRStemSong *coming1 = songOf(queue.firstObject), *next = !one ? (base && [playing.uri isEqualToString:base] ? coming1 : playing) : _over ? songOf(queue.count ? queue[_pick] : nil) : (_phase == SGSingStemOver && base ? sg_songs[base] : nil) ?: coming1;
     SGRStemSong *after = !one ? coming1 : _over && queue.count > 1 ? songOf(queue[(_pick + 1) % queue.count]) : nil;
 
     if (_discs[_main].song != first && _discs[_main].song) {
@@ -986,7 +987,7 @@ static BOOL sg_reading;
 
     if (![_title.text isEqualToString:first.title ?: @""]) _title.text = first.title ?: @"";
     if (![_artist.text isEqualToString:first.artist ?: @""]) _artist.text = first.artist ?: @"";
-    [_names[0] showSong:first];
+    if (_two) [_names[0] showSong:first];   // on their way out they stay what they were
     if (_two) [_names[1] showSong:next];
     // The way the bar shows is to the queue's next song, whichever the mashup is with.
     SGRStemSong *due = one ? coming1 : next;
@@ -1015,7 +1016,7 @@ static BOOL sg_reading;
         if (bare) self->_middle.alpha = 0;
         self->_title.alpha = self->_artist.alpha = two && !open ? 0 : 1;
         self->_names[0].alpha = self->_names[1].alpha = two && !open ? 1 : 0;
-        self->_third.alpha = two && !open && !bare ? 1 : 0;
+        self->_third.alpha = two && !open && !bare && self->_phase == SGSingStemOver && self->_over ? 1 : 0;
         self->_drop.alpha = open || self->_away ? 0 : 1;
         for (int i = 0; i < 2; i++) self->_glow[i].alpha = open || self->_away ? 0 : 1;
     }, nil);

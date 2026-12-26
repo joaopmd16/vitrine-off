@@ -1,5 +1,6 @@
 #import "SGSingClip.h"
 #import "Core/SGLog.h"
+#import "SGSingBeatModel.h"
 #import "SGSingSeparator.h"
 
 static const uint64_t kMost = 18 * kSGSingRate, kLeast = 8 * kSGSingRate;
@@ -59,9 +60,10 @@ static const uint64_t kOver = kSGSingRate / 4, kHop = kSGSingWindowFrames - kOve
         memset(in[c], 0, sizeof in[c]);
         memcpy(in[c], _song[c] + start, (size_t)count * sizeof(float));
     }
-    // The vocals, and all the rest as one: half the work of telling the drums and the bass apart too, for what is heard together.
-    int stemCount = 1;
-    [separator vocalsAlone];
+    // Each part goes over at a time of its own, so the drums and the bass are told apart where their model is in.
+    int stemCount = start && !self.apart ? 1 : separator.stems;
+    if (start && self.apart && stemCount == 1) return NO;   // that model went meanwhile
+    if (stemCount == 1) [separator vocalsAlone];
     if (![separator separateLeft:in[0] right:in[1] vocalsLeft:stems[0][0] vocalsRight:stems[0][1] error:nil]) return NO;
     for (int s = 1; s < stemCount; s++) [separator readStem:s left:stems[s][0] right:stems[s][1]];
     if (!start) self.apart = stemCount > 1;
@@ -83,10 +85,13 @@ static const uint64_t kOver = kSGSingRate / 4, kHop = kSGSingWindowFrames - kOve
 - (void)hear {
     float *rest = malloc((size_t)frames * sizeof(float));
     if (rest) {
+        double sum = 0;
+        for (uint64_t i = 0; i < frames; i++) sum += (_song[0][i] + _song[1][i]) * (_song[0][i] + _song[1][i]) / 4;
+        self.loud = sqrt(sum / (double)frames);
         for (uint64_t i = 0; i < frames; i++) {
             rest[i] = (_song[0][i] + _song[1][i]) / 2 - (parts[kSGSingMashVocals][0][i] + parts[kSGSingMashVocals][1][i]) * (0.5f / kSGSingLoopScale);
         }
-        // Not by the beat model, which takes an iPhone many seconds and is the playing song's.
+        // At once without the beat model, which takes an iPhone some seconds.
         BOOL told = SGSingHearPulse(rest, frames, kSGSingRate, 0, &pulse);
         if (told) SGSingSharpenPulse(rest, frames, kSGSingRate, &pulse);
         SGSingHearNotes(rest, frames, kSGSingRate, pulse.notes);
@@ -95,6 +100,18 @@ static const uint64_t kOver = kSGSingRate / 4, kHop = kSGSingWindowFrames - kOve
         self.heard = told;
     } else {
         self.failed = YES;
+    }
+    float *whole = self.heard ? malloc((size_t)frames * sizeof(float)) : NULL;
+    if (whole) {
+        for (uint64_t i = 0; i < frames; i++) whole[i] = (_song[0][i] + _song[1][i]) / 2;
+        SGSingPulse model;
+        if (SGSingBeatModelHear(whole, frames, kSGSingRate, &model)) {
+            SGSingSharpenPulse(rest, frames, kSGSingRate, &model);
+            memcpy(model.notes, pulse.notes, sizeof model.notes);
+            better = model;
+            self.refined = YES;
+        }
+        free(whole);
     }
     free(rest);
     // As it came it is not needed any more.
