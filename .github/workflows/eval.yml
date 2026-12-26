@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: {ref: aa392801ef8241f98ed3e769f954f5375015e257, persist-credentials: false, path: src}
+        with: {ref: 1ff52b9608b45a87b5f039e67356c0e2c883d04d, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: {ref: aa392801ef8241f98ed3e769f954f5375015e257, persist-credentials: false, path: src}
+        with: {ref: 1ff52b9608b45a87b5f039e67356c0e2c883d04d, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
