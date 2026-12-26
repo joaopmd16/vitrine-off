@@ -654,6 +654,8 @@ static UIMenu *stemItems(void) {
     if (shuffle) [items addObject:item(SGL(@"Shuffle"), @"shuffle", options.shufflingContext, ^{ SGRActivate(shuffle); })];
     if (repeat) [items addObject:item(SGL(@"Repeat"), options.repeatingTrack ? @"repeat.1" : @"repeat", options.repeatingContext || options.repeatingTrack, ^{ SGRActivate(repeat); })];
     return [UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:items];
+}
+
 static UIAction *karaokeItem(UIView *anchor) {
     if (!SGSingMenuOffered()) return nil;
     BOOL on = SGSingOn();

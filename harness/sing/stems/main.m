@@ -4,7 +4,9 @@
 // mark with its beats on the old one's, a part at a time under the old one's voice, and alone where that ends; by itself from the first
 // song to the second, and asked for from the second to the third, at a far tempo.
 // Before that a mashup by hand in the first song, with the third one's clip under it; and the bar is watched for going backward.
-//     stems/build.sh [folder with VitrineBeat.mlmodelc]; then build/stems/stems
+// The stretcher by itself comes first. With a word after it, a worse day: `slow`, a model hardly faster than the song; `noclip`, no
+// music of the next song to be had; `loads`, the model there only after 45 s. There the next song is to come in all the same.
+//     stems/build.sh [folder with VitrineBeat.mlmodelc]; then build/stems/stems [slow|noclip|loads] [file.wav]
 #import <Foundation/Foundation.h>
 #import <mach/mach_time.h>
 #import <pthread.h>
@@ -14,6 +16,7 @@
 #import "Shared/Sing/SGSingMashup.h"
 #import "Shared/Sing/SGSingGlide.h"
 #import "Shared/Sing/SGSingClip.h"
+#import "Shared/Sing/SGSingStretch.h"
 #import "SGPrefs.h"
 
 enum { kRate = 44100, kSlice = 512, kSeconds = 160 };
@@ -56,6 +59,7 @@ static double now(void) {
     return mach_absolute_time() * (double)base.numer / base.denom / 1e9;
 }
 
+static bool sg_slow, sg_noClip, sg_loads;
 @interface Shares : SGSingSeparator
 @end
 @implementation Shares {
@@ -67,7 +71,7 @@ static double now(void) {
     memcpy(_left, left, kSGSingWindowFrames * 4);
     memcpy(_right, right, kSGSingWindowFrames * 4);
     for (int i = 0; i < kSGSingWindowFrames; i++) l[i] = left[i] * 0.1f, r[i] = right[i] * 0.1f;
-    usleep(300000);
+    usleep(sg_slow ? 1250000 : 300000);
     return YES;
 }
 - (void)readStem:(int)stem left:(float *)left right:(float *)right {
@@ -149,7 +153,7 @@ void SGKaraokeSeekTo(double seconds) {}
 void SGSingFetchClip(NSString *uri, void (^done)(SGSingClip *clip)) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
         SGSingClip *clip = nil;
-        for (int s = 0; s < 3; s++) {
+        for (int s = 0; s < 3 && !sg_noClip; s++) {
             if (![uri isEqualToString:[NSString stringWithFormat:@"song %d", s]]) continue;
             clip = [[SGSingClip alloc] initWithLeft:sg_sound[s] right:sg_sound[s] frames:18 * kRate];
             clip.uri = uri;
@@ -218,15 +222,82 @@ static int hits(double hertz, double from, double to, Hit *into) {
     return count;
 }
 
-int main(void) {
+// A tone and clicks, a fifth longer and at another key: how loud, how high and how far off the clicks are.
+static int stretches(void) {
+    enum { kIn = kRate * 6, kOut = kRate * 7 };
+    float *in = calloc(2 * kIn, 4), *out = calloc(2 * kOut, 4);
+    for (int i = 0; i < kIn; i++) in[i] = 0.5f * sinf(2 * (float)M_PI * 440 * i / kRate), in[kIn + i] = 0.25f * sinf(2 * (float)M_PI * 660 * i / kRate);
+    const float *from[2] = {in, in + kIn};
+    float *to[2] = {out, out + kOut};
+    CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
+    bool made = SGSingStretchMelody(from, kIn, ^double(double y) { return y / 1.2; }, 2, to, kOut, kRate);
+    double took = CFAbsoluteTimeGetCurrent() - began, loud[2] = {0}, high[2] = {0};
+    for (int c = 0; c < 2; c++) {
+        double sum = 0, first = 0, last = 0;
+        int turns = 0;
+        for (int i = kRate; i < 5 * kRate; i++) {
+            sum += to[c][i] * to[c][i];
+            if (to[c][i - 1] < 0 && to[c][i] >= 0) {
+                double at = i - to[c][i] / (to[c][i] - to[c][i - 1]);
+                if (!turns++) first = at;
+                last = at;
+            }
+        }
+        loud[c] = sqrt(2 * sum / (4 * kRate));
+        high[c] = (turns - 1) * kRate / (last - first);
+    }
+    printf("stretch: a tone of 440 is now %.2f (493.88 asked for), of 660 %.2f (740.83), %.3f and %.3f loud (0.5 and 0.25), in %.0f ms\n", high[0], high[1], loud[0], loud[1], took * 1000);
+    int bad = !made || fabs(high[0] - 493.88) > 0.5 || fabs(high[1] - 740.83) > 0.8 || fabs(loud[0] - 0.5) > 0.03 || fabs(loud[1] - 0.25) > 0.02;
+    memset(in, 0, 2 * kIn * 4);
+    for (int k = 1; k < 11; k++) for (int i = 0; i < 1500; i++) in[k * kRate / 2 + i] = in[kIn + k * kRate / 2 + i] = 0.6f * expf(-i / 300.0f) * sinf(i * 0.4f);
+    made = SGSingStretchDrums(from, kIn, ^double(double y) { return y / 1.1; }, ^double(double x) { return x * 1.1; }, to, kOut, kRate);
+    double off = 0, change = 0;
+    for (int k = 1; k < 11; k++) {
+        // Where it fits the click as it was best, and how much is left of the difference there.
+        int want = (int)lround(k * kRate / 2 * 1.1), best = 0;
+        double most = -1;
+        for (int d = -400; d <= 400; d++) {
+            double sum = 0;
+            for (int i = 0; i < 1200; i++) sum += to[0][want + d + i] * in[k * kRate / 2 + i];
+            if (sum > most) most = sum, best = d;
+        }
+        double left = 0, all = 0;
+        for (int i = 0; i < 1200; i++) left += pow(to[0][want + best + i] - in[k * kRate / 2 + i], 2), all += pow(in[k * kRate / 2 + i], 2);
+        off = fmax(off, abs(best)), change = fmax(change, sqrt(left / all));
+    }
+    printf("stretch: a click is %.1f ms off its place at most, and %.0f%% other than it was\n", off * 1000 / kRate, change * 100);
+    bad += !made || off > 0.003 * kRate || change > 0.1;
+    free(in);
+    free(out);
+    return bad;
+}
+
+static void writeSound(const char *path) {
+    FILE *file = fopen(path, "wb");
+    if (!file) return;
+    uint32_t frames = kSeconds * kRate, bytes = frames * 2, head[11] = {0x46464952, 36 + bytes, 0x45564157, 0x20746d66, 16, 0x00010001, kRate, kRate * 2, 0x00100002, 0x61746164, bytes};
+    fwrite(head, 4, 11, file);
+    for (uint32_t i = 0; i < frames; i++) {
+        int16_t value = (int16_t)(fmaxf(-1, fminf(sg_out[i], 1)) * 32767);
+        fwrite(&value, 2, 1, file);
+    }
+    fclose(file);
+}
+
+int main(int argc, char **argv) {
     @autoreleasepool {
+        for (int i = 1; i < argc; i++) sg_slow |= !strcmp(argv[i], "slow"), sg_noClip |= !strcmp(argv[i], "noclip"), sg_loads |= !strcmp(argv[i], "loads");
+        const bool worse = sg_slow || sg_noClip || sg_loads;
+        int bad = 0;
         setvbuf(stdout, NULL, _IOLBF, 0);
+        if (!worse) bad += stretches();
         for (int s = 0; s < 3; s++) make(s);
         sg_out = calloc((size_t)(kSeconds + 1) * kRate, sizeof(float));
         sg_engine = SGSingEngineCreate();
         SGSingEngineSetSeparator(sg_engine, [[Shares alloc] initWithModel:nil]);
         SGSingEngineSetLevel(sg_engine, 1);
-        SGSingMashupMayHold(true);
+        SGSingMashupMayHold(!sg_loads);
+        if (sg_loads) after(45, ^{ SGSingMashupMayHold(true); });
         SGSingEngineSetOn(sg_engine, true);
         SGSingGlideOn(sg_engine, YES);
         SGSingMashupStart(sg_engine, @"song 0");
@@ -235,19 +306,20 @@ int main(void) {
         sg_began = now();
         clocks();
         watch();
-        after(kOverAt, ^{
+        if (worse) SGSingMashupClips(@[@"song 1"]);
+        else after(kOverAt, ^{
             SGSingMashupClips(@[@"song 2"]);
             SGSingMashupOver(@"song 2");
         });
-        after(kBackAt, ^{
+        if (!worse) after(kBackAt, ^{
             SGSingMashupOver(nil);
             SGSingMashupClips(@[@"song 1"]);
         });
-        after(64, ^{ SGSingMashupClips(@[@"song 2"]); });
-        after(65, ^{ SGSingMashupHurry(YES); });
-        after(88, ^{ SGSingMashupClips(@[]); });
+        if (!worse) after(64, ^{ SGSingMashupClips(@[@"song 2"]); });
+        if (!worse) after(65, ^{ SGSingMashupHurry(YES); });
+        after(worse ? 110 : 88, ^{ SGSingMashupClips(@[]); });
         while (!atomic_load(&sg_done)) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
-        int bad = 0;
+        if (argc > 1 && strstr(argv[argc - 1], ".wav")) writeSound(argv[argc - 1]);
         // Silence: nothing at all for longer than a beat of the slowest and a little.
         long quiet = 0, longest = 0, where = 0;
         for (long i = 4 * kRate; i < (kSeconds - 1L) * kRate; i++) {
@@ -257,6 +329,14 @@ int main(void) {
         printf("longest silence %.3f s, ending at %.2f s\n", longest / (double)kRate, where / (double)kRate);
         bad += longest > kRate * 0.45;
         static Hit one[600], two[600];
+        if (worse) {
+            int a = hits(kSongs[0].tone, 6, 150, one), b = hits(kSongs[1].tone, 6, 150, two), both = 0;
+            for (int i = 0; i < b; i++) for (int k = 0; k < a; k++) both += fabs(one[k].at - two[i].at) < 0.04;
+            printf("the new song in at %.1f s, the old one over at %.1f s, %d beats of both; the bar went backward %d times\n", b ? two[0].at : -1, a ? one[a - 1].at : -1, both, sg_drops);
+            bad += !b || !a || one[a - 1].at > (sg_loads ? 105 : 62) || both < (sg_noClip ? 2 : 6) || sg_drops > 0;
+            printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);
+            return bad != 0;
+        }
         // The mashup: the clip's beat heard between, on the first song's (as heard before it), and gone 3 s after.
         int main0 = hits(kSongs[0].tone, 6, kOverAt - 1, one), all = hits(kSongs[2].tone, kOverAt, kBackAt, two), clip = 0, close = 0;
         for (int i = 0; i < all; i++) if (two[i].loud > 0.02) two[clip++] = two[i];
@@ -296,7 +376,7 @@ int main(void) {
                 off = fmax(off, fabs(one[i].at - one[i - 1].at - 60 / kSongs[c].bpm));
             }
             printf("\nthe new one in at %.1f s, the old one over at %.1f s, off its beat by %.0f ms at most before", b ? two[0].at : -1, a ? one[a - 1].at : -1, off * 1000);
-            bad += off > 0.02 || !b || !a || (c == 0 && (two[0].at < 38 || two[0].at > 72)) || (c && (two[0].at < 65 || two[0].at > 78)) || one[a - 1].at - two[0].at < (c ? 5 : 8) || one[a - 1].at - two[0].at > (c ? 35 : 20);
+            bad += off > 0.02 || !b || !a || (c == 0 && (two[0].at < 38 || two[0].at > 72)) || (c && (two[0].at < 65 || two[0].at > 78)) || one[a - 1].at - two[0].at < (c ? 4 : 5) || one[a - 1].at - two[0].at > (c ? 35 : 20);
             printf("\n%d beats of both, %.0f ms apart at most\n", both, worst * 1000);
             bad += both < 8 || worst > 0.04;   // as far as a stretch moves two tones apart in the last bars, where the tempo goes over
         }

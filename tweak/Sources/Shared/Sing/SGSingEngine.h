@@ -127,6 +127,11 @@ typedef struct {
     bool repeats;     // goes round for as long as it is the base, rather than once
     float headroom;   // the share all is turned down by while its music and the song's voice are heard together: two songs at full level distort
     bool carries;     // goes on with the very sound of the base before it: taken up with no fade
+    double entry;     // the frame of the loop that is heard at `beat`: 0 unless something leads up to it
+    double again;     // with the next song late, the frames at its end that go round until it is there: 0 for eight bars
+    // The whole way over made in advance (SGSingBed.h), each part of it silent until its bar: what of it is asked for is there at once,
+    // whole, and only what goes, the song's or its own, fades. Nothing of it is taken up before its first bar.
+    bool baked;
 } SGSingBase;
 // On, the song that plays goes on as it was; the next flush, or a position told to MashFrom, begins the first one mashed.
 void SGSingEngineSetMash(SGSingEngine *engine, bool on);
@@ -173,7 +178,8 @@ bool SGSingEngineLoopOver(SGSingEngine *engine);
 // With the mash on, the seconds separated ahead of what plays: a whole stretch of a song, to play on while Spotify hands over the
 // next. At least what the engine holds anyway, and as much as its rings have room for.
 void SGSingEngineSetMashLead(SGSingEngine *engine, double seconds);
-// The seconds a part takes from the one song to the other once it goes, the loop's going down as the song's comes up; and how much
+// The seconds a part takes from the one song to the other once it goes, the loop's going down as the song's comes up (but with a baked
+// base, above); and how much
 // of it is the loop's now, 1 to 0. A new song comes in from nothing in the parts that are its own.
 void SGSingEngineSetMashFade(SGSingEngine *engine, int part, double seconds);
 float SGSingEngineMashShare(SGSingEngine *engine, int part);
