@@ -178,6 +178,7 @@ static void clocks(void) {
 
 static int sg_drops;
 static double sg_drop, sg_dropAt;
+// (Up to 0.3 s, as a beat is heard better, the player hides: PlayerStemBar.m.)
 // The bar between two looks at it: a fall is a fault unless the song or its stretch changed (one begins again near 0).
 static void watch(void) {
     static SGSingStemBar last;
@@ -188,7 +189,7 @@ static void watch(void) {
         SGSingStemBar bar = SGSingMashupBar();
         int track = atomic_load(&sg_track);
         double fall = last.at - bar.at;
-        if (last.known && bar.known && track == song && fabs(bar.to - last.to) < 0.01 && fall > 0.15 && bar.at >= 1) {
+        if (last.known && bar.known && track == song && fabs(bar.to - last.to) < 0.01 && fall > 0.3 && bar.at >= 1) {
             sg_drops++;
             if (fall > sg_drop) sg_drop = fall, sg_dropAt = now() - sg_began;
         }
@@ -244,7 +245,7 @@ int main(void) {
         });
         after(64, ^{ SGSingMashupClips(@[@"song 2"]); });
         after(65, ^{ SGSingMashupHurry(YES); });
-        after(88, ^{ SGSingMashupClips(@[]); });   // before its music is in hand, and with little of this song ahead
+        after(88, ^{ SGSingMashupClips(@[]); });
         while (!atomic_load(&sg_done)) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         int bad = 0;
         // Silence: nothing at all for longer than a beat of the slowest and a little.
