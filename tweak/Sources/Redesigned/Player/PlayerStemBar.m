@@ -28,6 +28,7 @@ static NSString *clockText(double seconds) {
     UIPanGestureRecognizer *_pan;
     SGSingStemBar _bar;
     double _drag;          // where a finger has it, -1 for none
+    double _farthest;      // it does not go back by less than a seek does: a better guess of where the song is would show as a twitch
     BOOL _tells;
 }
 
@@ -125,6 +126,8 @@ static UIImageView *roundCover(void) {
 - (void)showBar:(SGSingStemBar)bar paused:(BOOL)paused {
     if (!bar.known) bar = (SGSingStemBar){.mark = -1};
     if (!_nextName) bar.mark = -1;
+    if (bar.known && _drag < 0 && fabs(bar.to - _bar.to) < 0.5 && bar.at < _farthest && _farthest - bar.at < 4) bar.at = _farthest;
+    else _farthest = bar.at;
     _bar = bar;
     double at = _drag >= 0 ? _drag : fmin(bar.at, bar.to);
     CGFloat width = self.bounds.size.width, x = [self xAt:at], mark = bar.mark >= 0 ? [self xAt:bar.mark] : width;

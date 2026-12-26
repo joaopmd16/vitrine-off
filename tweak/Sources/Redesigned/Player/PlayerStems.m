@@ -37,7 +37,7 @@ static const CGFloat kLabel = 16, kDim = 0.4, kMiddle = 46, kButton = 44;
 static const NSTimeInterval kHold = 0.22, kLook = 0.1;
 static const NSUInteger kMostComing = 4;
 // The discs' radii as shares of the stage: alone, one of two at least and how much its share adds, held, and the third's.
-static const CGFloat kAlone = 0.225, kLeast = 0.125, kGrows = 0.10, kHeld = 0.24, kLet = 0.09, kThird = 0.105;
+static const CGFloat kAlone = 0.225, kLeast = 0.152, kGrows = 0.05, kHeld = 0.24, kLet = 0.09, kThird = 0.105;
 // Where the rows are, as shares of the player's height.
 static const CGFloat kNameRow = 0.660, kGlyphRow = 0.746, kBarRow = 0.806, kPlayRow = 0.925;
 static char kDeckKey, kMiddleGlassKey, kMoreGlassKey, kMoreDimKey, kAddKey, kQueueKey, kSpotifyMoreKey;
@@ -505,8 +505,6 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 120;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     _soloed = _heldSong = -1;
     _feedback = [UISelectionFeedbackGenerator new];
-    // The colors behind, dark enough that the discs are all there is to see.
-    self.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.62];
     for (int i = 0; i < 2; i++) {
         _glow[i] = [UIImageView new];
         [self addSubview:_glow[i]];
@@ -795,7 +793,7 @@ static BOOL sg_reading;
         // The one that goes leaves toward where it stood.
         x[other] = _where[other].r.at > 0.5 ? -0.2 : 0.24, y[other] = _where[other].r.at > 0.5 ? -0.2 : 0.24;
     } else {
-        double share = _over || _phase == SGSingStemOver ? 0.5 : _phase == SGSingStemMixed ? SGSingMashupShare() : 1;
+        double share = _over || _phase == SGSingStemOver ? 0.5 : _phase == SGSingStemMixed || _phase == SGSingStemCrossing ? 0.5 : 1;
         r[_main] = kLeast + kGrows * share;
         r[other] = kLeast + kGrows * (1 - share);
         if (_heldSong >= 0) {
@@ -891,6 +889,7 @@ static BOOL sg_reading;
     if (hidden) [self openParts:NO];
     _away = hidden;
     _drop.alpha = hidden || _open ? 0 : 1;
+    for (int i = 0; i < 2; i++) _glow[i].alpha = _drop.alpha;
 }
 
 // The cover becomes the disc: it starts where that was.
@@ -927,6 +926,12 @@ static BOOL sg_reading;
     // One song is the one that plays, alone or with another's music under its voice.
     BOOL one = _phase == SGSingStemAlone || _phase == SGSingStemOver, before = _two;
     if (!_over && one) _pick = 0;
+    if (_over) {
+        // Where the queue has it now; one that left it (it plays, or was taken out) takes the mashup with it.
+        NSUInteger at = [queue indexOfObjectPassingTest:^BOOL(SPTPlayerTrack *track, NSUInteger i, BOOL *stop) { return [SGURIString(track.URI) isEqualToString:self->_over]; }];
+        if (at == NSNotFound) _over = nil, SGSingMashupOver(nil);
+        else _pick = at;
+    }
     if (_pick >= queue.count) _pick = 0;
     if (one) {
         NSMutableArray<NSString *> *likely = [NSMutableArray array];
@@ -1012,6 +1017,7 @@ static BOOL sg_reading;
         self->_names[0].alpha = self->_names[1].alpha = two && !open ? 1 : 0;
         self->_third.alpha = two && !open && !bare ? 1 : 0;
         self->_drop.alpha = open || self->_away ? 0 : 1;
+        for (int i = 0; i < 2; i++) self->_glow[i].alpha = open || self->_away ? 0 : 1;
     }, nil);
 }
 
@@ -1257,6 +1263,7 @@ static id<SPTPlayer> player(void) {
         [self changed];
         loads = NO;
     }
+    if (loads) SGSingMashupOver(_over);   // a seek meanwhile forgot it
     if (!loads && _load.opacity == 0) return;
     [CATransaction begin];
     [CATransaction setAnimationDuration:0.2];
@@ -1282,7 +1289,10 @@ static id<SPTPlayer> player(void) {
 
 - (void)turn:(SGSingMixPart)part {
     if (!SGSingMashupHasPart(part)) {
-        [self offerParts];
+        // Chosen but not told apart yet: their model loads after the vocals', for a while after each install. Which is where, is said.
+        NSString *where = SGSingMixBeta() ? SGSingWhereText() : nil;
+        if (where) SGShowNotice(SGTopController(), SGL(@"Runs on"), where);
+        else [self offerParts];
         return;
     }
     if (_phase == SGSingStemCrossing) return;
@@ -1382,6 +1392,24 @@ static void hideCovers(BOOL hide) {
     if (list && list.alpha != 0) list.alpha = 0;
 }
 
+// The colors behind, dark enough that the discs are all there is to see; under the header, which it leaves as it is.
+static UIView *sg_shade;
+
+static void shade(BOOL on) {
+    if (!on) {
+        [sg_shade removeFromSuperview];
+        return;
+    }
+    if (!sg_shade) {
+        sg_shade = [UIView new];
+        sg_shade.backgroundColor = [UIColor colorWithWhite:0.05 alpha:0.62];
+        sg_shade.userInteractionEnabled = NO;
+    }
+    if (sg_shade.superview != sg_host) [sg_host insertSubview:sg_shade atIndex:0];
+    CGRect all = CGRectInset(sg_host.bounds, 0, -200);
+    if (!CGRectEqualToRect(sg_shade.frame, all)) sg_shade.frame = all;
+}
+
 void SGRPlayerStemsLayout(UIView *host) {
     if (host) sg_host = host;
     if (!sg_host) return;
@@ -1390,6 +1418,7 @@ void SGRPlayerStemsLayout(UIView *host) {
         if (deck.superview) {
             hideCovers(NO);
             [deck removeFromSuperview];
+            shade(NO);
             SGRPlayerStemsFade(NO);
         }
         if (SGSingMashupNow() == SGSingMashupOff) SGRPlayerFieldHoldArtwork(nil, nil);
@@ -1422,6 +1451,7 @@ void SGRPlayerStemsLayout(UIView *host) {
         if (!SGRPlayerClean() && sg_host.subviews.lastObject != deck) [sg_host bringSubviewToFront:deck];
     }
     hideCovers(YES);
+    shade(YES);
     [deck setBare:SGRPlayerClean()];
 }
 

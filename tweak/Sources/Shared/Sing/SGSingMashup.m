@@ -35,8 +35,9 @@ static const struct { double length, shared; } kStretch[] = {{58, 18}, {34, 12},
 static const double kLeavesEnd = 6;                         // of a song's last seconds, not used
 static const double kGetsReady = 8.5;                         // before the mark the next song is asked for
 static const double kLeastAhead = 14;                       // of the song separated ahead before it may be left: the wait for the next one, and some bars together
-static const double kFullAhead = 18;                        // and what a stretch leaves time for: more bars together
-static const double kFills = 0.3;                          // how fast that fills at the least, a second of it in a second (Spotify decodes no faster)
+static const double kLeastKnown = 9;                        // the same where the next song's clip is in hand, so it is waited for less
+static const double kFullAhead = 24;                        // and what a stretch leaves time for: more bars together
+static const double kFills = 0.42;                          // how fast that fills at the least, a second of it in a second (Spotify decodes no faster)
 static const double kMixLead = 15;                          // held ahead while two songs play: the beat is told near what plays
 static const double kLeastShared = 5;                       // left of the old song as it is left
 static const double kStep = 0.04, kMostSlide = 0.1;         // of the tempo: a step of the way to the next song's, and the most that is slid over
@@ -143,11 +144,14 @@ static int sg_kept_mix = -1;         // the mix kept for these two, -1 for none
 // being 1 and more: that many before the end, and that many long.
 typedef struct { double from[kSGSingMashParts], over[kSGSingMashParts]; } Way;
 static const Way kWays[] = {
-    // In SGSingMixPart's order: the vocals, the drums, the bass, the rest. The drums and the bass change hands together, on one beat.
-    {{2, 0.5, 0.5, 0.45}, {2, 0.004, 0.004, 0.1}},     // the beat drops halfway, and the melody goes with it: for keys that do not go together
-    {{2, 0.5, 0.5, 0.05}, {2, 0.004, 0.004, 0.8}},     // the melody all along, the beat halfway
-    {{2, 0.65, 0.65, 0}, {2, 0.004, 0.004, 0.55}},     // the melody first, then the beat
+    // In SGSingMixPart's order: the vocals, the drums, the bass, the rest. The old song's bass is gone as the new one comes in, and a
+    // third of the way on the new one's drops, its drums with it, on one beat (sg_rests).
+    {{2, 0.36, 0, 0.36}, {2, 0.004, 0.004, 0.1}},      // the melody goes with the drop: for keys that do not go together
+    {{2, 0.36, 0, 0.05}, {2, 0.004, 0.004, 0.6}},      // the melody all along
+    {{2, 0.36, 0, 0}, {2, 0.004, 0.004, 0.36}},        // the melody first
 };
+static const double kDrops = 0.36;
+static unsigned sg_rests;            // parts of neither song for now, a bit each: taken up with sg_mask
 static Way sg_way;
 static double sg_joins;              // where in the tail the new song was to come in
 static BOOL sg_hurry;                // the rest of the way at the next bar
@@ -351,25 +355,59 @@ static void take(SGSingEnginePlace at) {
     }
 }
 
-// The beat in all that is heard. NO where there is none to hear.
-static BOOL hear(void) {
+static void takeUpPulse(SGSingPulse pulse, uint64_t from, BOOL model, double heard, CFAbsoluteTime began) {
+    // A song whose tempo was known stays at it when only the count is another, half or double.
+    BOOL news = !sg_song.known || fabs(log2(pulse.period / sg_song.period)) > 0.01;
+    sg_song.known = YES;
+    sg_song.beat = (double)from + pulse.beat;
+    sg_song.period = pulse.period;
+    sg_song.settled = sg_song.keptTo;
+    SGSingHearNotes(sg_rest, sg_song.heard, sg_rate, sg_song.notes);
+    if (news) SGLog(@"stems: %.1f beats a minute, %@, told %@ from %.1f s in %.0f ms", 60 * sg_rate / pulse.period, SGSingKeyText(SGSingKeyOf(sg_song.notes)),
+                    model ? @"by the model" : @"without the model", heard / sg_rate, (CFAbsoluteTimeGetCurrent() - began) * 1000);
+    keepFacts();
+}
+
+// The beat in all that is heard, at once and without the model, about `near` frames apart where that is known (0). NO where there is none to hear.
+static BOOL hearQuick(double near) {
     SGSingPulse pulse;
     CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
-    BOOL model = SGSingBeatModelHear(sg_whole, sg_song.heard, sg_rate, &pulse);
-    if (model) SGSingSharpenPulse(sg_rest, sg_song.heard, sg_rate, &pulse);
-    else if (!SGSingHearPulse(sg_rest, sg_song.heard, sg_rate, sg_song.known ? sg_song.period : 0, &pulse)) return NO;
-    // A song whose tempo was known stays at it when only the count is another, half or double.
-    double period = pulse.period, beat = (double)sg_song.from + pulse.beat;
-    BOOL news = !sg_song.known || fabs(log2(period / sg_song.period)) > 0.01;
-    SGSingHearNotes(sg_rest, sg_song.heard, sg_rate, sg_song.notes);
-    sg_song.known = YES;
-    sg_song.beat = beat;
-    sg_song.period = period;
-    sg_song.settled = sg_song.keptTo;
-    if (news) SGLog(@"stems: %.1f beats a minute, %@, told %@ from %.1f s in %.0f ms", 60 * sg_rate / period, SGSingKeyText(SGSingKeyOf(sg_song.notes)),
-                    model ? @"by the model" : @"without the model", sg_song.heard / sg_rate, (CFAbsoluteTimeGetCurrent() - began) * 1000);
-    keepFacts();
+    if (!SGSingHearPulse(sg_rest, sg_song.heard, sg_rate, near, &pulse)) return NO;
+    SGSingSharpenPulse(sg_rest, sg_song.heard, sg_rate, &pulse);
+    takeUpPulse(pulse, sg_song.from, NO, sg_song.heard, began);
     return YES;
+}
+
+// By the model, which takes an iPhone seconds: away from this queue, whose ticks nothing may hold up, and taken up if the song is
+// still alone by then.
+static void hearByModel(void) {
+    static atomic_bool busy;
+    if (atomic_exchange(&busy, true)) return;
+    uint64_t frames = sg_song.heard, from = sg_song.from, start = sg_song.start;
+    double rate = sg_rate;
+    unsigned generation = sg_song.generation;
+    float *whole = malloc((size_t)frames * sizeof(float)), *rest = malloc((size_t)frames * sizeof(float));
+    if (!whole || !rest) {
+        free(whole);
+        free(rest);
+        atomic_store(&busy, false);
+        return;
+    }
+    memcpy(whole, sg_whole, (size_t)frames * sizeof(float));
+    memcpy(rest, sg_rest, (size_t)frames * sizeof(float));
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
+        SGSingPulse pulse;
+        BOOL told = SGSingBeatModelHear(whole, frames, rate, &pulse);
+        if (told) SGSingSharpenPulse(rest, frames, rate, &pulse);
+        free(whole);
+        free(rest);
+        atomic_store(&busy, false);
+        if (!told) return;
+        dispatch_async(sg_queue, ^{
+            if (sg_engine && sg_now == SGSingStemAlone && sg_song.begun && sg_song.generation == generation && sg_song.start == start) takeUpPulse(pulse, from, YES, frames, began);
+        });
+    });
 }
 
 // The beat known, put on the last seconds' attacks: a song played by hand drifts. The loop under it slides along.
@@ -409,7 +447,7 @@ static const unsigned kV = 1 << kSGSingMashVocals, kD = 1 << kSGSingMashDrums, k
 static void setMask(unsigned mask, unsigned snap) {
     sg_mask = mask;
     SGSingEngineSetMashSnap(sg_engine, snap);
-    SGSingEngineSetMashParts(sg_engine, mask);
+    SGSingEngineSetMashParts(sg_engine, mask | sg_rests << kSGSingMashRests);
 }
 
 // Bars from where the new song comes in to the old one's end.
@@ -457,6 +495,7 @@ static void alone(void) {
     sg_cut = NO;
     sg_hand = sg_hurry = NO;
     sg_kept_mix = -1;
+    sg_rests = 0;
     setMask(0, 0);
     SGSingEngineSetMashOff(sg_engine, 0);
     SGSingEngineSetMashSolo(sg_engine, -1);
@@ -645,8 +684,9 @@ static void meet(void) {
         sg_way = kWays[way];
         // The instruments are one where the model does not tell them apart.
         if (!sg_apart) for (int p = kSGSingMashDrums; p < kSGSingMashParts; p++) sg_way.from[p] = 0, sg_way.over[p] = 0.6;
+        sg_rests = sg_apart ? kB : 0;
         setMask(openWay(), 4);
-        SGLog(@"stems: goes over the %@ way", way == 0 ? @"bass drops" : way == 1 ? @"slow" : @"melody first");
+        SGLog(@"stems: goes over with the melody %@", way == 0 ? @"at the drop" : way == 1 ? @"all along" : @"first");
     }
     SGSingEngineSetSteps(sg_engine, steps, (unsigned)made);
     SGLog(@"stems: from %.1f beats a minute to %.1f in %d steps, %+d semitones, made in %.0f ms", 60 * sg_rate / own, 60 * sg_rate / sg_song.period, made, shift,
@@ -727,14 +767,17 @@ static void under(SGSingEnginePlace at) {
     BOOL off = ![sg_underOf isEqualToString:uri] || (sg_now == SGSingStemAlone && fabs(sg_underPeriod / sg_song.period - 1) > 0.006);
     if (clip.heard && off) {
         SGSingLoop *made = loopOf(clip);
+        if (!made) clip.failed = YES, clip.heard = NO;
         sg_underLoop = made;
         sg_underOf = uri;
         sg_underPeriod = sg_song.period;
     }
     if (sg_under && sg_underLoop && [sg_underOf isEqualToString:sg_under] && sg_loop != sg_underLoop && sg_loop.owner != sg_underLoop) {
         BOOL first = sg_now == SGSingStemAlone;
-        double away = round((sg_song.beat - sg_underLoop->base.beat) / sg_song.period);
-        sg_underLoop->base.beat = sg_song.beat - fmod(away, 4) * sg_song.period;
+        // It may have been made a while ago, and let go of by the sweep since.
+        if (![sg_loops containsObject:sg_underLoop]) [sg_loops addObject:sg_underLoop];
+        sg_underLoop.unusedSince = 0;
+        sg_underLoop->base.beat = sg_song.beat;
         sg_underLoop->base.period = sg_song.period;
         sg_underLoop->base.from = at.played;
         sg_underLoop->base.generation = at.generation;
@@ -804,6 +847,10 @@ static void cross(SGSingEnginePlace at) {
     if (SGSingEngineLandedIn(sg_engine) != at.generation) return;
     if (!sg_song.begun || sg_song.generation != at.generation) {
         begin(at.generation, at.base);
+        // The new song from its first frame.
+        sg_clock.offset = -(double)at.base / sg_rate;
+        sg_clock.generation = at.generation;
+        sg_clock.known = YES;
         met = NO;
     }
     take(at);
@@ -813,16 +860,9 @@ static void cross(SGSingEnginePlace at) {
     double known = clip.heard ? clip->pulse.period * sg_rate / kSGSingRate : 0;
     if (met || (sg_song.heard < (known ? kHeardKnown : kHeardIn) * sg_rate && !dry)) return;
     met = YES;
-    BOOL heard = hear();
-    if (known && heard) {
-        // The clip's tempo was told from far more of it.
-        known = SGSingFoldPeriod(known, sg_song.period);
-        SGSingPulse pulse;
-        if (fabs(known / sg_song.period - 1) > 0.03 && SGSingHearPulse(sg_rest, sg_song.heard, sg_rate, known, &pulse)) {
-            sg_song.beat = (double)sg_song.from + pulse.beat;
-            sg_song.period = pulse.period;
-        }
-    }
+    // Its tempo is known from its clip, told from far more of it: only where its beats are is to be heard.
+    BOOL heard = hearQuick(known);
+    if (known && !heard) heard = hearQuick(0);
     if (!heard) {
         // No beat yet (it starts with a voice alone, or a pad): it comes in at the old one's tempo, with the first sound of it.
         uint64_t first = 0;
@@ -840,13 +880,16 @@ static void mix(SGSingEnginePlace at) {
     double place = SGSingEngineLoopPlace(sg_engine), way = (place - sg_joined) / fmax(1 - sg_joined, 0.01);
     BOOL over = SGSingEngineLoopOver(sg_engine);
     if (sg_hurry) {
+        sg_rests = 0;
         if (sg_mask) fadeAll(4 * sg_song.period / sg_rate), setMask(0, 4);
     } else {
         // Each at the bar that follows; by hand, only the end is the way's: whatever is left of the old song goes in its last bars.
         unsigned mask = sg_mask;
         for (int p = 0; p < kSGSingMashParts; p++) if (way >= (sg_hand ? startOf(kSGSingMashVocals) : startOf(p))) mask &= ~(1u << p);
-        if (mask != sg_mask) {
-            if (sg_hand) fadeAll(1.8 * 4 * sg_song.period / sg_rate);
+        BOOL drops = sg_rests && (sg_hand || way >= kDrops);
+        if (drops) sg_rests = 0;
+        if (mask != sg_mask || drops) {
+            if (sg_hand && mask != sg_mask) fadeAll(1.8 * 4 * sg_song.period / sg_rate);
             setMask(mask, 4);
         }
     }
@@ -898,9 +941,8 @@ static void keepTime(SGSingEnginePlace at) {
         // To the end of the stretch and a window more, but never into the song Spotify has after this one.
         double ahead = fmin(fmax(plan.end + 2.5 * sg_rate, at.played + 28 * sg_rate), plan.last + 4 * sg_rate) - at.played;
         SGSingEngineSetMashLead(sg_engine, ahead / sg_rate);
-        // The song whole again in time for the way to the next one.
-        if (sg_under && plan.marks && at.played > plan.mark - (kGetsReady + 6) * sg_rate && at.played < plan.end) sg_under = nil;
-        if (plan.marks && !sg_asked && atomic_load(&sg_canCross) && at.played > plan.mark - kGetsReady * sg_rate && plan.end < plan.last + sg_rate) {
+        // With another's music under it the song goes on to its own end.
+        if (plan.marks && !sg_asked && !sg_under && atomic_load(&sg_canCross) && at.played > plan.mark - kGetsReady * sg_rate && plan.end < plan.last + sg_rate) {
             sg_asked = YES;
             SGLog(@"stems: %.1f s before its mark, the next song is asked for", (plan.mark - at.played) / sg_rate);
             onMain(^{ SGSingMashupGo(nil, SGSingLeaveAuto); });
@@ -948,11 +990,12 @@ static void tick(void) {
     BOOL first = !sg_song.known && sg_song.heard >= kHeardIn * sg_rate;
     if (first && sg_song.looks == 0) {
         // Heard again a little later, where there was nothing to hear yet.
-        if (!hear()) sg_song.heard = 0, sg_song.from = sg_song.keptTo;
+        if (hearQuick(0)) hearByModel();
+        else sg_song.heard = 0, sg_song.from = sg_song.keptTo;
     } else if (sg_song.known && !sg_song.looks && sg_song.total >= kHeardAgain * sg_rate) {
         sg_song.looks++;
         // In a mix the loop goes by the tempo it was made for: another one is only taken up alone.
-        if (sg_now == SGSingStemAlone) hear();
+        if (sg_now == SGSingStemAlone) hearByModel();
         else settle(), slideLoop();
     } else if (sg_song.known && sg_song.keptTo - sg_song.settled >= kSettles * sg_rate) {
         settle();
@@ -961,10 +1004,12 @@ static void tick(void) {
     if (sg_now == SGSingStemMixed) mix(at);
     under(at);
     // Ready to go over: a beat, the clock, and enough of the song ahead to play on with.
-    BOOL can = sg_now == SGSingStemAlone && sg_song.known && sg_clock.known && sg_clock.generation == at.generation && at.ready > at.played + (uint64_t)(kLeastAhead * sg_rate);
+    double least = clipOf(sg_likeliest).heard ? kLeastKnown : kLeastAhead;
+    SGSingEngineSetAsideAhead(sg_engine, sg_under ? 2 : least + 1);
+    BOOL can = sg_now == SGSingStemAlone && sg_song.known && sg_clock.known && sg_clock.generation == at.generation && at.ready > at.played + (uint64_t)(least * sg_rate);
     atomic_store(&sg_canCross, can);
     double ahead = at.ready > at.played ? (at.ready - at.played) / sg_rate : 0;
-    atomic_store(&sg_near, can ? 1 : (float)fmin(ahead / kLeastAhead, sg_song.known ? 0.98 : 0.9));
+    atomic_store(&sg_near, can ? 1 : (float)fmin(ahead / least, sg_song.known ? 0.98 : 0.9));
     keepTime(at);
     BOOL stuck = CFAbsoluteTimeGetCurrent() - sg_moved > kGivesUp && at.written > at.played && sg_now == SGSingStemAlone && !sg_song.known;
     say(sg_song.known ? 1 : fmin(0.99, sg_song.heard / (kHeardIn * sg_rate)), stuck);
@@ -1066,9 +1111,9 @@ void SGSingMashupClock(double heard, double duration) {
     dispatch_async(sg_queue, ^{
         if (!sg_engine || !sg_timer) return;
         SGSingEnginePlace at = SGSingEngineWhere(sg_engine);
-        double offset = heard - at.played / sg_rate;
-        BOOL same = sg_clock.known && sg_clock.generation == at.generation && fabs(offset - sg_clock.offset) < 0.5;
-        sg_clock.offset = same ? sg_clock.offset + (offset - sg_clock.offset) * 0.3 : offset;
+        // Told once for each stretch of sound without a break: from there on what has played is a better clock than Spotify's, whose
+        // word of what is held ahead can be seconds off.
+        if (!sg_clock.known || sg_clock.generation != at.generation) sg_clock.offset = heard - at.played / sg_rate;
         sg_clock.known = YES;
         sg_clock.generation = at.generation;
         sg_clock.duration = duration;
@@ -1127,6 +1172,7 @@ void SGSingMashupSongBegan(uint64_t position, NSString *track) {
     if (sg_phase == SGSingStemAlone && sg_off) sg_off = 0, tellHold(sg_mixes);
     dispatch_async(sg_queue, ^{
         sg_uri = track;
+        sg_under = nil;
         if (sg_engine && sg_now == SGSingStemAlone) sg_begins = 0, sg_asked = NO, SGSingEngineSetMashOff(sg_engine, 0);
         if (!sg_engine || !sg_timer || sg_now == SGSingStemCrossing) return;
         SGSingEnginePlace at = SGSingEngineWhere(sg_engine);
@@ -1135,7 +1181,10 @@ void SGSingMashupSongBegan(uint64_t position, NSString *track) {
         if (sg_now != SGSingStemAlone) alone();
         begin(at.generation, MAX(position, at.base));
         sg_begins = 0;
-        sg_clock.known = NO;
+        // Its first frame is at `position`; how long it is comes with the clock's next word.
+        sg_clock.offset = -(double)position / sg_rate;
+        sg_clock.generation = at.generation;
+        sg_clock.known = YES;
     });
     tell();
 }
@@ -1284,7 +1333,9 @@ void SGSingMashupHearSong(NSInteger which) {
 
 #pragma mark - the parts
 
-BOOL SGSingMashupHasPart(SGSingMixPart part) { return sg_fourParts || part == SGSingMixVocals || part == SGSingMixMelody; }
+BOOL SGSingMashupHasPart(SGSingMixPart part) {
+    return part == SGSingMixVocals || part == SGSingMixMelody || (sg_fourParts && sg_mixes && SGSingEngineTellsParts(sg_mixes));
+}
 BOOL SGSingMashupFromBase(SGSingMixPart part) { return sg_parts >> part & 1; }
 
 BOOL SGSingMashupSettled(SGSingMixPart part) {

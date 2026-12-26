@@ -2,6 +2,7 @@
 // two made-up songs, a Spotify that takes a while to skip, and a separator that takes a while and calls fixed shares of the sound
 // its parts. What was played is looked at afterward: no silence, the old song on its own beat until its end, the new song in at the
 // mark with its beats on the old one's; by itself from the first song to the second, and asked for from the second to the third.
+// Before that a mashup by hand in the first song, with the third one's clip under it; and the bar is watched for going backward.
 //     stems/build.sh [folder with VitrineBeat.mlmodelc]; then build/stems/stems
 #import <Foundation/Foundation.h>
 #import <mach/mach_time.h>
@@ -15,6 +16,7 @@
 #import "SGPrefs.h"
 
 enum { kRate = 44100, kSlice = 512, kSeconds = 160 };
+static const double kOverAt = 20, kBackAt = 38;   // the mashup asked for and given up, well before the first song's mark
 static NSInteger sg_cross = 1, sg_key = 2;
 NSInteger SGInt(NSString *key, NSInteger fallback) {
     if ([key isEqualToString:SGKeyStemCross]) return sg_cross;
@@ -142,7 +144,18 @@ static void skipTo(int track, SGSingLeave how) {
 
 void SGSingMashupGo(id track, SGSingLeave how) { if (atomic_load(&sg_track) == 0) skipTo(MIN(atomic_load(&sg_track) + 1, 2), how); }
 void SGKaraokeSeekTo(double seconds) {}
-void SGSingFetchClip(NSString *uri, void (^done)(SGSingClip *clip)) { done(nil); }
+// The first 18 s of the song the URI names, off the main thread as a fetch answers.
+void SGSingFetchClip(NSString *uri, void (^done)(SGSingClip *clip)) {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        SGSingClip *clip = nil;
+        for (int s = 0; s < 3; s++) {
+            if (![uri isEqualToString:[NSString stringWithFormat:@"song %d", s]]) continue;
+            clip = [[SGSingClip alloc] initWithLeft:sg_sound[s] right:sg_sound[s] frames:18 * kRate];
+            clip.uri = uri;
+        }
+        done(clip);
+    });
+}
 
 // What Sing.x tells twice a second, and the bar as the player draws it.
 static void clocks(void) {
@@ -160,6 +173,27 @@ static void clocks(void) {
                stats.mixing, SGSingEngineGaveUp(sg_engine), stats.aheadStops, SGSingMashupProgress(), SGSingMashupCanCross());
     }
     after(0.5, ^{ clocks(); });
+}
+
+static int sg_drops;
+static double sg_drop, sg_dropAt;
+// The bar between two looks at it: a fall is a fault unless the song or its stretch changed (one begins again near 0).
+static void watch(void) {
+    static SGSingStemBar last;
+    static int song;
+    if (SGSingMashupPhase() == SGSingStemCrossing) {
+        last.known = NO;
+    } else {
+        SGSingStemBar bar = SGSingMashupBar();
+        int track = atomic_load(&sg_track);
+        double fall = last.at - bar.at;
+        if (last.known && bar.known && track == song && fabs(bar.to - last.to) < 0.01 && fall > 0.15 && bar.at >= 1) {
+            sg_drops++;
+            if (fall > sg_drop) sg_drop = fall, sg_dropAt = now() - sg_began;
+        }
+        last = bar, song = track;
+    }
+    after(0.1, ^{ watch(); });
 }
 
 // How loud a tone is in 30 ms from `at`.
@@ -198,6 +232,15 @@ int main(void) {
         pthread_create(&thread, NULL, play, NULL);
         sg_began = now();
         clocks();
+        watch();
+        after(kOverAt, ^{
+            SGSingMashupClips(@[@"song 2"]);
+            SGSingMashupOver(@"song 2");
+        });
+        after(kBackAt, ^{
+            SGSingMashupOver(nil);
+            SGSingMashupClips(@[]);   // ready to go over as it was without it
+        });
         after(120, ^{ skipTo(2, SGSingLeaveMash); });
         while (!atomic_load(&sg_done)) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         int bad = 0;
@@ -210,6 +253,22 @@ int main(void) {
         printf("longest silence %.3f s, ending at %.2f s\n", longest / (double)kRate, where / (double)kRate);
         bad += longest > kRate * 0.45;
         static Hit one[600], two[600];
+        // The mashup: the clip's beat heard between, on the first song's (as heard before it), and gone 3 s after.
+        int main0 = hits(kSongs[0].tone, 6, kOverAt - 1, one), all = hits(kSongs[2].tone, kOverAt, kBackAt, two), clip = 0, close = 0;
+        for (int i = 0; i < all; i++) if (two[i].loud > 0.02) two[clip++] = two[i];
+        double beat = 60 / kSongs[0].bpm, shift = 0, apart = 0;
+        for (int i = 0; i < main0; i++) shift += remainder(one[i].at - one[0].at, beat) / main0;
+        // At double the tempo every other beat is halfway between the song's.
+        for (int i = 1; i < clip; i++) close += two[i].at - two[i - 1].at < 0.75 * beat;
+        double grid = close > clip / 2 ? beat / 2 : beat;
+        for (int i = 0; i < clip && main0; i++) apart = fmax(apart, fabs(remainder(two[i].at - one[0].at - shift, grid)));
+        double started = clip ? two[0].at - kOverAt : -1;
+        int left = 0, late = hits(kSongs[2].tone, kBackAt + 3, 55, two);
+        for (int i = 0; i < late; i++) left += two[i].loud > 0.02;
+        printf("mashup: started %.1f s after it was asked for, %d beats of the clip, %.0f ms off the song's at most (grid %.3f s), %d still heard 3 s after its end\n", started, clip, apart * 1000, grid, left);
+        bad += !main0 || clip < 8 || apart > 0.03 || left > 0;
+        printf("the bar went backward %d times, %.2f s at worst (at %.1f s)\n", sg_drops, sg_drop, sg_dropAt);
+        bad += sg_drops > 0;
         const double spans[2][2] = {{6, 95}, {120, 157}};
         for (int c = 0; c < 2; c++) {
             int a = hits(kSongs[c].tone, spans[c][0], spans[c][1], one), b = hits(kSongs[c + 1].tone, spans[c][0], spans[c][1], two);
@@ -227,9 +286,13 @@ int main(void) {
             }
             // The old one keeps its beat through the skip, up to where the new one comes in.
             double off = 0;
-            for (int i = 1; i < a && b && one[i].at < two[0].at - 4; i++) off = fmax(off, fabs(one[i].at - one[i - 1].at - 60 / kSongs[c].bpm));
+            // Not across the mashup, where only the old one's voice is left of its tone, too faint to time.
+            for (int i = 1; i < a && b && one[i].at < two[0].at - 4; i++) {
+                if (one[i].at > kOverAt && one[i - 1].at < kBackAt + 3) continue;
+                off = fmax(off, fabs(one[i].at - one[i - 1].at - 60 / kSongs[c].bpm));
+            }
             printf("\nthe new one in at %.1f s, the old one over at %.1f s, off its beat by %.0f ms at most before", b ? two[0].at : -1, a ? one[a - 1].at : -1, off * 1000);
-            bad += off > 0.02 || !b || (c == 0 && (fabs(two[0].at - 68.5) > 4 || one[a - 1].at < 73 || one[a - 1].at > 86));
+            bad += off > 0.02 || !b || (c == 0 && (fabs(two[0].at - 68.5) > 4 || one[a - 1].at < 67 || one[a - 1].at > 75));
             printf("\n%d beats of both, %.0f ms apart at most\n", both, worst * 1000);
             bad += !c && (both < 2 || worst > 0.03);
         }

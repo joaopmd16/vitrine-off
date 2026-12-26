@@ -68,10 +68,14 @@ typedef struct {
 // its parts are needed, and otherwise only where the Neural Engine has time to spare.
 - (void)setParts:(SGSingSeparator *)parts;
 - (void)setPartsNeeded:(BOOL)needed;
+// NO keeps them from running where they are not needed: they are only held ready, for Feature Beta to come on.
+- (void)setPartsSpare:(BOOL)spare;
 - (BOOL)hasParts;
 - (SGSingSeparatorStats)stats;
 // The stems the next window will have: 1, the vocals, or kSGSingMostStems. Asked once before each, by the thread that separates.
 - (int)stems;
+// Instead of that, for a window whose vocals are all that is wanted.
+- (void)vocalsAlone;
 // One prediction of silence on `model`, which Core ML spends allocating and specializing, so the first real window
 // does not; its time in seconds, or a negative number and `error` when the model failed or answered in a shape the
 // separator does not read.

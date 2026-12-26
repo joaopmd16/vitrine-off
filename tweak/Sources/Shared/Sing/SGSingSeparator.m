@@ -75,7 +75,7 @@ static inline size_t at(const Format *format, int bin, int channel, int frame) {
     MLModel *_fast;
     NSString *_fastName;
     SGSingSeparator *_parts;     // under the lock too
-    BOOL _partsNeeded;           // and this
+    BOOL _partsNeeded, _partsHeld;   // and these: held, they run only where needed
     SGSingSeparator *_partsNow;  // the worker's: `_parts`, for the window it is at
     SGSingSeparatorStats _stats; // the worker's; read whole under the lock
     MLMultiArray *_input;
@@ -125,7 +125,7 @@ static const double kSpareMS = 900;
     if (_format->stems > 1) return _format->stems;
     os_unfair_lock_lock(&_lock);
     SGSingSeparator *parts = _parts;
-    BOOL needed = _partsNeeded, fast = _stats.fast;
+    BOOL needed = _partsNeeded, held = _partsHeld, fast = _stats.fast;
     double took = _stats.averageMS[1];
     os_unfair_lock_unlock(&_lock);
     // The CPU's copy of the second takes seconds a window: until the Neural Engine's is in, what plays keeps up with the first alone.
@@ -136,10 +136,14 @@ static const double kSpareMS = 900;
     if (parts && !needed) {
         SGSingSeparatorStats theirs = [parts stats];
         BOOL ready = [parts hasFast];
-        if (!fast || !ready || took + theirs.averageMS[1] > kSpareMS) parts = nil;
+        if (held || !fast || !ready || took + theirs.averageMS[1] > kSpareMS) parts = nil;
     }
     _partsNow = parts;
     return parts ? kSGSingMostStems : 1;
+}
+
+- (void)vocalsAlone {
+    _partsNow = nil;
 }
 
 - (void)dealloc {
@@ -299,6 +303,12 @@ static BOOL readOutput(MLMultiArray *array, const Format *format, float *into) {
 - (void)setPartsNeeded:(BOOL)needed {
     os_unfair_lock_lock(&_lock);
     _partsNeeded = needed;
+    os_unfair_lock_unlock(&_lock);
+}
+
+- (void)setPartsSpare:(BOOL)spare {
+    os_unfair_lock_lock(&_lock);
+    _partsHeld = !spare;
     os_unfair_lock_unlock(&_lock);
 }
 

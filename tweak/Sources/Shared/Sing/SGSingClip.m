@@ -1,9 +1,8 @@
 #import "SGSingClip.h"
 #import "Core/SGLog.h"
-#import "SGSingBeatModel.h"
 #import "SGSingSeparator.h"
 
-static const uint64_t kMost = 24 * kSGSingRate, kLeast = 8 * kSGSingRate;
+static const uint64_t kMost = 18 * kSGSingRate, kLeast = 8 * kSGSingRate;
 static const uint64_t kOver = kSGSingRate / 4, kHop = kSGSingWindowFrames - kOver;   // a window goes over into the next for a quarter of a second
 
 @implementation SGSingClip {
@@ -60,7 +59,9 @@ static const uint64_t kOver = kSGSingRate / 4, kHop = kSGSingWindowFrames - kOve
         memset(in[c], 0, sizeof in[c]);
         memcpy(in[c], _song[c] + start, (size_t)count * sizeof(float));
     }
-    int stemCount = separator.stems;
+    // The vocals, and all the rest as one: half the work of telling the drums and the bass apart too, for what is heard together.
+    int stemCount = 1;
+    [separator vocalsAlone];
     if (![separator separateLeft:in[0] right:in[1] vocalsLeft:stems[0][0] vocalsRight:stems[0][1] error:nil]) return NO;
     for (int s = 1; s < stemCount; s++) [separator readStem:s left:stems[s][0] right:stems[s][1]];
     if (!start) self.apart = stemCount > 1;
@@ -80,15 +81,14 @@ static const uint64_t kOver = kSGSingRate / 4, kHop = kSGSingWindowFrames - kOve
 }
 
 - (void)hear {
-    float *whole = malloc((size_t)frames * sizeof(float)), *rest = malloc((size_t)frames * sizeof(float));
-    if (whole && rest) {
+    float *rest = malloc((size_t)frames * sizeof(float));
+    if (rest) {
         for (uint64_t i = 0; i < frames; i++) {
-            whole[i] = (_song[0][i] + _song[1][i]) / 2;
-            rest[i] = whole[i] - (parts[kSGSingMashVocals][0][i] + parts[kSGSingMashVocals][1][i]) * (0.5f / kSGSingLoopScale);
+            rest[i] = (_song[0][i] + _song[1][i]) / 2 - (parts[kSGSingMashVocals][0][i] + parts[kSGSingMashVocals][1][i]) * (0.5f / kSGSingLoopScale);
         }
-        BOOL told = SGSingBeatModelHear(whole, frames, kSGSingRate, &pulse);
+        // Not by the beat model, which takes an iPhone many seconds and is the playing song's.
+        BOOL told = SGSingHearPulse(rest, frames, kSGSingRate, 0, &pulse);
         if (told) SGSingSharpenPulse(rest, frames, kSGSingRate, &pulse);
-        else told = SGSingHearPulse(rest, frames, kSGSingRate, 0, &pulse);
         SGSingHearNotes(rest, frames, kSGSingRate, pulse.notes);
         self.failed = !told;
         self.progress = 1;
@@ -96,7 +96,6 @@ static const uint64_t kOver = kSGSingRate / 4, kHop = kSGSingWindowFrames - kOve
     } else {
         self.failed = YES;
     }
-    free(whole);
     free(rest);
     // As it came it is not needed any more.
     for (int c = 0; c < 2; c++) free(_song[c]), _song[c] = NULL;

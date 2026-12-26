@@ -132,6 +132,8 @@ void SGSingEngineSetMash(SGSingEngine *engine, bool on);
 // or for none while there is no loop to tell it by; SGSingEngineMashNow says what is heard. And one part to be heard alone,
 // at once, from wherever it comes: -1 for all. Or one of the two songs whole: the loop's, or the one that plays.
 enum { kSGSingMashOldSong = 8, kSGSingMashNewSong };
+// The same bits kSGSingMashRests further up are parts heard from neither, taken up at the same beat.
+enum { kSGSingMashRests = 8 };
 void SGSingEngineSetMashParts(SGSingEngine *engine, unsigned fromLoop);
 unsigned SGSingEngineMashNow(SGSingEngine *engine);
 void SGSingEngineSetMashSolo(SGSingEngine *engine, int part);
@@ -154,6 +156,8 @@ void SGSingEngineArmTail(SGSingEngine *engine, double joins);
 double SGSingEngineLoopPlace(SGSingEngine *engine);
 // Once, on the worker with the separator to itself, when it next has nothing to do and is well ahead; another takes its place. Any thread.
 @class SGSingSeparator;
+// `ahead`, the seconds that are to be separated ahead of what plays before it gets its turn.
+void SGSingEngineSetAsideAhead(SGSingEngine *engine, double ahead);
 void SGSingEngineSetAside(SGSingEngine *engine, void (^aside)(SGSingSeparator *separator));
 // A tempo the two songs share (SGSingGlide.h). With the first of SetSteps' loops the pace goes to `from`, and once the new song is in to
 // 1 over `seconds`; at the pace the output is stretched. SetGlides says whether anything stretches it.
@@ -180,6 +184,8 @@ unsigned SGSingEngineLandedIn(SGSingEngine *engine);
 // Whether what is heard needs the drums and the bass apart: what was kept without them is then not taken from the memory. Where
 // they are not told apart, the instruments are one part, as loud as the loudest of them is asked for.
 void SGSingEngineSetPartsNeeded(SGSingEngine *engine, bool needed);
+// Whether the last window it separated told the drums and the bass apart, which takes their model, loaded after the vocals'.
+bool SGSingEngineTellsParts(SGSingEngine *engine);
 // Where the rings are: positions count frames of Spotify's sound since the engine was made, from `base` on in this `generation`.
 typedef struct { unsigned generation; uint64_t base, written, ready, played; } SGSingEnginePlace;
 SGSingEnginePlace SGSingEngineWhere(SGSingEngine *engine);
