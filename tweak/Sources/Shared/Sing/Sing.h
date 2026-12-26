@@ -234,6 +234,7 @@ void SGSingMashupTurn(BOOL on);
 typedef NS_ENUM(NSInteger, SGSingLeave) { SGSingLeaveSkip, SGSingLeaveMash, SGSingLeaveAuto, SGSingLeaveNow };
 void SGSingMashupGo(id track, SGSingLeave how);
 BOOL SGSingMashupCanCross(void);
+double SGSingMashupNear(void);   // how near it is to that, 0 to 1
 // The song to go over to by itself, by its URI; nil for the queue's next.
 void SGSingMashupPick(NSString *uri);
 NSString *SGSingMashupPicked(void);

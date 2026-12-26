@@ -128,6 +128,11 @@ static const double kSpareMS = 900;
     BOOL needed = _partsNeeded, fast = _stats.fast;
     double took = _stats.averageMS[1];
     os_unfair_lock_unlock(&_lock);
+    // The CPU's copy of the second takes seconds a window: until the Neural Engine's is in, what plays keeps up with the first alone.
+    if (parts && needed && ![parts hasFast]) {
+        SGSingSeparatorStats theirs = [parts stats];
+        if (theirs.windows[0] && theirs.averageMS[0] > kSpareMS) parts = nil;
+    }
     if (parts && !needed) {
         SGSingSeparatorStats theirs = [parts stats];
         BOOL ready = [parts hasFast];

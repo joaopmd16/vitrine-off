@@ -25,16 +25,17 @@
 #import "SGSingMashup.h"
 
 static const double kEvery = 0.1;
-static const double kHeardIn = 5.4, kHeardMost = 29;        // seconds a beat is first heard in, and the most it is heard in
+static const double kHeardIn = 4.4, kHeardMost = 29;        // seconds a beat is first heard in, and the most it is heard in
 static const double kHeardAgain = 20;                       // and with this many in, it is asked for afresh, once: the model costs seconds of the CPU
 static const double kSettles = 3;                           // seconds between looks at whether the loop is still on the beat
 static const double kSettledOver = 8;
 // The stretches, in seconds: how long, and how much of that the two songs share. Balanced, short, nearly all of it, and never.
 static const struct { double length, shared; } kStretch[] = {{58, 18}, {34, 12}, {0, 18}, {0, 0}};
 static const double kLeavesEnd = 6;                         // of a song's last seconds, not used
-static const double kGetsReady = 9.5;                         // before the mark the next song is asked for
-static const double kLeastAhead = 16;                       // of the song separated ahead before it may be left: the wait for the next one, and some bars together
-static const double kFills = 0.45;                          // how fast that fills at the least, a second of it in a second (Spotify decodes no faster)
+static const double kGetsReady = 8.5;                         // before the mark the next song is asked for
+static const double kLeastAhead = 14;                       // of the song separated ahead before it may be left: the wait for the next one, and some bars together
+static const double kFullAhead = 18;                        // and what a stretch leaves time for: more bars together
+static const double kFills = 0.3;                          // how fast that fills at the least, a second of it in a second (Spotify decodes no faster)
 static const double kMixLead = 15;                          // held ahead while two songs play: the beat is told near what plays
 static const double kLeastShared = 5;                       // left of the old song as it is left
 static const double kStep = 0.04, kMostSlide = 0.2;         // of the tempo: a step of the way to the next song's, and the most that is slid over
@@ -71,6 +72,7 @@ static SGSingEngine *sg_mixes;
 static NSUInteger sg_run;            // counts the starts and stops: what an earlier one still says is dropped
 static NSString *sg_playing, *sg_base;   // the songs: the one that plays, and the one the loop is of
 static atomic_bool sg_canCross;
+static _Atomic float sg_near;        // how much of what a way over takes is there, 0 to 1
 
 #pragma mark - what the queue knows
 
@@ -714,7 +716,7 @@ static void keepTime(SGSingEnginePlace at) {
         NSInteger how = kindOfMix();
         if (!sg_shown.known || sg_shown.how != how || fabs(sg_shown.begins - sg_begins) > 0.01 || fabs(sg_shown.duration - sg_clock.duration) > 0.5) {
             // From nothing ahead (the first song, one sought in) the mark waits for what the way over takes, rather than go by unused.
-            double ahead = at.ready > at.played ? (at.ready - at.played) / sg_rate : 0, first = fmax(0, kLeastAhead - ahead) / kFills + kGetsReady;
+            double ahead = at.ready > at.played ? (at.ready - at.played) / sg_rate : 0, first = fmax(0, kFullAhead - ahead) / kFills + kGetsReady;
             double more = kStretch[how].length > 0 ? fmax(0, first - (kStretch[how].length - kStretch[how].shared)) : 0;
             double last = fmax(1, sg_clock.duration - kLeavesEnd - sg_begins), ends = kStretch[how].length > 0 ? fmin(kStretch[how].length + more, last) : last;
             sg_shown = (__typeof__(sg_shown)){YES, how, sg_begins, sg_clock.duration, plan.marks && ends - kStretch[how].shared > 1 ? ends - kStretch[how].shared : -1, ends, more};
@@ -790,6 +792,8 @@ static void tick(void) {
     // Ready to go over: a beat, the clock, and enough of the song ahead to play on with.
     BOOL can = sg_now == SGSingStemAlone && sg_song.known && sg_clock.known && sg_clock.generation == at.generation && at.ready > at.played + (uint64_t)(kLeastAhead * sg_rate);
     atomic_store(&sg_canCross, can);
+    double ahead = at.ready > at.played ? (at.ready - at.played) / sg_rate : 0;
+    atomic_store(&sg_near, can ? 1 : (float)fmin(ahead / kLeastAhead, sg_song.known ? 0.98 : 0.9));
     keepTime(at);
     BOOL stuck = CFAbsoluteTimeGetCurrent() - sg_moved > kGivesUp && at.written > at.played && sg_now == SGSingStemAlone && !sg_song.known;
     say(sg_song.known ? 1 : fmin(0.99, sg_song.heard / (kHeardIn * sg_rate)), stuck);
@@ -962,6 +966,7 @@ SGSingStemPhase SGSingMashupPhase(void) { return sg_phase; }
 double SGSingMashupProgress(void) { return fmin(1, sg_progress); }
 BOOL SGSingMashupFailed(void) { return sg_failed; }
 BOOL SGSingMashupCanCross(void) { return sg_state != SGSingMashupOff && atomic_load(&sg_canCross); }
+double SGSingMashupNear(void) { return SGSingMashupCanCross() ? 1 : fmin(0.98, atomic_load(&sg_near)); }
 NSString *SGSingMashupBaseTrack(void) { return sg_base; }
 
 SGSingStemBar SGSingMashupBar(void) {

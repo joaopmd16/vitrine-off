@@ -389,7 +389,7 @@ static BOOL shown(void);
 
 // A hold on next: the ring fills; full, the way over is asked for as soon as there is enough of the song ahead; and it is on its way.
 typedef NS_ENUM(NSInteger, Force) { ForceNone, ForceFills, ForceWaits, ForceSent };
-static const NSTimeInterval kFills = 0.7, kForceMost = 20;
+static const NSTimeInterval kFills = 0.7, kForceMost = 120;
 
 @implementation SGRStemDeck {
     UIView *_drop;                      // the two discs and what is between them, masked to their outline
@@ -416,6 +416,7 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 20;
     SGSingStemPhase _phase;
     CAShapeLayer *_ring;                // round next, while a hold on it asks for the way over
     Force _force;
+    SGSingLeave _forcedAs;              // what the hold, or a tap on the disc's button, asked for
     CFAbsoluteTime _forcedAt;
     NSUInteger _holds, _looks;
     CFTimeInterval _pulsed;             // the beat the glow last swelled on, or is to
@@ -534,6 +535,7 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 20;
         [weakSelf force:ForceWaits];
         return YES;
     }]];
+    _forcedAs = SGSingLeaveSkip;
     _ring = [CAShapeLayer layer];
     _ring.fillColor = nil;
     _ring.strokeColor = UIColor.whiteColor.CGColor;
@@ -598,7 +600,7 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 20;
     BOOL two = [self wantsTwo:bar];
     if (two != _two) [self refresh];
     else if (_two) [self aim:YES];
-    BOOL can = _phase == SGSingStemMixed || (_phase == SGSingStemAlone && SGSingMashupCanCross() && _bar.nextName);
+    BOOL can = _phase == SGSingStemMixed || (_phase == SGSingStemAlone && _bar.nextName);
     CGFloat alpha = _bare ? 0 : can ? 1 : 0.45;
     if (fabs(_middle.alpha - alpha) > 0.01) _middle.alpha = alpha;
     if (_force > ForceFills) [self pushOn];
@@ -672,7 +674,7 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 20;
     put(_previous, size.width / 2 - width * 0.24, play, 64);
     put(_play, size.width / 2, play, 72);
     put(_next, size.width / 2 + width * 0.24, play, 64);
-    if (!_ring.path) _ring.path = [UIBezierPath bezierPathWithArcCenter:CGPointMake(32, 32) radius:30 startAngle:-M_PI_2 endAngle:1.5 * M_PI clockwise:YES].CGPath;
+    if (!_ring.path) [self ringOn:_next as:_forcedAs];
 
     // Over against the stem mode's own button (PlayerHeader.x).
     CGFloat side = SGRGlassCircleSize;
@@ -1016,6 +1018,7 @@ static id<SPTPlayer> player(void) {
 - (void)nextHeld:(UILongPressGestureRecognizer *)hold {
     if (hold.state == UIGestureRecognizerStateBegan) {
         if (_phase != SGSingStemAlone || !_bar.nextName || _force != ForceNone) return;
+        [self ringOn:_next as:SGSingLeaveSkip];
         [self force:ForceFills];
         NSUInteger holds = ++_holds;
         __weak typeof(self) weakSelf = self;
@@ -1028,6 +1031,17 @@ static id<SPTPlayer> player(void) {
     }
 }
 
+// Round next or the button on the disc, whichever asked.
+- (void)ringOn:(UIView *)button as:(SGSingLeave)how {
+    _forcedAs = how;
+    CGFloat side = button.bounds.size.width;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    if (_ring.superlayer != button.layer) [button.layer addSublayer:_ring];
+    _ring.path = [UIBezierPath bezierPathWithArcCenter:CGPointMake(side / 2, side / 2) radius:side / 2 - 2 startAngle:-M_PI_2 endAngle:1.5 * M_PI clockwise:YES].CGPath;
+    [CATransaction commit];
+}
+
 - (void)force:(Force)force {
     if (force == _force) return;
     if (force == ForceWaits && _phase != SGSingStemAlone) force = ForceNone;
@@ -1037,7 +1051,7 @@ static id<SPTPlayer> player(void) {
     [CATransaction setDisableActions:YES];
     if (force != ForceSent) [_ring removeAllAnimations];
     _ring.opacity = force == ForceNone ? 0 : 1;
-    _ring.strokeEnd = 1;
+    _ring.strokeEnd = force == ForceWaits ? MAX(0.04, SGSingMashupNear()) : 1;
     [CATransaction commit];
     if (force == ForceFills) {
         CABasicAnimation *fills = [CABasicAnimation animationWithKeyPath:@"strokeEnd"];
@@ -1059,9 +1073,11 @@ static id<SPTPlayer> player(void) {
 // Asked by the look ten times a second while a way over is wanted: it goes out once it can, and the ring goes as the next song is in.
 - (void)pushOn {
     double since = CFAbsoluteTimeGetCurrent() - _forcedAt;
+    // The ring is how much of the song is ready to go over with.
+    if (_force == ForceWaits) _ring.strokeEnd = MAX(0.04, SGSingMashupNear());
     if (_force == ForceWaits && _phase == SGSingStemAlone && SGSingMashupCanCross()) {
         [self force:ForceSent];
-        SGSingMashupGo(nil, SGSingLeaveSkip);
+        SGSingMashupGo(nil, _forcedAs);
     } else if (_force == ForceSent ? since > 1.5 && _phase != SGSingStemCrossing : since > kForceMost || _phase != SGSingStemAlone) {
         [self force:ForceNone];
     }
@@ -1079,7 +1095,16 @@ static id<SPTPlayer> player(void) {
         [self refresh];
         return;
     }
-    if (_phase != SGSingStemAlone || !SGSingMashupCanCross() || !_bar.nextName) return;
+    if (_phase != SGSingStemAlone || !_bar.nextName) return;
+    if (_force > ForceFills) {
+        [self force:ForceNone];   // a second tap takes it back
+        return;
+    }
+    if (!SGSingMashupCanCross()) {
+        [self ringOn:_middle as:SGSingLeaveMash];
+        [self force:ForceWaits];
+        return;
+    }
     [[[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleMedium] impactOccurred];
     if (!SGRReduceMotion()) {
         // Once round, as an answer.
