@@ -21,5 +21,7 @@ BOOL SGSingMashupHolds(void);
 // Low on memory: the clips of all songs but the next one, or the one under this, go. Whether there were any.
 BOOL SGSingMashupShed(void);
 void SGSingMashupMayHold(BOOL may);
+// Sing.x's: the song to come with that URI told by its name to the lyrics' sources.
+void SGSingNameTrack(NSString *uri);
 // Sing.x's: Spotify asked to go to this second of the song.
 void SGKaraokeSeekTo(double seconds);

@@ -487,8 +487,7 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 14;
     NSArray<SGRStemPart *> *_parts;     // in SGSingMixPart's order
     SGRStemNames *_names[2];
     UILabel *_title, *_artist, *_note;  // _note: what the models still keep it from, for as long as they do
-    SGRGlyphButton *_middle, *_fold, *_add, *_share, *_queue, *_previous, *_play, *_next, *_more;
-    UIButton *_type;
+    SGRGlyphButton *_middle, *_fold, *_add, *_share, *_queue, *_previous, *_play, *_next, *_more, *_type;
     SGRStemBar *_bar;
     CADisplayLink *_link;
     NSTimer *_look;
@@ -596,17 +595,7 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 14;
 
     _middle = [self button:@"arrow.triangle.2.circlepath" size:17 title:SGL(@"Mix with the next song") tap:^(SGRStemDeck *deck) { [deck mix]; }];
     _fold = [self button:@"circle.grid.cross.fill" size:20 title:SGL(@"Parts") tap:^(SGRStemDeck *deck) { [deck toggleParts]; }];
-    _type = [UIButton buttonWithType:UIButtonTypeSystem];
-    [_type setImage:[UIImage systemImageNamed:@"slider.horizontal.3" withConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:19 weight:UIImageSymbolWeightSemibold]]
-           forState:UIControlStateNormal];
-    _type.tintColor = SGRPrimary();
-    _type.showsMenuAsPrimaryAction = YES;
-    _type.accessibilityLabel = SGL(@"Mix type");
-    // Made as it opens, with the tempo and the key of the song that plays by then.
-    _type.menu = [UIMenu menuWithTitle:@"" children:@[[UIDeferredMenuElement elementWithUncachedProvider:^(void (^completion)(NSArray<UIMenuElement *> *)) {
-        completion([weakSelf typeItems] ?: @[]);
-    }]]];
-    [self addSubview:_type];
+    _type = [self button:@"slider.horizontal.3" size:19 title:SGL(@"Mix options") tap:^(SGRStemDeck *deck) { SGRPlayerStemOptionsPresent(deck); }];
     _add = [self button:@"plus.circle" size:20 title:SGL(@"Add to playlist") tap:^(SGRStemDeck *deck) { [deck save]; }];
     _share = [self button:@"square.and.arrow.up" size:19 title:SGL(@"Share") tap:^(SGRStemDeck *deck) { SGRPlayerShare(); }];
     _queue = [self button:@"list.bullet" size:19 title:SGL(@"Queue") tap:^(SGRStemDeck *deck) {
@@ -973,7 +962,9 @@ static BOOL sg_reading;
     _two = [self wantsTwo:SGSingMashupBar()];
     // Spotify is at the next song already as this one goes on to the mark (Sing.h): what is heard is what is shown.
     SGRStemSong *first = one ? playing : (base ? sg_songs[base] : nil) ?: _discs[_main].song ?: playing;
-    SGRStemSong *coming1 = songOf(queue.firstObject), *next = !one ? (base && [playing.uri isEqualToString:base] ? coming1 : playing) : _over ? songOf(queue.count ? queue[_pick] : nil) : (_phase == SGSingStemOver && base ? sg_songs[base] : nil) ?: coming1;
+    // On the way over it is the song that goes to, wherever in the queue that is.
+    NSString *going = SGSingMashupGoingTo();
+    SGRStemSong *coming1 = (going ? sg_songs[going] : nil) ?: songOf(queue.firstObject), *next = !one ? (base && [playing.uri isEqualToString:base] ? coming1 : playing) : _over ? songOf(queue.count ? queue[_pick] : nil) : (_phase == SGSingStemOver && base ? sg_songs[base] : nil) ?: coming1;
     SGRStemSong *after = !one ? coming1 : _over && queue.count > 1 ? songOf(queue[(_pick + 1) % queue.count]) : nil;
 
     if (_discs[_main].song != first && _discs[_main].song) {
@@ -1020,8 +1011,8 @@ static BOOL sg_reading;
     if (![_artist.text isEqualToString:first.artist ?: @""]) _artist.text = first.artist ?: @"";
     if (_two) [_names[0] showSong:first];   // on their way out they stay what they were
     if (_two) [_names[1] showSong:next];
-    // The way the bar shows is to the queue's next song, whichever the mashup is with.
-    SGRStemSong *due = one ? coming1 : next;
+    // The way the bar shows is to the song under this one's voice, or else to the queue's next.
+    SGRStemSong *due = one ? (_over ? next : coming1) : next;
     _bar.nextCover = due.cover;
     _bar.nextName = due.title;
     _bar.nextColor = due.tint;
@@ -1147,16 +1138,18 @@ static id<SPTPlayer> player(void) {
     [_feedback selectionChanged];
     [self force:ForceNone];
     [self openParts:NO];
+    // With a mashup up, on is to its song.
+    NSString *to = by > 0 ? _over : nil;
     if (_over) _over = nil, SGSingMashupOver(nil);
     if (by > 0 && _phase == SGSingStemMixed) SGSingMashupFinish();
     else if (by > 0 && _phase == SGSingStemCrossing) SGKaraokeSeek(0);
-    else if (by > 0) SGSingMashupGo(nil, SGSingLeaveNow);
+    else if (by > 0) SGSingMashupGoTo(to, SGSingLeaveNow);
     else [player() skipToPreviousTrackWithOptions:nil];
 }
 
 - (void)nextHeld:(UILongPressGestureRecognizer *)hold {
     if (hold.state == UIGestureRecognizerStateBegan) {
-        if (_phase != SGSingStemAlone || !_bar.nextName || _force != ForceNone) return;
+        if (![self stays] || !_bar.nextName || _force != ForceNone) return;
         [self ringOn:_next as:SGSingLeaveSkip];
         [self force:ForceFills];
         NSUInteger holds = ++_holds;
@@ -1181,9 +1174,14 @@ static id<SPTPlayer> player(void) {
     [CATransaction commit];
 }
 
+// One song that goes on by itself, alone or with another's music under its voice by hand.
+- (BOOL)stays {
+    return _phase == SGSingStemAlone || (_phase == SGSingStemOver && SGSingMashupByHand());
+}
+
 - (void)force:(Force)force {
     if (force == _force) return;
-    if (force == ForceWaits && _phase != SGSingStemAlone) force = ForceNone;
+    if (force == ForceWaits && ![self stays]) force = ForceNone;
     if ((force == ForceWaits) != (_force == ForceWaits)) SGSingMashupHurry(force == ForceWaits);
     _force = force;
     _forcedAt = CFAbsoluteTimeGetCurrent();
@@ -1215,17 +1213,17 @@ static id<SPTPlayer> player(void) {
     double since = CFAbsoluteTimeGetCurrent() - _forcedAt;
     // The mix begins by itself, on the bar after the next song's music is in hand (SGSingMashupHurry), and the ring is how near that is.
     // A song with none anywhere is gone over to as this one's own sound ahead allows.
-    double near = _force == ForceWaits ? SGSingMashupOverNear(SGURIString(coming().firstObject.URI)) : 0;
+    double near = _force == ForceWaits ? SGSingMashupOverNear(_over ?: SGURIString(coming().firstObject.URI)) : 0;
     if (_force == ForceWaits) _ring.strokeEnd = MAX(0.04, near < 0 ? SGSingMashupNear() : near);
-    if (_force == ForceWaits && _phase == SGSingStemAlone && near < 0 && SGSingMashupCanCross()) {
+    if (_force == ForceWaits && [self stays] && near < 0 && SGSingMashupCanCross()) {
         [self force:ForceSent];
-        SGSingMashupGo(nil, _forcedAs);
-    } else if (_force == ForceWaits && _phase == SGSingStemAlone && since > kForceMost) {
+        SGSingMashupGoTo(_over, _forcedAs);
+    } else if (_force == ForceWaits && [self stays] && since > kForceMost) {
         // Asked for, it goes there: with this one's own sound for the way, or as a tap does.
         SGLog(@"stems: next was held for %.0f s with no music of the next song to go over with (%.0f%% of it)", since, near * 100);
         [self force:ForceSent];
-        SGSingMashupGo(nil, SGSingMashupCanCross() ? _forcedAs : SGSingLeaveNow);
-    } else if (_force == ForceSent ? since > 1.5 && _phase != SGSingStemCrossing : _phase != SGSingStemAlone) {
+        SGSingMashupGoTo(_over, SGSingMashupCanCross() ? _forcedAs : SGSingLeaveNow);
+    } else if (_force == ForceSent ? since > 1.5 && _phase != SGSingStemCrossing : ![self stays]) {
         [self force:ForceNone];
     }
 }
@@ -1377,55 +1375,6 @@ static id<SPTPlayer> player(void) {
     [SGTopController() presentViewController:alert animated:YES completion:nil];
 }
 
-#pragma mark the kind of mix
-
-static NSString *factsText(NSString *uri) {
-    SGSingSongFacts facts = SGSingFactsOf(uri);
-    if (facts.bpm <= 0) return nil;
-    NSString *key = SGSingKeyText(facts.key), *bpm = [NSString stringWithFormat:@"%.0f BPM", facts.bpm];
-    return key ? [NSString stringWithFormat:@"%@ · %@", bpm, key] : bpm;
-}
-
-- (NSArray<UIMenuElement *> *)typeItems {
-    __weak typeof(self) weakSelf = self;
-    UIAction *(^pick)(NSString *, NSString *, NSString *, NSString *, NSInteger) = ^UIAction *(NSString *title, NSString *subtitle, NSString *glyph, NSString *key, NSInteger value) {
-        UIAction *action = [UIAction actionWithTitle:title image:glyph ? [UIImage systemImageNamed:glyph] : nil identifier:nil handler:^(UIAction *chosen) {
-            if (SGInt(key, 0) != value) SGSetInt(key, value);
-            [weakSelf look];
-        }];
-        action.subtitle = subtitle;
-        action.state = SGInt(key, 0) == value ? UIMenuElementStateOn : UIMenuElementStateOff;
-        return action;
-    };
-    // SGKeyStemCross's values, in the order they are read in.
-    UIMenu *types = [UIMenu menuWithTitle:SGL(@"Mix type") image:nil identifier:nil options:UIMenuOptionsDisplayInline | UIMenuOptionsSingleSelection children:@[
-        pick(SGL(@"Short"), SGL(@"The next song after about half a minute"), @"hare", SGKeyStemCross, 1),
-        pick(SGL(@"Balanced"), SGL(@"The next song after about a minute"), @"scalemass", SGKeyStemCross, 0),
-        pick(SGL(@"Full song"), SGL(@"The next song near the end of this one"), @"music.note", SGKeyStemCross, 2),
-        pick(SGL(@"No transition"), SGL(@"Each song plays to its end"), @"xmark", SGKeyStemCross, 3),
-    ]];
-    NSArray<NSString *> *keys = @[SGL(@"Compatible"), SGL(@"The same"), SGL(@"Original")];
-    NSMutableArray<UIMenuElement *> *tunings = [NSMutableArray array];
-    for (NSUInteger i = 0; i < keys.count; i++) [tunings addObject:pick(keys[i], nil, nil, SGKeyStemKey, (NSInteger)i)];
-    UIMenu *key = [UIMenu menuWithTitle:SGL(@"Key") image:[UIImage systemImageNamed:@"tuningfork"] identifier:nil options:UIMenuOptionsSingleSelection children:tunings];
-    NSInteger tuned = SGInt(SGKeyStemKey, 0);
-    if (tuned >= 0 && tuned < (NSInteger)keys.count) key.subtitle = keys[(NSUInteger)tuned];
-    NSMutableArray<UIMenuElement *> *items = [NSMutableArray arrayWithObjects:types, key, nil];
-    NSString *facts = factsText(_discs[_main].song.uri);
-    if (facts) {
-        UIAction *told = [UIAction actionWithTitle:facts image:[UIImage systemImageNamed:@"metronome"] identifier:nil handler:^(UIAction *action) {}];
-        told.attributes = UIMenuElementAttributesDisabled;
-        [items addObject:[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[told]]];
-    }
-    NSArray<NSString *> *report = [SGSingMashupReport() componentsSeparatedByString:@"\n"];
-    if (report) {
-        UIAction *does = [UIAction actionWithTitle:report.firstObject image:[UIImage systemImageNamed:@"waveform.path.ecg"] identifier:nil handler:^(UIAction *action) {}];
-        does.subtitle = report.count > 1 ? [[report subarrayWithRange:NSMakeRange(1, report.count - 1)] componentsJoinedByString:@"\n"] : nil;
-        does.attributes = UIMenuElementAttributesDisabled;
-        [items addObject:[UIMenu menuWithTitle:@"" image:nil identifier:nil options:UIMenuOptionsDisplayInline children:@[does]]];
-    }
-    return items;
-}
 
 @end
 

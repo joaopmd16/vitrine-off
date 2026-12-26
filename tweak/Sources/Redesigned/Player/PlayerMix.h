@@ -58,6 +58,8 @@ void SGRPlayerStemsRefresh(void);
 CGRect SGRPlayerStemsDiscIn(UIView *view);
 void SGRPlayerStemsSetDiscHidden(BOOL hidden);
 void SGRPlayerStemsToggleParts(void);
+// Its options (PlayerStemOptions.m): transition, key, beat, and the parts of a mashup.
+void SGRPlayerStemOptionsPresent(UIView *anchor);
 // Spotify's controls and title faded under the stem mode's own, on every layout pass, or back; answers the header's row, which
 // stays, in the player's coordinates, CGRectNull with none (PlayerLyrics.x).
 CGRect SGRPlayerStemsFade(BOOL faded);
