@@ -6,7 +6,7 @@
 #import <Foundation/Foundation.h>
 #import "SGSingBeat.h"
 
-// `song` is the whole sound in mono, `frames` at `rate`; the notes are not filled in. NO without the model, or where it hears
+// `song` is the whole sound in mono, `frames` at `rate`. NO without the model, or where it hears
 // no steady beat: SGSingHearPulse is what is left then.
 BOOL SGSingBeatModelHear(const float *song, uint64_t frames, double rate, SGSingPulse *pulse);
 void SGSingBeatModelRelease(void);

@@ -297,6 +297,8 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
 @property (nonatomic, copy) void (^holds)(BOOL down);
 - (instancetype)initWithPart:(SGSingMixPart)part;
 - (void)setRim:(UIColor *)color settled:(BOOL)settled;
+// One song's cover goes over into the other's, in `seconds`, as the part itself does.
+- (void)showSong:(SGRStemSong *)song in:(NSTimeInterval)seconds;
 @end
 
 @implementation SGRStemPart {
@@ -348,6 +350,23 @@ static UIBezierPath *neckOf(CGPoint a, CGFloat ra, CGPoint b, CGFloat rb) {
     _badge.layer.cornerRadius = 14;
     _glyph.center = CGPointMake(14, 14);
     _name.frame = CGRectMake(-20, side + 9, side + 40, kLabel);
+}
+
+- (void)showSong:(SGRStemSong *)song in:(NSTimeInterval)seconds {
+    if (song == _disc.song || !_disc.image || !self.window || self.hidden || self.alpha < 0.01) {
+        _disc.song = song;
+        return;
+    }
+    [UIView transitionWithView:_disc duration:seconds options:UIViewAnimationOptionTransitionCrossDissolve | UIViewAnimationOptionAllowUserInteraction animations:^{ self->_disc.song = song; } completion:nil];
+    if (SGRReduceMotion()) return;
+    // And a small beat of it, for the eye to see which one went.
+    CASpringAnimation *beat = [CASpringAnimation animationWithKeyPath:@"transform.scale"];
+    beat.fromValue = @1.07;
+    beat.toValue = @1;
+    beat.damping = 12;
+    beat.stiffness = 180;
+    beat.duration = beat.settlingDuration;
+    for (UIView *view in @[_disc, _rim]) [view.layer addAnimation:beat forKey:@"turned"];
 }
 
 - (void)setRim:(UIColor *)color settled:(BOOL)settled {
@@ -952,7 +971,6 @@ static BOOL sg_reading;
         SGSingMashupClips(likely);
     }
     _two = [self wantsTwo:SGSingMashupBar()];
-    if (_two && !before && !_over) [self openParts:NO];   // the next song comes in: that is shown, not the parts
     // Spotify is at the next song already as this one goes on to the mark (Sing.h): what is heard is what is shown.
     SGRStemSong *first = one ? playing : (base ? sg_songs[base] : nil) ?: _discs[_main].song ?: playing;
     SGRStemSong *coming1 = songOf(queue.firstObject), *next = !one ? (base && [playing.uri isEqualToString:base] ? coming1 : playing) : _over ? songOf(queue.count ? queue[_pick] : nil) : (_phase == SGSingStemOver && base ? sg_songs[base] : nil) ?: coming1;
@@ -1008,8 +1026,8 @@ static BOOL sg_reading;
     _bar.nextName = due.title;
     _bar.nextColor = due.tint;
     [_parts enumerateObjectsUsingBlock:^(SGRStemPart *view, NSUInteger i, BOOL *stop) {
-        BOOL theirs = SGSingMashupFromBase((SGSingMixPart)i);
-        view.disc.song = self->_phase == SGSingStemOver ? (theirs ? next : first) : self->_phase == SGSingStemMixed && !theirs ? next : first;
+        // On the way over each part's cover goes as the part does: the drums, the bass, the melody, and the voice last.
+        [view showSong:SGSingMashupIsNext((SGSingMixPart)i) ? next : first in:i == SGSingMixMelody ? 1.6 : 0.5];
         view.accessibilityValue = view.disc.song.title;
     }];
     // The field behind is of the song that is heard, which Spotify's own news run ahead of.
@@ -1027,7 +1045,7 @@ static BOOL sg_reading;
     SGRAnimate(SGRMotionFade, ^{
         for (UIView *view in @[self->_fold, self->_type, self->_add, self->_share, self->_queue, self->_bar, self->_previous, self->_play, self->_next, self->_more]) view.alpha = bare ? 0 : 1;
         if (bare) self->_middle.alpha = 0;
-        self->_title.alpha = self->_artist.alpha = two && !open ? 0 : 1;
+        self->_title.alpha = self->_artist.alpha = two && (!open || !self->_over) ? 0 : 1;   // in between two songs it is neither's
         self->_names[0].alpha = self->_names[1].alpha = two && !open ? 1 : 0;
         self->_third.alpha = two && !open && !bare && self->_phase == SGSingStemOver && self->_over ? 1 : 0;
         self->_drop.alpha = open || self->_away ? 0 : 1;
@@ -1069,11 +1087,11 @@ static UIControl *addControl(void) {
 - (void)showRims {
     if (!_open) return;
     UIColor *lit = SGRPlayerLitColor();
-    BOOL mixed = _phase == SGSingStemMixed || _phase == SGSingStemOver;
+    BOOL mixed = _phase != SGSingStemAlone;
     for (NSInteger i = 0; i < kSGSingMixParts; i++) {
         SGSingMixPart part = (SGSingMixPart)i;
         BOOL on = mixed || SGSingMashupPartOn(part);
-        [_parts[i] setRim:mixed && SGSingMashupFromBase(part) ? UIColor.whiteColor : lit settled:on && SGSingMashupSettled(part)];
+        [_parts[i] setRim:mixed && (_phase == SGSingStemMixed ? SGSingMashupFromBase(part) : SGSingMashupIsNext(part)) ? UIColor.whiteColor : lit settled:on && SGSingMashupSettled(part)];
         CGFloat alpha = !SGSingMashupHasPart(part) || !on || (_soloed && !(_soloed >> i & 1)) ? kDim : 1;
         if (fabs(_parts[i].alpha - alpha) > 0.01) _parts[i].alpha = alpha;
     }
@@ -1318,7 +1336,8 @@ static id<SPTPlayer> player(void) {
         else [self offerParts];
         return;
     }
-    if (_phase == SGSingStemCrossing) return;
+    // On its way over by itself, a part goes at its own bar.
+    if (_phase == SGSingStemCrossing || (_phase == SGSingStemOver && SGSingMashupFromBase(part) != SGSingMashupIsNext(part))) return;
     [_feedback selectionChanged];
     if (_phase == SGSingStemAlone) SGSingMashupSetPartOn(part, !SGSingMashupPartOn(part));
     else SGSingMashupSetFromBase(part, !SGSingMashupFromBase(part));

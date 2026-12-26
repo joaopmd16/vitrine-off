@@ -113,7 +113,7 @@ struct SGSingEngine {
 
     atomic_uint mashWanted, mashNow;     // the parts out of the loop, as asked and as heard
     atomic_uint mashFades[kSGSingMashParts], mashShares[kSGSingMashParts];   // seconds a part takes to go over, and how much of it is the loop's; floats
-    atomic_bool tailArmed;               // SGSingEngineArmTail
+    atomic_bool tailArmed, tailKeeps;    // SGSingEngineArmTail, SGSingEngineKeepTail
     atomic_uint tailSays;                // an SGSingTailState
     atomic_uint tailJoins;               // a share of the tail, a float: the new song comes in no sooner
     atomic_uint loopPlace;               // how far the loop is, a float from 0 to 1
@@ -531,6 +531,12 @@ static void endTail(SGSingEngine *engine) {
 // How much of each part comes from the song and from the loop. What was asked for is taken up as a bar begins.
 static void mashGains(SGSingEngine *engine, UInt32 frames, uint64_t position, float song[kSGSingMashParts], float loop[kSGSingMashParts]) {
     unsigned wanted = atomic_load_explicit(&engine->mashWanted, memory_order_relaxed), now = atomic_load_explicit(&engine->mashNow, memory_order_relaxed);
+    const SGSingBase *parting = atomic_load_explicit(&engine->baseWanted, memory_order_acquire);
+    if (parting && parting->baked && parting->generation == atomic_load_explicit(&engine->generation, memory_order_relaxed)) {
+        // Made in advance, each part of it has a bar of its own to come in on, and is the song's until then.
+        const double by = (double)position + kSooner * engine->renderRate + frames;
+        for (int p = 0; p < kSGSingMashParts; p++) if (~now >> p & 1 && by < parting->beat + parting->turns[p] * parting->period) wanted &= ~(1u << p);
+    }
     if (wanted != now) {
         const SGSingBase *base = atomic_load_explicit(&engine->basePlays, memory_order_relaxed);
         const SGSingBase *coming = atomic_load_explicit(&engine->baseWanted, memory_order_acquire);
@@ -680,6 +686,10 @@ OSStatus SGSingEngineRender(SGSingEngine *engine, UInt32 frames, float *left, fl
         } else if (!engine->tailing) {
             engine->loopShift = 0;
             setPace(engine, 1);
+        } else if (atomic_load(&engine->tailKeeps)) {
+            // The song that is coming is sought in: this goes on over that, and is told anew what of it comes in.
+            engine->step = engine->stepBeats = 0;
+            atomic_store(&engine->stepCount, 0);
         } else {
             setPace(engine, 1);
             endTail(engine);   // another song, or a seek, over the one that was coming
@@ -1629,6 +1639,10 @@ bool SGSingEngineLoopOver(SGSingEngine *engine) {
 
 void SGSingEngineSetTailJoins(SGSingEngine *engine, double joins) {
     storeFloat(&engine->tailJoins, (float)joins);
+}
+
+void SGSingEngineKeepTail(SGSingEngine *engine, bool keeps) {
+    atomic_store(&engine->tailKeeps, keeps);
 }
 
 void SGSingEngineArmTail(SGSingEngine *engine, double joins) {
