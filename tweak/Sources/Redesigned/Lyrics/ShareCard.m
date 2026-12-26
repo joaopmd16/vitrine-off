@@ -672,7 +672,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
     [_well addTarget:self action:@selector(picked) forControlEvents:UIControlEventValueChanged];
     [_choices addArrangedSubview:_well];
     SGRShareTile *pick = [SGRShareTile tile:SGRShareTilePick label:SGL(@"Choose photo")];
-    [pick showGlyph:@"photo.badge.plus"];
+    [pick showGlyph:@"photo.on.rectangle"];
     [self addTile:pick at:_choices.arrangedSubviews.count];
 
     _strip = [UIScrollView new];
@@ -965,6 +965,7 @@ static UIButtonConfiguration *chip(NSString *title, NSString *symbol, BOOL on) {
         offer(SGL(@"Translate on iPhone"), @"translate", nil, ^SGTranslationSource *{ return [SGTranslationSource by:SGTranslatedOnDevice model:nil made:nil]; });
     }
     if (SGFlag(SGKeyLyricsAppleIntelligence, YES) && [SGOnDeviceTranslation appleIntelligenceAvailable:language]) {
+        // symbol: only where Apple Intelligence is there to translate, iOS 26 and later
         offer([NSString stringWithFormat:SGL(@"Translate with %@"), @"Apple Intelligence"], @"apple.intelligence", SGL(@"On this iPhone"),
               ^SGTranslationSource *{ return [SGTranslationSource by:SGTranslatedByAppleIntelligence model:nil made:nil]; });
     }
