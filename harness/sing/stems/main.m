@@ -593,7 +593,7 @@ int main(int argc, char **argv) {
             }
             // How much of the old song's tone is there, bar for bar, back from where the next song came in: down a part at a time, its voice the last of it.
             double shares[10] = {0};
-            for (double t = from - 6; t < from; t += 0.004) whole = fmax(whole, tone((long)(t * kRate), kSongs[c].tone));
+            for (double t = (c ? sg_second : kOverAt) - 5; t < (c ? sg_second : kOverAt); t += 0.004) whole = fmax(whole, tone((long)(t * kRate), kSongs[c].tone));
             for (int k = 9; k >= -1; k--) {
                 double most = 0, theirs = 0;
                 for (double t = joined - (k + 1) * barLasts; t < joined - k * barLasts; t += 0.004) most = fmax(most, tone((long)(t * kRate), kSongs[c].tone)), theirs = fmax(theirs, tone((long)(t * kRate), kSongs[c + 1].tone));
@@ -606,7 +606,7 @@ int main(int argc, char **argv) {
             bad += both < 8 || worst > 0.04 || last > 0.08 || after - before < 8;
             for (int k = 8; k >= 1; k--) bad += shares[k] > shares[k + 1] + 0.1;
             // By itself its melody goes first, and its drums stay for half of the way.
-            if (!c) bad += shares[5] < 0.35 || shares[2] > 0.2 || shares[2] < 0.03;
+            if (!c) bad += shares[6] < 0.7 || shares[5] < 0.35 || shares[3] > 0.2 || shares[3] < 0.06;
         }
         printf("the second song was gone into at %.1f s (40), the third at %.1f s (0)\n", sg_from[1], sg_from[2]);
         bad += fabs(sg_from[1] - 40) > 0.1 || sg_from[2] != 0;

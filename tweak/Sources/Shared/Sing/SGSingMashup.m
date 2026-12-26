@@ -42,7 +42,7 @@ static const double kGetsSought = 1.8;                       // and this much so
 static const double kLeastMash = 8;                         // seconds of a mashup by hand before it goes over to the song under it
 static const double kNamedAfter = 2;                       // seconds into this song's wait for the next one's lyrics
 static const double kSeekWithin = 3;                        // seconds that seek has to be carried out in
-static const double kMostRide = 0.16;                       // of the tempo: the most a voice is taken along with, faster or slower
+static const double kMostRide = 0.2;                        // of the tempo: the most a voice is taken along with, faster or slower
 static const double kEarly = 0.022;                         // a part goes over this much before its beat, as in the engine
 static const double kLeastAhead = 6.5;                      // of the song separated ahead before it may be left; the wait for the next one is longer, and its last bars go round over the rest of that
 static const double kLeastUnder = 2.5;                      // and before the next song's music may come in under its voice, which is then all of it that is heard
@@ -1295,8 +1295,14 @@ static void makeRide(SGSingEnginePlace at) {
         sg_rideOf = bed;
         return;
     }
-    const uint64_t lead = (uint64_t)(0.05 * sg_rate), from = (uint64_t)llround(sg_fromRest + turns) - lead, frames = (uint64_t)llround((plan.key - plan.glide) * period) + 2 * lead;
-    if (at.ready < from + frames + lead || at.base > from) return;
+    const uint64_t lead = (uint64_t)(0.05 * sg_rate), from = (uint64_t)llround(sg_fromRest + turns) - lead, whole = (uint64_t)llround((plan.key - plan.glide) * period) + 2 * lead;
+    if (at.base > from) return;
+    uint64_t frames = whole;
+    if (at.ready < from + whole + lead) {
+        // Not all of it is separated yet. Shortly before the next song is asked for what there is has to do.
+        if (sg_autoEnd - (double)at.played > (readyIn() + 0.7) * sg_rate || at.ready < from + 2 * lead + (uint64_t)sg_rate) return;
+        frames = at.ready - lead - from;
+    }
     sg_rideOf = bed;
     float *in = malloc(2 * (size_t)frames * sizeof(float));
     static float room[4][8192];
@@ -1307,7 +1313,7 @@ static void makeRide(SGSingEnginePlace at) {
         done += count;
     }
     if (!in) return;
-    const uint64_t made = (uint64_t)llround(SGSingBedPlace(&plan, plan.key) - turns) + lead;
+    const uint64_t made = (uint64_t)llround(SGSingBedPlace(&plan, fmin(plan.key, plan.glide + ((double)frames - 2 * (double)lead) / period)) - turns) + lead;
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSMutableData *out = [NSMutableData dataWithLength:2 * (size_t)made * sizeof(float)];
         const float *const voice[2] = {in, in + frames};
@@ -1613,6 +1619,8 @@ static void keepTime(SGSingEnginePlace at) {
                     makeBed(bars, phase);
                 } else if (at.ready > at.played + (uint64_t)(kLeastUnder * sg_rate) && from - now < 3 * sg_rate) {
                     goOver(from, rush ? "asked for" : own ? "late" : "at its mark");
+                    // Begun after its mark, it is shown as from there.
+                    if (!rush && from > plan.mark + 0.1 * barOf) sg_late = YES;
                     if (rush) {
                         double shown = fmax(0.1, secondsAt(from) - sg_begins);
                         sg_shown.mark = shown, sg_shown.to = shown + (sg_autoEnd - from) / sg_rate;
@@ -2002,6 +2010,11 @@ void SGSingMashupOver(NSString *uri) {
     if (uri && ![sg_likely containsObject:uri]) SGSingMashupClips(@[uri]);
     dispatch_async(sg_queue, ^{
         if (sg_auto && uri && [uri isEqualToString:sg_goesTo]) return;   // on the way to it already
+        // The one that plays whole again near its mark or past it: it has another stretch from here on, rather than being left at once.
+        if (!uri && (sg_auto || sg_under) && sg_clock.known && sg_song.known) {
+            const double now = (double)SGSingEngineWhere(sg_engine).played;
+            if (sg_auto || now > planNow().mark - 4 * sg_rate) sg_begins = fmax(0, secondsAt(now)), sg_shown.known = NO, sg_late = NO;
+        }
         if (sg_auto) {
             // A hand on it: this song plays on, and is not left at this mark any more.
             if (sg_now == SGSingStemAlone) alone();

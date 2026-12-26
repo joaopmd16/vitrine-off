@@ -50,7 +50,8 @@ void SGSingBedTurns(SGSingBedPlan *plan, int bars, bool apart) {
     plan->breaks = bars < 4 || 4 * to > 2.7 * plan->rate ? 2 : 4;
     // This song's melody and drums are gone before the tempo goes: only its voice goes along with that.
     const int least = MAX(4 * drums, plan->fade);
-    int glides = off < 0.02 ? 4 : off < 0.06 ? 8 : 12;
+    // Too far for the voice to go along with, it is a short one, as that is over by then.
+    int glides = off < 0.02 ? 4 : off < 0.06 || off > 0.2 ? 8 : 12;
     while (glides > 4 && (glides * (plan->period + to) / 2 > kGlides * plan->rate || plan->join - glides < least)) glides -= 4;
     plan->glide = MAX(0, plan->join - glides);
     // Out of the key the voice is in only once that is over, unless what is between them is no more than how the two are tuned.
