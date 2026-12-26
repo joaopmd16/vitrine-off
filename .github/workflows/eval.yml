@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 6ea8e3d614903408f9135246fad944e48372820f, persist-credentials: false, path: src}
+        with: {ref: 101ee6e6df7f922d57997b1e27da6ae5348a21b2, persist-credentials: false, path: src}
       - run: |
           git clone -q --depth 1 https://github.com/theos/logos logos
           git clone -q --depth 1 https://github.com/theos/headers theos-headers
@@ -31,7 +31,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v5
-        with: {ref: 6ea8e3d614903408f9135246fad944e48372820f, persist-credentials: false, path: src}
+        with: {ref: 101ee6e6df7f922d57997b1e27da6ae5348a21b2, persist-credentials: false, path: src}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - uses: actions/cache@v4
@@ -47,7 +47,8 @@ jobs:
           cd src/harness/sing/build/stems
           (./stems slow slow.wav 2>&1 | sed "s/^/STEMS slow: /" > slow.txt) & (./stems loads loads.wav 2>&1 | sed "s/^/STEMS loads: /" > loads.txt) &
           ./stems main.wav 2>&1 | sed "s/^/STEMS /"; wait
-          ./stems noclip noclip.wav 2>&1 | sed "s/^/STEMS noclip: /" > noclip.txt
-          cat slow.txt loads.txt noclip.txt
+          (./stems noclip noclip.wav 2>&1 | sed "s/^/STEMS noclip: /" > noclip.txt) &
+          ./stems held held.wav 2>&1 | sed "s/^/STEMS held: /" > held.txt; wait
+          cat slow.txt loads.txt noclip.txt held.txt
 
 
