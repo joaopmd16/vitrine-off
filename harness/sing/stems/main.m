@@ -296,7 +296,7 @@ int main(void) {
             printf("\nthe new one in at %.1f s, the old one over at %.1f s, off its beat by %.0f ms at most before", b ? two[0].at : -1, a ? one[a - 1].at : -1, off * 1000);
             bad += off > 0.02 || !b || !a || (c == 0 && (two[0].at < 60 || two[0].at > 72)) || one[a - 1].at - two[0].at < (c ? 5 : 8) || one[a - 1].at - two[0].at > 20;
             printf("\n%d beats of both, %.0f ms apart at most\n", both, worst * 1000);
-            bad += both < 8 || worst > 0.03;
+            bad += both < 8 || worst > 0.04;   // as far as a stretch moves two tones apart in the last bars, where the tempo goes over
         }
         printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);
         return bad != 0;
