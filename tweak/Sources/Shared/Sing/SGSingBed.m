@@ -41,18 +41,21 @@ void SGSingBedTurns(SGSingBedPlan *plan, int bars, bool apart) {
     const double to = ownPeriod(plan), off = fabs(to / plan->period - 1);
     memset(plan->turns, 0, sizeof plan->turns);
     plan->join = 4 * bars;
-    // Without a drum and a bass of its own to bring, the music comes in as one.
-    const int melody = apart ? MAX(1, MIN(bars / 2, bars - 2)) : 0, bass = apart ? MAX(1, MIN((int)lround(bars * 0.25), melody)) : 0;
+    // There already, it has no more turns. Without a drum and a bass of its own the music comes in as one, and this song's go once that is up.
+    const int drums = plan->on ? 0 : MAX(1, MIN((int)lround(bars * 0.5), bars - 2)), bass = plan->on ? 0 : apart ? MAX(1, MIN((int)lround(bars * 0.35), drums)) : drums;
     plan->turns[kSGSingMashBass] = 4 * bass;
-    plan->turns[kSGSingMashRest] = 4 * melody;
-    // This song's melody is gone before the tempo goes: only its voice goes along with that.
-    const int takes = bars < 6 ? 4 : 8;
-    int glides = off < 0.02 ? 4 : off < 0.06 ? 8 : 12;
-    while (glides > 4 && (glides * (plan->period + to) / 2 > kGlides * plan->rate || plan->join - glides < 4 * melody + takes)) glides -= 4;
+    plan->turns[kSGSingMashDrums] = 4 * drums;
+    plan->fade = plan->on ? 0 : MIN(12, 4 * bass);
+    plan->hats = MAX(0, 4 * drums - MAX(4, 4 * (drums - bass)));
+    plan->breaks = bars < 4 || 4 * to > 2.7 * plan->rate ? 2 : 4;
+    // This song's melody and drums are gone before the tempo goes: only its voice goes along with that.
+    const int least = MAX(4 * drums, plan->fade);
+    // Too far for the voice to go along with, it is a short one, as that is over by then.
+    int glides = off < 0.02 ? 4 : off < 0.06 || off > 0.2 ? 8 : 12;
+    while (glides > 4 && (glides * (plan->period + to) / 2 > kGlides * plan->rate || plan->join - glides < least)) glides -= 4;
     plan->glide = MAX(0, plan->join - glides);
-    plan->fade = MAX(2, MIN(takes, plan->glide - 4 * melody));
     // Out of the key the voice is in only once that is over, unless what is between them is no more than how the two are tuned.
-    plan->key = fabs(plan->shift) < 0.5 ? plan->join : plan->join - 4;
+    plan->key = fabs(plan->shift) < 0.5 ? plan->join : plan->join - plan->breaks;
 }
 
 static float loopAt(const int16_t *loop, uint64_t frames, double place) {
@@ -68,6 +71,21 @@ static inline float ramp(double at, double from, double over) {
     return (float)fmax(0, fmin((at - from) / over, 1));
 }
 
+// A second-order filter (Simper's state variable one), its corner set now and then: what is over that, or under it.
+typedef struct { float one, two, a1, a2, a3, k; } Pass;
+
+static void setPass(Pass *pass, double hertz, double rate) {
+    double g = tan(M_PI * fmin(hertz, 0.45 * rate) / rate);
+    pass->k = (float)M_SQRT2;
+    pass->a1 = (float)(1 / (1 + g * (g + pass->k))), pass->a2 = (float)g * pass->a1, pass->a3 = (float)g * pass->a2;
+}
+
+static inline float highOf(Pass *pass, float x) {
+    float v3 = x - pass->two, v1 = pass->a1 * pass->one + pass->a2 * v3, v2 = pass->two + pass->a2 * pass->one + pass->a3 * v3;
+    pass->one = 2 * v1 - pass->one, pass->two = 2 * v2 - pass->two;
+    return x - pass->k * v1 - v2;
+}
+
 bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan *asked, SGSingBase *bed) {
     const SGSingBedPlan plan = *asked;
     const double ratio = plan.rate / kSGSingRate, to = ownPeriod(&plan), pre = round(kPre * plan.rate);
@@ -77,7 +95,7 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
     const double turns = pre + plan.glide * plan.period, joins = pre + SGSingBedPlace(&plan, plan.join), lasts = joins - turns;
     const uint64_t frames = (uint64_t)llround(joins + after * to);
     // The bars of the clip from there on: the ones that follow in the loop, unless the clip is over too soon.
-    const int follows = plan.bar + plan.glide / 4 % MAX(plan.bars, 1), from = MAX(0, MIN(follows, all - (glides + after) / 4));
+    const int follows = plan.bar + (plan.phase + plan.glide) / 4 % MAX(plan.bars, 1), from = MAX(0, MIN(follows, all - (glides + after) / 4));
     const double start = plan.first + 4 * from * plan.own, own = plan.own, period = plan.period / ratio, glide = lasts / ratio;
     const int64_t lead = llround(kPre * kSGSingRate);
     const uint64_t count = (uint64_t)llround((double)(frames - (uint64_t)llround(turns)) / ratio) + (uint64_t)lead + 2, bends = MIN(count, (uint64_t)(lead + llround(glide) + lead));
@@ -135,22 +153,48 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
                 }
             }
             const int64_t offset = llround(turns) - llround((double)lead * ratio);
-            const double pace = (double)loop->frames / loop->beats / plan.period, comes = pre + plan.turns[p] * plan.period - kEarly * plan.rate;
-            const double takes = p == kSGSingMashRest ? plan.fade * plan.period : 0.015 * plan.rate;
+            const double perBeat = (double)loop->frames / loop->beats, pace = perBeat / plan.period, phase = pre * pace - plan.phase * perBeat;
+            const double early = kEarly * plan.rate, comes = pre + plan.turns[p] * plan.period - early, takes = p == kSGSingMashRest && plan.fade ? plan.fade * plan.period : 0.015 * plan.rate;
+            // Where it is without its low end, from and to; and where nothing of the drums is struck any more.
+            const double thins = pre + SGSingBedPlace(&plan, plan.join - plan.breaks) - early, drops = joins - early, silent = pre + SGSingBedPlace(&plan, plan.join - 0.5) - early;
+            const double hats = pre + plan.hats * plan.period - early, struck = pre + plan.turns[kSGSingMashDrums] * plan.period - early;
+            const bool brings = p == kSGSingMashRest && loop->loop[kSGSingMashDrums][0] && struck > hats;
             for (int c = 0; c < 2 && !failed; c++) {
+                Pass opens = {0}, thin = {0}, tops = {0};
+                setPass(&tops, 4000, plan.rate);
                 for (uint64_t i = 0; i < frames; i++) {
                     double at = (double)i;
-                    // Up as this song's own goes down, as loud together all the way (mashGains).
-                    float up = ramp(at, comes, takes), over = ramp(at, turns - 0.03 * plan.rate, 0.025 * plan.rate), value = 0;
-                    if (up <= 0) {
-                        bed->loop[p][c][i] = 0;
-                        continue;
+                    float up = plan.on ? 1 : ramp(at, comes, takes), over = ramp(at, turns - 0.03 * plan.rate, 0.025 * plan.rate), value = 0;
+                    if (up > 0) {
+                        if (over < 1) value = (1 - over) * plan.gain * loopAt(loop->loop[p][c], loop->frames, at * pace - phase) * (1.0f / kSGSingLoopScale);
+                        int64_t place = (int64_t)i - offset;
+                        // As loud as the song it is of by the time that comes in.
+                        if (over > 0 && place >= 0 && place < (int64_t)has) value += over * (plan.gain + (1 - plan.gain) * ramp(at, turns, lasts)) * next[c][place];
+                        if (up < 1) {
+                            // Out of the highs, all of it there a little before the end of its time; up as this song's own goes down (mashGains).
+                            if (p == kSGSingMashRest && i % 32 == 0) setPass(&opens, 900 * pow(30 / 900.0, up), plan.rate);
+                            if (p == kSGSingMashRest) value += (highOf(&opens, value) - value) * (1 - ramp(up, 0.8, 0.2));
+                            value *= sinf(up * (float)M_PI_2);
+                        }
                     }
-                    if (over < 1) value = (1 - over) * plan.gain * loopAt(loop->loop[p][c], loop->frames, (at - pre) * pace) * (1.0f / kSGSingLoopScale);
-                    int64_t place = (int64_t)i - offset;
-                    // As loud as the song it is of by the time that comes in.
-                    if (over > 0 && place >= 0 && place < (int64_t)has) value += over * (plan.gain + (1 - plan.gain) * ramp(at, turns, lasts)) * next[c][place];
-                    if (up < 1) value *= sinf(up * (float)M_PI_2);
+                    // Its cymbals before its drums, which have them too from there on.
+                    if (brings && at > hats && at < struck + 0.015 * plan.rate) {
+                        float top = highOf(&tops, plan.gain * loopAt(loop->loop[kSGSingMashDrums][c], loop->frames, at * pace - phase) * (1.0f / kSGSingLoopScale));
+                        value += top * ramp(at, hats, 0.8 * (struck - hats)) * (1 - ramp(at, struck, 0.015 * plan.rate));
+                    }
+                    if (at > thins && at < drops) {
+                        const float back = 1 - ramp(at, drops - 0.006 * plan.rate, 0.006 * plan.rate);
+                        double way = ramp(at, thins, drops - thins);
+                        if (p == kSGSingMashBass) {
+                            value *= 1 - ramp(at, thins, 0.02 * plan.rate) * back;
+                        } else {
+                            bool drums = p == kSGSingMashDrums;
+                            if (i % 32 == 0) setPass(&thin, drums ? 260 * pow(3200 / 260.0, way) : 90 * pow(700 / 90.0, way), plan.rate);
+                            float high = highOf(&thin, value);
+                            value += (high - value) * ramp(at, thins, 0.01 * plan.rate) * back;
+                            if (drums) value *= 1 - ramp(at, silent, 0.012 * plan.rate) * back;
+                        }
+                    }
                     bed->loop[p][c][i] = (int16_t)(fmaxf(-1.99f, fminf(value, 1.99f)) * kSGSingLoopScale);
                 }
             }
@@ -183,6 +227,7 @@ bool SGSingBedMake(SGSingClip *clip, const SGSingBase *loop, const SGSingBedPlan
     bed->gain = 1;
     bed->headroom = loop->headroom;
     bed->baked = true;
+    bed->carries = plan.on;
     for (int p = 0; p < kSGSingMashParts; p++) bed->turns[p] = plan.turns[p];
     return true;
 }

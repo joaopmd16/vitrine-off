@@ -1744,6 +1744,15 @@ void SGSingMashupGo(id track, SGSingLeave how) {
     sg_leaving = SGSingLeaveNow;
 }
 
+void SGSingNameTrack(NSString *uri) {
+    SPTPlayerTrack *track = comingTrack(uri);
+    if (track) SGKaraokeRememberTrack(track, [uri componentsSeparatedByString:@":"].lastObject);
+}
+
+void SGSingMashupGoTo(NSString *uri, SGSingLeave how) {
+    SGSingMashupGo(comingTrack(uri), how);
+}
+
 // At each tick: where the song is, for its mark and its bar.
 static void tellStems(void) {
     if (SGSingMashupNow() == SGSingMashupOff) return;

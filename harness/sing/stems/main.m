@@ -1,13 +1,14 @@
 // The stem mode's way from one song into the next, on the Mac: the engine, SGSingMashup.m and the beat as the tweak compiles them,
 // two made-up songs, a Spotify that takes a while to skip, and a separator that takes a while and calls fixed shares of the sound
-// its parts. What was played is looked at afterward: no silence, the old song on its own beat until its end, the new song in at the
-// mark with its beats on the old one's, a part at a time under the old one's voice, and alone where that ends; by itself from the first
-// song to the second, and asked for from the second to the third, at a far tempo.
-// Before that a mashup by hand in the first song, with the third one's clip under it; and the bar is watched for going backward.
-// The first way over goes on under a seek: the second song is come into at 40 s, where its lyrics would have its chorus.
-// The stretcher, the way over's own key and the keys of made-up chords by themselves come first. With a word after it, a worse day: `slow`, a model hardly faster than the song; `noclip`, no
-// music of the next song to be had; `loads`, the model there only after 45 s. There the next song is to come in all the same.
-//     stems/build.sh [folder with VitrineBeat.mlmodelc]; then build/stems/stems [slow|noclip|loads] [file.wav]
+// its parts. What was played is looked at afterward: no silence, the old song on its own beat until its end, the new song's parts in one
+// after another under the old one's voice, on its beats, no low end in the last bar and all of it as the new song drops in.
+// First a mashup by hand in the first song, with the third one's clip under it, given up again; then the way over to the second song by
+// itself, which goes on under a seek, as that is come into at 40 s, where its lyrics would have its chorus; then in that one a mashup with
+// the third left alone, which at the mark goes over to it, at a far tempo. The bar is watched for going backward all along.
+// The stretcher, the way over's own key, the keys of made-up chords and the drop in a made-up analysis by themselves come first. With a word
+// after it, another day: `slow`, a model hardly faster than the song; `noclip`, no music of the next song to be had; `loads`, the model
+// there only after 45 s; `held`, a mashup with next held in it. There the next song is to come in all the same.
+//     stems/build.sh [folder with VitrineBeat.mlmodelc]; then build/stems/stems [slow|noclip|loads|held] [file.wav]
 #import <Foundation/Foundation.h>
 #import <mach/mach_time.h>
 #import <pthread.h>
@@ -18,13 +19,14 @@
 #import "Shared/Sing/SGSingGlide.h"
 #import "Shared/Sing/SGSingClip.h"
 #import "Shared/Sing/SGSingBed.h"
+#import "Shared/Sing/SGSingDrop.h"
 #import "Shared/Sing/SGSingStart.h"
 #import "Shared/Sing/SGSingStretch.h"
 #import "Shared/Sing/SGSingTones.h"
 #import "SGPrefs.h"
 
-enum { kRate = 44100, kSlice = 512, kSeconds = 160 };
-static const double kOverAt = 20, kBackAt = 38;   // the mashup asked for and given up, well before the first song's mark
+enum { kRate = 44100, kSlice = 512, kSeconds = 130 };
+static const double kOverAt = 9, kBackAt = 24;   // the mashup asked for and given up, before the first song's mark
 static NSInteger sg_cross = 1, sg_key = 2;
 NSInteger SGInt(NSString *key, NSInteger fallback) {
     if ([key isEqualToString:SGKeyStemCross]) return sg_cross;
@@ -32,6 +34,7 @@ NSInteger SGInt(NSString *key, NSInteger fallback) {
     return fallback;
 }
 BOOL SGHidden(NSString *key) { return NO; }
+BOOL SGEnabled(NSString *key) { return YES; }
 BOOL SGStagePartsApart(void) { return YES; }
 
 typedef struct { double bpm, first, tone; } Song;
@@ -63,7 +66,7 @@ static double now(void) {
     return mach_absolute_time() * (double)base.numer / base.denom / 1e9;
 }
 
-static bool sg_slow, sg_noClip, sg_loads;
+static bool sg_slow, sg_noClip, sg_loads, sg_holds;
 @interface Shares : SGSingSeparator
 @end
 @implementation Shares {
@@ -161,6 +164,10 @@ static void skipTo(int track, SGSingLeave how) {
 
 void SGSingMashupGo(id track, SGSingLeave how) { if (atomic_load(&sg_track) < 2) skipTo(MIN(atomic_load(&sg_track) + 1, 2), how); }
 // Spotify's seek runs through methods of its own, and each drops the sound held.
+void SGSingMashupGoTo(NSString *uri, SGSingLeave how) {
+    if (!uri) SGSingMashupGo(nil, how);
+    else if (atomic_load(&sg_track) < 2) skipTo([uri characterAtIndex:uri.length - 1] - '0', how);
+}
 void SGKaraokeSeekTo(double seconds) {
     printf("%.1f s: sought to %.1f s\n", now() - sg_began, seconds);
     atomic_store(&sg_skips, true);
@@ -209,11 +216,16 @@ static void clocks(void) {
 
 static int sg_drops;
 static double sg_drop, sg_dropAt;
+static double sg_joined[3];   // as each song came in for the one before
 // (Up to half a second, as a beat is heard better, the player hides: PlayerStemBar.m.)
 // The bar between two looks at it: a fall is a fault unless the song or its stretch changed (one begins again near 0).
 static void watch(void) {
     static SGSingStemBar last;
     static int song;
+    static bool crossed;
+    SGSingStemPhase phase = SGSingMashupPhase();
+    if (crossed && phase != SGSingStemCrossing) sg_joined[atomic_load(&sg_track)] = now() - sg_began;
+    crossed = phase == SGSingStemCrossing;
     if (SGSingMashupPhase() == SGSingStemCrossing) {
         last.known = NO;
     } else {
@@ -332,17 +344,37 @@ static int beds(void) {
     CFAbsoluteTime began = CFAbsoluteTimeGetCurrent();
     int bad = !SGSingBedMake(clip, &loop, &plan, &bed);
     if (bad) return printf("bed: not made\n"), bad;
-    printf("bed: bass at beat %d, melody at %d over %d, the tempo from %d, its own key from %d, in at %d, made in %.0f ms\n", plan.turns[2], plan.turns[3], plan.fade, plan.glide, plan.key, plan.join, (CFAbsoluteTimeGetCurrent() - began) * 1000);
-    bad += plan.turns[2] != 8 || plan.turns[3] != 16 || plan.key != 28;
+    printf("bed: melody over %d beats, bass at %d, cymbals from %d and drums at %d, the tempo from %d, its own key from %d, thin for %d, in at %d, made in %.0f ms\n", plan.fade, plan.turns[2], plan.hats, plan.turns[1], plan.glide, plan.key, plan.breaks, plan.join, (CFAbsoluteTimeGetCurrent() - began) * 1000);
+    bad += plan.turns[2] != 12 || plan.turns[1] != 16 || plan.turns[3] || plan.key != 28;
     for (int p = kSGSingMashBass; p < kSGSingMashParts; p++) {
         double turn = bed.entry + SGSingBedPlace(&plan, plan.turns[p]), key = bed.entry + SGSingBedPlace(&plan, plan.key);
         int before = 0;
         for (long i = 0; i < (long)(turn - 0.04 * kRate); i++) before = MAX(before, abs(bed.loop[p][0][i]));
+        if (p == kSGSingMashBass) {
+            // None of it in the last bar, and all of it as that ends.
+            int thin = 0, whole = 0;
+            for (long i = (long)(key + 0.05 * kRate); i < (long)(bed.entry + SGSingBedPlace(&plan, plan.join) - 0.05 * kRate); i++) thin = MAX(thin, abs(bed.loop[p][0][i]));
+            for (long i = (long)(bed.entry + SGSingBedPlace(&plan, plan.join)); i < (long)bed.frames; i++) whole = MAX(whole, abs(bed.loop[p][0][i]));
+            printf("bed: the bass is %d at most in the last bar, and %d after it\n", thin, whole);
+            bad += thin > 0 || whole < 7500;
+        }
         double first = pitch(bed.loop[p][0], (long)(turn + 2 * kRate), (long)(turn + 3 * kRate)), late = pitch(bed.loop[p][0], (long)(key - kRate), (long)(key - 0.1 * kRate)), after = pitch(bed.loop[p][0], (long)(key + 0.1 * kRate), (long)(key + kRate)),
                alone = pitch(bed.loop[p][0], (long)(bed.entry + SGSingBedPlace(&plan, plan.join) + 0.1 * kRate), (long)bed.frames - 2000);
         printf("bed: part %d is %d before its turn, then %.2f and %.2f Hz (%.2f asked for), %.2f from its key on, %.2f alone (%.0f)\n", p, before, first, late, tones[p] * up, after, alone, tones[p]);
-        bad += before > 0 || fabs(first / (tones[p] * up) - 1) > 0.002 || fabs(late / (tones[p] * up) - 1) > 0.004 || fabs(after / tones[p] - 1) > 0.004 || fabs(alone / tones[p] - 1) > 0.002;
+        bad += before > 0 || fabs(first / (tones[p] * up) - 1) > 0.002 || fabs(late / (tones[p] * up) - 1) > 0.004 || (p != kSGSingMashBass && fabs(after / tones[p] - 1) > 0.004) || fabs(alone / tones[p] - 1) > 0.002;
     }
+    // Out of a mashup it goes on from the very frame of the loop that is heard there.
+    SGSingBase on;
+    SGSingBedPlan out = plan;
+    out.on = true, out.phase = 8;
+    SGSingBedTurns(&out, 8, true);
+    int apart = 0;
+    if (SGSingBedMake(clip, &loop, &out, &on)) {
+        for (long i = 0; i < 4 * kRate; i++) apart = MAX(apart, abs(on.loop[kSGSingMashRest][0][(long)on.entry + i] - loop.loop[kSGSingMashRest][0][(8 * 22050 + i) % (long)loop.frames]));
+        for (int p = 0; p < kSGSingMashParts; p++) for (int c = 0; c < 2; c++) free(on.loop[p][c]);
+    } else apart = 32767;
+    printf("bed: out of a mashup it is %d of 8000 off the loop at most\n", apart);
+    bad += apart > 40;
     for (double beat = 0; beat < 40; beat += 0.37) bad += fabs(SGSingBedBeat(&plan, SGSingBedPlace(&plan, beat)) - beat) > 1e-6;
     for (int p = 0; p < kSGSingMashParts; p++) for (int c = 0; c < 2; c++) free(loop.loop[p][c]), free(bed.loop[p][c]);
     return bad;
@@ -399,6 +431,31 @@ static int keys(void) {
     return bad;
 }
 
+// Three minutes with a quiet verse and a beat that drops at 48 s, on the bar after its chorus begins to be sung.
+static int drops(void) {
+    NSMutableArray *bars = [NSMutableArray array], *segments = [NSMutableArray array];
+    for (double t = 0.4; t < 180; t += 2) [bars addObject:@{@"start": @(t), @"duration": @2, @"confidence": @0.7}];
+    for (double t = 0; t < 180; t += 0.25) {
+        bool loud = (t >= 48.4 && t < 80) || t >= 112.4;
+        [segments addObject:@{@"start": @(t), @"duration": @0.25, @"loudness_start": @(loud ? -14 : -24), @"loudness_max": @(loud ? -5 : -13)}];
+    }
+    NSDictionary *analysis = @{@"bars": bars, @"segments": segments, @"sections": @[@{@"start": @0}, @{@"start": @48}, @{@"start": @"none"}]};
+    double bar = 0, found = SGSingDropIn(analysis, @[@47.9], 12, 105, &bar), none = SGSingDropIn(@{@"bars": bars, @"segments": @[]}, nil, 12, 105, NULL), odd = SGSingDropIn((NSDictionary *)@[], nil, 12, 105, NULL);
+    printf("drop: found at %.1f s (48.4), %.1f with nothing to go by, %.1f with nonsense\n", found, none, odd);
+    return fabs(found - 48.4) > 0.01 || bar != 2 || none != -1 || odd != -1;
+}
+
+// How loud the low end is from `from` on, in dB.
+static double lowEnd(double from, double seconds) {
+    double sum = 0;
+    float a = 0, b = 0;
+    for (long i = (long)(from * kRate) - 4000; i < (long)((from + seconds) * kRate); i++) {
+        a += (sg_out[i] - a) * 0.014f, b += (a - b) * 0.014f;
+        if (i >= (long)(from * kRate)) sum += b * b;
+    }
+    return 10 * log10(sum / (seconds * kRate) + 1e-9);
+}
+
 // What was played from `from` on, a line for each half second: how loud it is (dB), its low end and its top alone, its loudest frame, and each song's own tone.
 static void levels(const char *name, double from, double to) {
     for (double t = from; t < to; t += 0.5) {
@@ -417,6 +474,19 @@ static void levels(const char *name, double from, double to) {
     }
 }
 
+static double sg_second = -1;
+static void mashInSecond(void) {
+    if (atomic_load(&sg_track) == 1 && SGSingMashupPhase() == SGSingStemAlone) {
+        after(4, ^{
+            sg_second = now() - sg_began;
+            SGSingMashupClips(@[@"song 2"]);
+            SGSingMashupOver(@"song 2");
+        });
+        return;
+    }
+    after(0.2, ^{ mashInSecond(); });
+}
+
 static void writeSound(const char *path) {
     FILE *file = fopen(path, "wb");
     if (!file) return;
@@ -431,11 +501,11 @@ static void writeSound(const char *path) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
-        for (int i = 1; i < argc; i++) sg_slow |= !strcmp(argv[i], "slow"), sg_noClip |= !strcmp(argv[i], "noclip"), sg_loads |= !strcmp(argv[i], "loads");
-        const bool worse = sg_slow || sg_noClip || sg_loads;
+        for (int i = 1; i < argc; i++) sg_slow |= !strcmp(argv[i], "slow"), sg_noClip |= !strcmp(argv[i], "noclip"), sg_loads |= !strcmp(argv[i], "loads"), sg_holds |= !strcmp(argv[i], "held");
+        const bool worse = sg_slow || sg_noClip || sg_loads || sg_holds;
         int bad = 0;
         setvbuf(stdout, NULL, _IOLBF, 0);
-        if (!worse) bad += stretches() + beds() + keys();
+        if (!worse) bad += stretches() + beds() + keys() + drops();
         for (int s = 0; s < 3; s++) make(s);
         sg_out = calloc((size_t)(kSeconds + 1) * kRate, sizeof(float));
         sg_engine = SGSingEngineCreate();
@@ -452,17 +522,23 @@ int main(int argc, char **argv) {
         clocks();
         watch();
         if (worse) SGSingMashupClips(@[@"song 1"]);
-        else after(kOverAt, ^{
-            SGSingMashupClips(@[@"song 2"]);
-            SGSingMashupOver(@"song 2");
-        });
-        if (!worse) after(kBackAt, ^{
-            SGSingMashupOver(nil);
-            SGSingMashupClips(@[@"song 1"]);
-        });
-        if (!worse) after(64, ^{ SGSingMashupClips(@[@"song 2"]); });
-        if (!worse) after(65, ^{ SGSingMashupHurry(YES); });
-        after(worse ? 110 : 88, ^{ SGSingMashupClips(@[]); });
+        if (sg_holds) {
+            after(kOverAt, ^{ SGSingMashupOver(@"song 1"); });
+            after(17, ^{ SGSingMashupHurry(YES); });
+        }
+        if (!worse) {
+            after(kOverAt, ^{
+                SGSingMashupClips(@[@"song 2", @"song 1"]);
+                SGSingMashupOver(@"song 2");
+            });
+            after(kBackAt, ^{
+                SGSingMashupOver(nil);
+                SGSingMashupClips(@[@"song 1", @"song 2"]);
+            });
+            // The second song has it with the third from where it is alone on.
+            dispatch_async(dispatch_get_main_queue(), ^{ mashInSecond(); });
+        }
+        after(110, ^{ SGSingMashupClips(@[]); });
         while (!atomic_load(&sg_done)) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         if (argc > 1 && strstr(argv[argc - 1], ".wav")) writeSound(argv[argc - 1]);
         // Silence: nothing at all for longer than a beat of the slowest and a little.
@@ -475,15 +551,15 @@ int main(int argc, char **argv) {
         bad += longest > kRate * 0.45;
         static Hit one[600], two[600];
         if (worse) {
-            int a = hits(kSongs[0].tone, 6, 150, one), b = hits(kSongs[1].tone, 6, 150, two), both = 0;
+            int a = hits(kSongs[0].tone, 6, kSeconds - 5, one), b = hits(kSongs[1].tone, 6, kSeconds - 5, two), both = 0;
             for (int i = 0; i < b; i++) for (int k = 0; k < a; k++) both += fabs(one[k].at - two[i].at) < 0.04;
             printf("the new song in at %.1f s, the old one over at %.1f s, %d beats of both; the bar went backward %d times\n", b ? two[0].at : -1, a ? one[a - 1].at : -1, both, sg_drops);
-            bad += !b || !a || one[a - 1].at > (sg_loads ? 105 : 62) || both < (sg_noClip ? 0 : sg_slow ? 3 : 6) || sg_drops > 0;
+            bad += !b || !a || one[a - 1].at > (sg_loads ? 105 : sg_holds ? 40 : 62) || both < (sg_noClip ? 0 : sg_slow ? 3 : 6) || sg_drops > 0;
             printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);
             return bad != 0;
         }
         // The mashup: the clip's beat heard between, on the first song's (as heard before it), and gone 3 s after.
-        int main0 = hits(kSongs[0].tone, 6, kOverAt - 1, one), all = hits(kSongs[2].tone, kOverAt, kBackAt, two), clip = 0, close = 0;
+        int main0 = hits(kSongs[0].tone, 4, kOverAt - 0.2, one), all = hits(kSongs[2].tone, kOverAt, kBackAt, two), clip = 0, close = 0;
         for (int i = 0; i < all; i++) if (two[i].loud > 0.02) two[clip++] = two[i];
         double beat = 60 / kSongs[0].bpm, shift = 0, apart = 0;
         for (int i = 0; i < main0; i++) shift += remainder(one[i].at - one[0].at, beat) / main0;
@@ -492,49 +568,45 @@ int main(int argc, char **argv) {
         double grid = close > clip / 2 ? beat / 2 : beat;
         for (int i = 0; i < clip && main0; i++) apart = fmax(apart, fabs(remainder(two[i].at - one[0].at - shift, grid)));
         double started = clip ? two[0].at - kOverAt : -1;
-        int left = 0, late = hits(kSongs[2].tone, kBackAt + 3, 55, two);
+        int left = 0, late = hits(kSongs[2].tone, kBackAt + 3, 42, two);
         for (int i = 0; i < late; i++) left += two[i].loud > 0.02;
         printf("mashup: started %.1f s after it was asked for, %d beats of the clip, %.0f ms off the song's at most (grid %.3f s), %d still heard 3 s after its end\n", started, clip, apart * 1000, grid, left);
         bad += !main0 || clip < 8 || apart > 0.03 || left > 0;
         printf("the bar went backward %d times, %.2f s at worst (at %.1f s)\n", sg_drops, sg_drop, sg_dropAt);
         bad += sg_drops > 0;
-        const double spans[2][2] = {{6, 63}, {61, 120}};
         for (int c = 0; c < 2; c++) {
-            int a = hits(kSongs[c].tone, spans[c][0], spans[c][1], one), b = hits(kSongs[c + 1].tone, spans[c][0], spans[c][1], two);
-            printf("going over %d: the old song's beats:", c);
-            for (int i = 0; i < a; i++) printf(" %.3f%s", one[i].at, i && one[i].loud > 1.5 * one[i - 1].loud ? "*" : "");
-            printf("\nthe new one's:");
-            for (int i = 0; i < b; i++) printf(" %.3f/%.3f", two[i].at, two[i].loud);
-            if (b) levels(c ? "over 1:" : "over 0:", two[0].at - 3, fmin(two[0].at + 24, kSeconds - 2));
-            // How much of each song's tone is there, bar for bar: the old one's goes down a part at a time, and its voice is the last of it.
-            double barLasts = 240 / kSongs[c].bpm, whole = 0, shares[12] = {0};
-            for (int k = -4; b && k < 12; k++) {
-                double most = 0, theirs = 0;
-                for (double t = two[0].at + k * barLasts - 0.05; t < two[0].at + (k + 0.9) * barLasts; t += 0.004) most = fmax(most, tone((long)(t * kRate), kSongs[c].tone)), theirs = fmax(theirs, tone((long)(t * kRate), kSongs[c + 1].tone));
-                if (k < 0) whole = fmax(whole, most);
-                else shares[k] = most / whole, printf("\nbar %d: the old one %.2f, the new one %.3f", k, shares[k], theirs);
+            // From where the way over began, by itself or out of the mashup, to a while after the next song came in.
+            const double joined = sg_joined[c + 1], from = c ? sg_second : kBackAt + 2, barLasts = 240 / kSongs[c].bpm;
+            if (joined < from + 6 || joined > kSeconds - 12) {
+                printf("song %d never came in (%.1f)\n", c + 1, joined);
+                bad++;
+                continue;
             }
-            bad += shares[0] < 0.35 || shares[0] > 0.8 || shares[1] < 0.25;
-            for (int k = 1; k < 6; k++) bad += shares[k] > shares[k - 1] + 0.08;
-            // The new one's beats beside the old one's while both are there.
-            double worst = 0;
+            int a = hits(kSongs[c].tone, from, joined + 8, one), b = hits(kSongs[c + 1].tone, from, joined + 8, two);
+            levels(c ? "over 1:" : "over 0:", joined - 14, joined + 5);
+            double worst = 0, whole = 0, last = 0;
             int both = 0;
             for (int i = 0; i < b; i++) {
                 double near = 9;
                 for (int k = 0; k < a; k++) if (fabs(one[k].at - two[i].at) < fabs(near)) near = one[k].at - two[i].at;
-                if (fabs(near) < 0.2) worst = fmax(worst, fabs(near)), both++;
+                if (fabs(near) < 0.12) worst = fmax(worst, fabs(near)), both++;
             }
-            // The old one keeps its beat through the skip, up to where the new one comes in.
-            double off = 0;
-            // Not across the mashup, where only the old one's voice is left of its tone, too faint to time.
-            for (int i = 1; i < a && b && one[i].at < two[0].at - 4; i++) {
-                if (one[i].at > kOverAt && one[i - 1].at < kBackAt + 3) continue;
-                off = fmax(off, fabs(one[i].at - one[i - 1].at - 60 / kSongs[c].bpm));
+            // How much of the old song's tone is there, bar for bar, back from where the next song came in: down a part at a time, its voice the last of it.
+            double shares[10] = {0};
+            for (double t = (c ? sg_second : kOverAt) - 5; t < (c ? sg_second : kOverAt); t += 0.004) whole = fmax(whole, tone((long)(t * kRate), kSongs[c].tone));
+            for (int k = 9; k >= -1; k--) {
+                double most = 0, theirs = 0;
+                for (double t = joined - (k + 1) * barLasts; t < joined - k * barLasts; t += 0.004) most = fmax(most, tone((long)(t * kRate), kSongs[c].tone)), theirs = fmax(theirs, tone((long)(t * kRate), kSongs[c + 1].tone));
+                if (k >= 0) shares[k] = most / whole;
+                else last = most / whole;
+                printf("song %d, %d bars before the next one: %.2f of it, %.3f of the next one, the low end %.1f dB\n", c, k + 1, most / whole, theirs, lowEnd(joined - (k + 1) * barLasts, barLasts));
             }
-            printf("\nthe new one in at %.1f s, the old one over at %.1f s, off its beat by %.0f ms at most before", b ? two[0].at : -1, a ? one[a - 1].at : -1, off * 1000);
-            bad += off > 0.02 || !b || !a || (c == 0 && (two[0].at < 38 || two[0].at > 72)) || (c && (two[0].at < 65 || two[0].at > 78)) || one[a - 1].at - two[0].at < (c ? 4 : 5) || one[a - 1].at - two[0].at > (c ? 35 : 20);
-            printf("\n%d beats of both, %.0f ms apart at most\n", both, worst * 1000);
-            bad += both < 8 || worst > 0.04;   // as far as a stretch moves two tones apart in the last bars, where the tempo goes over
+            double before = lowEnd(joined - 0.55 * barLasts, 0.4 * barLasts), after = lowEnd(joined + 0.1, barLasts);
+            printf("song %d came in at %.1f s; %d beats of both, %.0f ms apart at most; its low end drops in by %.1f dB\n", c + 1, joined, both, worst * 1000, after - before);
+            bad += both < 8 || worst > 0.04 || last > 0.08 || after - before < 8;
+            for (int k = 8; k >= 1; k--) bad += shares[k] > shares[k + 1] + 0.1;
+            // By itself its melody goes first, and its drums stay for half of the way.
+            if (!c) bad += shares[6] < 0.7 || shares[5] < 0.35 || shares[3] > 0.2 || shares[3] < 0.06;
         }
         printf("the second song was gone into at %.1f s (40), the third at %.1f s (0)\n", sg_from[1], sg_from[2]);
         bad += fabs(sg_from[1] - 40) > 0.1 || sg_from[2] != 0;

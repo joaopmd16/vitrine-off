@@ -126,7 +126,8 @@ typedef struct {
     float gain;
     bool repeats;     // goes round for as long as it is the base, rather than once
     float headroom;   // the share all is turned down by while its music and the song's voice are heard together: two songs at full level distort
-    bool carries;     // goes on with the very sound of the base before it: taken up with no fade
+    bool carries;     // goes on with the very sound of the base before it, which plays up to `from`: taken up with no fade
+    float over;       // seconds it takes over from the base before it in, from `from` on, both on the beat; 0 for one after the other
     double entry;     // the frame of the loop that is heard at `beat`: 0 unless something leads up to it
     double again;     // with the next song late, the frames at its end that go round until it is there: 0 for eight bars
     // The whole way over made in advance (SGSingBed.h), each part of it silent until its bar: what of it is asked for is there at once,
@@ -150,7 +151,11 @@ void SGSingEngineMashFrom(SGSingEngine *engine, uint64_t position);
 void SGSingEngineSetBase(SGSingEngine *engine, const SGSingBase *base);
 bool SGSingEngineUsesBase(SGSingEngine *engine, const SGSingBase *base);
 // The beats a change of parts waits for: 4 for the next bar, 1 for the next beat, 0 for none.
-void SGSingEngineSetMashSnap(SGSingEngine *engine, unsigned beats);
+void SGSingEngineSetMashSnap(SGSingEngine *engine, double beats);
+// The beat of the song that plays, and what the parts turned off or heard alone wait for on it: so many beats, 0 for nothing; and whether
+// all of them are back without that wait.
+void SGSingEngineSetGrid(SGSingEngine *engine, unsigned generation, double beat, double period);
+void SGSingEngineSetHeldSnap(SGSingEngine *engine, double beats, bool backAtOnce);
 // From one song to the next with no silence. With the song's own next bars set as the base (its `beat` where they begin, at
 // the song's tempo) and this armed, the next flush lets them go round from the frame that was playing, while the new song
 // loads and waits. SetSteps then hands over loops of the same bars on their way to its tempo, the last of them the base for
