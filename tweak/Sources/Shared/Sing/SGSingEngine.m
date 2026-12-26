@@ -123,7 +123,7 @@ struct SGSingEngine {
     const SGSingBase *_Atomic steps[kSGSingMostSteps];   // SGSingEngineSetSteps, `stepCount` of them, counted last
     atomic_uint stepCount;
     atomic_uint landedIn;                // the generation the last landing began
-    atomic_int mashSolo;                 // the part alone, -1 for none
+    atomic_int mashSolo;                 // the parts heard alone, a bit each, or one of the two songs; -1 for none
     atomic_uint mashSnap;                // the beats a change of parts waits for: 4, 1, or 0 for none
 
     // The render thread's own.
@@ -524,7 +524,7 @@ static void mashGains(SGSingEngine *engine, UInt32 frames, uint64_t position, fl
         whole = true;
     }
     for (int p = 0; p < kSGSingMashParts; p++) {
-        float on = (solo < 0 && !(off >> p & 1)) || solo == p;
+        float on = solo < 0 ? !(off >> p & 1) : solo >> p & 1;
         // From the one to the other over its time, as loud all the way; at once where the loop is gone.
         float to = heard >> p & 1, by = frames / (fmaxf(gone ? 0.03f : loadFloat(&engine->mashFades[p]), 0.01f) * engine->renderRate);
         engine->shares[p] += fmaxf(-by, fminf(to - engine->shares[p], by));
@@ -1603,8 +1603,8 @@ unsigned SGSingEngineMashNow(SGSingEngine *engine) {
     return atomic_load(&engine->mashNow) & ((1u << kSGSingMashParts) - 1);
 }
 
-void SGSingEngineSetMashSolo(SGSingEngine *engine, int part) {
-    atomic_store(&engine->mashSolo, part);
+void SGSingEngineSetMashSolo(SGSingEngine *engine, int parts) {
+    atomic_store(&engine->mashSolo, parts);
 }
 
 void SGSingEngineMashFrom(SGSingEngine *engine, uint64_t position) {

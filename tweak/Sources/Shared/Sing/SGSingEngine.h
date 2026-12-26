@@ -129,14 +129,14 @@ typedef struct {
 // On, the song that plays goes on as it was; the next flush, or a position told to MashFrom, begins the first one mashed.
 void SGSingEngineSetMash(SGSingEngine *engine, bool on);
 // Which parts come out of the loop, a bit each (1 << part), the others being the song's. A change waits for the song's next bar,
-// or for none while there is no loop to tell it by; SGSingEngineMashNow says what is heard. And one part to be heard alone,
-// at once, from wherever it comes: -1 for all. Or one of the two songs whole: the loop's, or the one that plays.
-enum { kSGSingMashOldSong = 8, kSGSingMashNewSong };
+// or for none while there is no loop to tell it by; SGSingEngineMashNow says what is heard. And the parts to be heard alone,
+// a bit each, at once, from wherever they come: -1 for all. Or one of the two songs whole: the loop's, or the one that plays.
+enum { kSGSingMashOldSong = 1 << 4, kSGSingMashNewSong };
 // The same bits kSGSingMashRests further up are parts heard from neither, taken up at the same beat.
 enum { kSGSingMashRests = 8 };
 void SGSingEngineSetMashParts(SGSingEngine *engine, unsigned fromLoop);
 unsigned SGSingEngineMashNow(SGSingEngine *engine);
-void SGSingEngineSetMashSolo(SGSingEngine *engine, int part);
+void SGSingEngineSetMashSolo(SGSingEngine *engine, int parts);
 void SGSingEngineMashFrom(SGSingEngine *engine, uint64_t position);
 // The loop to play, NULL for none. It stays the caller's, who keeps it while SGSingEngineUsesBase says so, and a second more.
 void SGSingEngineSetBase(SGSingEngine *engine, const SGSingBase *base);

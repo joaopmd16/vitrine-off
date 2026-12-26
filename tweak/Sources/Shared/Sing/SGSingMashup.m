@@ -136,7 +136,7 @@ static SGSingLoop *sg_underLoop;                        // made for the tempo of
 static NSString *sg_underOf;
 static double sg_underPeriod;
 static BOOL sg_cut;                                     // the way over is a cut, with no beat shared
-static NSInteger sg_solo = -1;       // the part heard alone
+static unsigned sg_solo;             // the parts heard alone, 0 for all
 static const double kByHand = 0.35;    // seconds a part given by hand takes
 static unsigned sg_mask;             // the parts asked for, here
 static int sg_kept_mix = -1;         // the mix kept for these two, -1 for none
@@ -476,7 +476,7 @@ static unsigned openWay(void) {
     return mask;
 }
 
-BOOL SGSingMashupHolds(void) { return atomic_load(&sg_two) || sg_off || sg_solo >= 0; }
+BOOL SGSingMashupHolds(void) { return atomic_load(&sg_two) || sg_off || sg_solo; }
 void SGSingMashupMayHold(BOOL may) { atomic_store(&sg_may, may); }
 
 static void tellHold(SGSingEngine *engine) {
@@ -1053,7 +1053,7 @@ void SGSingMashupStart(SGSingEngine *engine, NSString *track) {
     sg_fourParts = apart;
     sg_mixes = engine;
     sg_parts = sg_off = 0;
-    sg_solo = -1;
+    sg_solo = 0;
     sg_playing = track;
     sg_base = nil;
     SGSingEngineSetMashSolo(engine, -1);
@@ -1090,7 +1090,7 @@ void SGSingMashupStop(void) {
     sg_state = SGSingMashupOff;
     sg_phase = SGSingStemAlone;
     sg_parts = sg_off = 0;
-    sg_solo = -1;
+    sg_solo = 0;
     sg_base = nil;
     sg_likely = nil;
     sg_fetches = NO;
@@ -1318,7 +1318,7 @@ double SGSingMashupShare(void) {
 BOOL SGSingMashupPartOn(SGSingMixPart part) { return !(sg_off >> part & 1); }
 
 void SGSingMashupSetPartOn(SGSingMixPart part, BOOL on) {
-    if (!sg_mixes || sg_phase != SGSingStemAlone || !SGSingMashupHasPart(part)) return;
+    if (!sg_mixes || sg_phase != SGSingStemAlone || (!on && !SGSingMashupHasPart(part))) return;
     unsigned bits = 1u << part;
     if (!sg_fourParts && part == SGSingMixMelody) bits |= kD | kB;
     sg_off = on ? sg_off & ~bits : sg_off | bits;
@@ -1393,9 +1393,11 @@ void SGSingMashupFinish(void) {
 
 BOOL SGSingMashupByHand(void) { return sg_byHand; }
 
-void SGSingMashupSolo(NSInteger part) {
+void SGSingMashupSolo(unsigned parts) {
     if (!sg_mixes) return;
-    sg_solo = part;
+    // What a model does not tell apart is in the melody.
+    if (!sg_fourParts && parts >> SGSingMixMelody & 1) parts |= kD | kB;
+    sg_solo = parts;
     tellHold(sg_mixes);
-    SGSingEngineSetMashSolo(sg_mixes, (int)part);
+    SGSingEngineSetMashSolo(sg_mixes, parts ? (int)parts : -1);
 }
