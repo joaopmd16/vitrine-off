@@ -154,6 +154,8 @@ static const Way kWays[] = {
     {{2, 0.36, 0, 0.05}, {2, 0.004, 0.004, 0.6}},      // the melody all along
     {{2, 0.36, 0, 0}, {2, 0.004, 0.004, 0.36}},        // the melody first
 };
+static const double kBlendDrops = 0.3;                     // the same with the next song's music in hand, nearer StemFM's: two bars of seven
+static const float kHeadroom = 0.22f;
 static const double kDrops = 0.36;
 static unsigned sg_rests;            // parts of neither song for now, a bit each: taken up with sg_mask
 static Way sg_way;
@@ -555,7 +557,7 @@ static BOOL blends(void) {
 // Where its drums and its bass come in: a third of the way from `from` to `to`, on a bar; where they are in its melody, the old ones go a bar on.
 static double dropOf(double from, double to) {
     double bar = 4 * sg_song.period, bars = round((to - from) / bar);
-    return from + (clipOf(sg_likeliest).apart ? fmax(1, round(kDrops * bars)) : 1) * bar;
+    return from + (clipOf(sg_likeliest).apart ? fmax(1, round(kBlendDrops * bars)) : 1) * bar;
 }
 
 // The rest of this song with the next one's music already in it, as it is heard now or is to be: this one's voice to the end at its own
@@ -595,12 +597,12 @@ static SGSingLoop *restOfBoth(SGSingEnginePlace at, SGSingLeave how, double *joi
             uint64_t a = MIN((uint64_t)place, other->frames - 1), b = a + 1 < other->frames ? a + 1 : 0;
             float part = (float)(place - (double)a);
             // As the engine's own shares go (mashGains): from the one to the other, as loud all the way.
+            // This song's drums go with its bass, as the other's melody and cymbals come in; the other's kick and bass a few bars on.
             float rest = wayAt(position, fromRest, bar), drums = wayAt(position, fromDrop, 0.05 * sg_rate), bass = wayAt(position, fromRest, 0.05 * sg_rate);
-            float mine[kSGSingMashParts] = {1 - wayAt(position, silent - bar, bar), cosf(drums * (float)M_PI_2), cosf(bass * (float)M_PI_2), cosf(rest * (float)M_PI_2)};
+            float mine[kSGSingMashParts] = {1 - wayAt(position, silent - bar, bar), cosf(bass * (float)M_PI_2), cosf(bass * (float)M_PI_2), cosf(rest * (float)M_PI_2)};
             float theirs[kSGSingMashParts] = {0, sinf(drums * (float)M_PI_2), sinf(drums * (float)M_PI_2), sinf(rest * (float)M_PI_2)};
             if (rest >= 1) mine[kSGSingMashRest] = 0;
-            if (drums >= 1) mine[kSGSingMashDrums] = 0;
-            if (bass >= 1) mine[kSGSingMashBass] = 0;
+            if (bass >= 1) mine[kSGSingMashDrums] = mine[kSGSingMashBass] = 0;
             for (int c = 0; c < 2; c++) {
                 float left = song[c][i];
                 for (int p = 0; p < kSGSingMashParts; p++) {
@@ -619,6 +621,7 @@ static SGSingLoop *restOfBoth(SGSingEnginePlace at, SGSingLeave how, double *joi
     loop->base.beat = begins;
     loop->base.generation = at.generation;
     loop->base.carries = true;
+    loop->base.headroom = kHeadroom;
     *joins = sg_joins = (join - begins) / (double)frames;
     sg_tail.from = secondsAt(begins) - sg_begins;
     sg_tail.lasts = (double)frames / sg_rate;
@@ -747,6 +750,7 @@ static void meet(void) {
         if (!SGSingStretchLoop(guide, from, channels, tail->base.frames, to, frames, (double)shift * i / (between + 1), sg_rate)) break;
         loop->base.beats = beats;
         loop->base.period = period;
+        loop->base.headroom = tail->base.headroom;
         loop->base.gain = 1 + (gain - 1) * i / (between + 1);
         if (ends) {
             loop->base.beat = sg_song.beat;
@@ -906,6 +910,19 @@ static SGSingLoop *loopOf(SGSingClip *clip) {
             to[c][i] = (int16_t)(into[c][at] + (into[c][after] - into[c][at]) * (place - at));
         }
     }
+    // The cymbals go with the melody, which comes in first, and the drums are left with their body: together they are as they were.
+    for (int c = 0; ok && clip.apart && c < 2 && has(kSGSingMashDrums); c++) {
+        int16_t *hits = loop->base.loop[kSGSingMashDrums][c], *rest = loop->base.loop[kSGSingMashRest][c];
+        float low = 0, lower = 0, by = (float)(1 - exp(-2 * M_PI * 4000 / sg_rate));
+        for (uint64_t i = 0; i < out; i++) {
+            low += (hits[i] - low) * by;
+            lower += (low - lower) * by;
+            float high = hits[i] - lower;
+            int all = hits[i] + rest[i];
+            rest[i] = (int16_t)fmaxf(-32767, fminf(rest[i] + high, 32767));
+            hits[i] = (int16_t)MAX(-32767, MIN(all - rest[i], 32767));
+        }
+    }
     double song = loudness(sg_whole, sg_song.heard);
     free(guide);
     for (int c = 0; c < channels; c++) free(room[c]);
@@ -915,7 +932,8 @@ static SGSingLoop *loopOf(SGSingClip *clip) {
     loop->base.beat = sg_song.beat;
     // As loud under this voice as under its own, song for song, and a little over: a beat is felt before it is heard. By the music
     // alone, a quiet stretch of this song made it a whisper.
-    loop->base.gain = clip.loud > 0 && song > 0 ? (float)fmax(0.85, fmin(1.2 * song / clip.loud, 1.8)) : 1.2f;
+    loop->base.gain = clip.loud > 0 && song > 0 ? (float)fmax(0.85, fmin(1.2 * song / clip.loud, 1.6)) : 1.2f;
+    loop->base.headroom = kHeadroom;
     loop->base.repeats = true;
     SGLog(@"stems: %d bars of another song's music, from %.1f beats a minute to %.1f, %+d semitones", bars, 60 * kSGSingRate / own, 60 * sg_rate / sg_song.period, shift);
     return loop;
@@ -958,8 +976,8 @@ static void under(SGSingEnginePlace at) {
             fadeAll(4 * sg_song.period / sg_rate);
             SGSingEngineSetMashFade(sg_engine, kSGSingMashBass, 0.05);
             SGSingEngineSetMashFade(sg_engine, kSGSingMashDrums, 0.05);
-            // Its melody first, over a bar, with this song's bass gone and its drums still there.
-            sg_rests = sg_apart ? kB : 0;
+            // Its melody and its cymbals first, over a bar, with this song's drums and bass gone: the drop is the other's kick and bass.
+            sg_rests = sg_apart ? kB | kD : 0;
             setMask(kR, 4);
         } else if (first) {
             fadeAll(0.6);

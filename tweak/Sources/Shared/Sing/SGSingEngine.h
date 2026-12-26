@@ -125,6 +125,7 @@ typedef struct {
     unsigned generation;
     float gain;
     bool repeats;     // goes round for as long as it is the base, rather than once
+    float headroom;   // the share all is turned down by while its music and the song's voice are heard together: two songs at full level distort
     bool carries;     // goes on with the very sound of the base before it: taken up with no fade
 } SGSingBase;
 // On, the song that plays goes on as it was; the next flush, or a position told to MashFrom, begins the first one mashed.
