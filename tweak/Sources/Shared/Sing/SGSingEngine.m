@@ -514,7 +514,7 @@ static void mashGains(SGSingEngine *engine, UInt32 frames, uint64_t position, fl
     unsigned heard = now;
     bool gone = over || !atomic_load_explicit(&engine->basePlays, memory_order_relaxed), whole = false;
     int solo = atomic_load_explicit(&engine->mashSolo, memory_order_relaxed);
-    unsigned off = atomic_load_explicit(&engine->mashOff, memory_order_relaxed);
+    unsigned off = atomic_load_explicit(&engine->mashOff, memory_order_relaxed) | now >> kSGSingMashRests;
     if (solo >= kSGSingMashOldSong) {
         // One of the two songs whole.
         now = solo == kSGSingMashOldSong && !over ? (1u << kSGSingMashParts) - 1 : 0;
@@ -1576,7 +1576,7 @@ void SGSingEngineSetSteps(SGSingEngine *engine, const SGSingBase *const *steps, 
 }
 
 unsigned SGSingEngineMashNow(SGSingEngine *engine) {
-    return atomic_load(&engine->mashNow);
+    return atomic_load(&engine->mashNow) & ((1u << kSGSingMashParts) - 1);
 }
 
 void SGSingEngineSetMashSolo(SGSingEngine *engine, int part) {

@@ -132,6 +132,8 @@ void SGSingEngineSetMash(SGSingEngine *engine, bool on);
 // or for none while there is no loop to tell it by; SGSingEngineMashNow says what is heard. And one part to be heard alone,
 // at once, from wherever it comes: -1 for all. Or one of the two songs whole: the loop's, or the one that plays.
 enum { kSGSingMashOldSong = 8, kSGSingMashNewSong };
+// The same bits kSGSingMashRests further up are parts heard from neither, taken up at the same beat.
+enum { kSGSingMashRests = 8 };
 void SGSingEngineSetMashParts(SGSingEngine *engine, unsigned fromLoop);
 unsigned SGSingEngineMashNow(SGSingEngine *engine);
 void SGSingEngineSetMashSolo(SGSingEngine *engine, int part);

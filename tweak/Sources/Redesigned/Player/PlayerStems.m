@@ -37,7 +37,7 @@ static const CGFloat kLabel = 16, kDim = 0.4, kMiddle = 46, kButton = 44;
 static const NSTimeInterval kHold = 0.22, kLook = 0.1;
 static const NSUInteger kMostComing = 4;
 // The discs' radii as shares of the stage: alone, one of two at least and how much its share adds, held, and the third's.
-static const CGFloat kAlone = 0.225, kLeast = 0.125, kGrows = 0.10, kHeld = 0.24, kLet = 0.09, kThird = 0.105;
+static const CGFloat kAlone = 0.225, kLeast = 0.152, kGrows = 0.05, kHeld = 0.24, kLet = 0.09, kThird = 0.105;
 // Where the rows are, as shares of the player's height.
 static const CGFloat kNameRow = 0.660, kGlyphRow = 0.746, kBarRow = 0.806, kPlayRow = 0.925;
 static char kDeckKey, kMiddleGlassKey, kMoreGlassKey, kMoreDimKey, kAddKey, kQueueKey, kSpotifyMoreKey;
@@ -793,7 +793,7 @@ static BOOL sg_reading;
         // The one that goes leaves toward where it stood.
         x[other] = _where[other].r.at > 0.5 ? -0.2 : 0.24, y[other] = _where[other].r.at > 0.5 ? -0.2 : 0.24;
     } else {
-        double share = _over || _phase == SGSingStemOver ? 0.5 : _phase == SGSingStemMixed ? SGSingMashupShare() : 1;
+        double share = _over || _phase == SGSingStemOver ? 0.5 : _phase == SGSingStemMixed || _phase == SGSingStemCrossing ? 0.5 : 1;
         r[_main] = kLeast + kGrows * share;
         r[other] = kLeast + kGrows * (1 - share);
         if (_heldSong >= 0) {
@@ -926,6 +926,12 @@ static BOOL sg_reading;
     // One song is the one that plays, alone or with another's music under its voice.
     BOOL one = _phase == SGSingStemAlone || _phase == SGSingStemOver, before = _two;
     if (!_over && one) _pick = 0;
+    if (_over) {
+        // Where the queue has it now; one that left it (it plays, or was taken out) takes the mashup with it.
+        NSUInteger at = [queue indexOfObjectPassingTest:^BOOL(SPTPlayerTrack *track, NSUInteger i, BOOL *stop) { return [SGURIString(track.URI) isEqualToString:self->_over]; }];
+        if (at == NSNotFound) _over = nil, SGSingMashupOver(nil);
+        else _pick = at;
+    }
     if (_pick >= queue.count) _pick = 0;
     if (one) {
         NSMutableArray<NSString *> *likely = [NSMutableArray array];
@@ -1257,6 +1263,7 @@ static id<SPTPlayer> player(void) {
         [self changed];
         loads = NO;
     }
+    if (loads) SGSingMashupOver(_over);   // a seek meanwhile forgot it
     if (!loads && _load.opacity == 0) return;
     [CATransaction begin];
     [CATransaction setAnimationDuration:0.2];

@@ -36,8 +36,8 @@ static const double kLeavesEnd = 6;                         // of a song's last 
 static const double kGetsReady = 8.5;                         // before the mark the next song is asked for
 static const double kLeastAhead = 14;                       // of the song separated ahead before it may be left: the wait for the next one, and some bars together
 static const double kLeastKnown = 9;                        // the same where the next song's clip is in hand, so it is waited for less
-static const double kFullAhead = 18;                        // and what a stretch leaves time for: more bars together
-static const double kFills = 0.3;                          // how fast that fills at the least, a second of it in a second (Spotify decodes no faster)
+static const double kFullAhead = 24;                        // and what a stretch leaves time for: more bars together
+static const double kFills = 0.42;                          // how fast that fills at the least, a second of it in a second (Spotify decodes no faster)
 static const double kMixLead = 15;                          // held ahead while two songs play: the beat is told near what plays
 static const double kLeastShared = 5;                       // left of the old song as it is left
 static const double kStep = 0.04, kMostSlide = 0.1;         // of the tempo: a step of the way to the next song's, and the most that is slid over
@@ -144,11 +144,14 @@ static int sg_kept_mix = -1;         // the mix kept for these two, -1 for none
 // being 1 and more: that many before the end, and that many long.
 typedef struct { double from[kSGSingMashParts], over[kSGSingMashParts]; } Way;
 static const Way kWays[] = {
-    // In SGSingMixPart's order: the vocals, the drums, the bass, the rest. The drums and the bass change hands together, on one beat.
-    {{2, 0.5, 0.5, 0.45}, {2, 0.004, 0.004, 0.1}},     // the beat drops halfway, and the melody goes with it: for keys that do not go together
-    {{2, 0.5, 0.5, 0.05}, {2, 0.004, 0.004, 0.8}},     // the melody all along, the beat halfway
-    {{2, 0.65, 0.65, 0}, {2, 0.004, 0.004, 0.55}},     // the melody first, then the beat
+    // In SGSingMixPart's order: the vocals, the drums, the bass, the rest. The old song's bass is gone as the new one comes in, and a
+    // third of the way on the new one's drops, its drums with it, on one beat (sg_rests).
+    {{2, 0.36, 0, 0.36}, {2, 0.004, 0.004, 0.1}},      // the melody goes with the drop: for keys that do not go together
+    {{2, 0.36, 0, 0.05}, {2, 0.004, 0.004, 0.6}},      // the melody all along
+    {{2, 0.36, 0, 0}, {2, 0.004, 0.004, 0.36}},        // the melody first
 };
+static const double kDrops = 0.36;
+static unsigned sg_rests;            // parts of neither song for now, a bit each: taken up with sg_mask
 static Way sg_way;
 static double sg_joins;              // where in the tail the new song was to come in
 static BOOL sg_hurry;                // the rest of the way at the next bar
@@ -444,7 +447,7 @@ static const unsigned kV = 1 << kSGSingMashVocals, kD = 1 << kSGSingMashDrums, k
 static void setMask(unsigned mask, unsigned snap) {
     sg_mask = mask;
     SGSingEngineSetMashSnap(sg_engine, snap);
-    SGSingEngineSetMashParts(sg_engine, mask);
+    SGSingEngineSetMashParts(sg_engine, mask | sg_rests << kSGSingMashRests);
 }
 
 // Bars from where the new song comes in to the old one's end.
@@ -492,6 +495,7 @@ static void alone(void) {
     sg_cut = NO;
     sg_hand = sg_hurry = NO;
     sg_kept_mix = -1;
+    sg_rests = 0;
     setMask(0, 0);
     SGSingEngineSetMashOff(sg_engine, 0);
     SGSingEngineSetMashSolo(sg_engine, -1);
@@ -680,8 +684,9 @@ static void meet(void) {
         sg_way = kWays[way];
         // The instruments are one where the model does not tell them apart.
         if (!sg_apart) for (int p = kSGSingMashDrums; p < kSGSingMashParts; p++) sg_way.from[p] = 0, sg_way.over[p] = 0.6;
+        sg_rests = sg_apart ? kB : 0;
         setMask(openWay(), 4);
-        SGLog(@"stems: goes over the %@ way", way == 0 ? @"bass drops" : way == 1 ? @"slow" : @"melody first");
+        SGLog(@"stems: goes over with the melody %@", way == 0 ? @"at the drop" : way == 1 ? @"all along" : @"first");
     }
     SGSingEngineSetSteps(sg_engine, steps, (unsigned)made);
     SGLog(@"stems: from %.1f beats a minute to %.1f in %d steps, %+d semitones, made in %.0f ms", 60 * sg_rate / own, 60 * sg_rate / sg_song.period, made, shift,
@@ -762,14 +767,17 @@ static void under(SGSingEnginePlace at) {
     BOOL off = ![sg_underOf isEqualToString:uri] || (sg_now == SGSingStemAlone && fabs(sg_underPeriod / sg_song.period - 1) > 0.006);
     if (clip.heard && off) {
         SGSingLoop *made = loopOf(clip);
+        if (!made) clip.failed = YES, clip.heard = NO;
         sg_underLoop = made;
         sg_underOf = uri;
         sg_underPeriod = sg_song.period;
     }
     if (sg_under && sg_underLoop && [sg_underOf isEqualToString:sg_under] && sg_loop != sg_underLoop && sg_loop.owner != sg_underLoop) {
         BOOL first = sg_now == SGSingStemAlone;
-        double away = round((sg_song.beat - sg_underLoop->base.beat) / sg_song.period);
-        sg_underLoop->base.beat = sg_song.beat - fmod(away, 4) * sg_song.period;
+        // It may have been made a while ago, and let go of by the sweep since.
+        if (![sg_loops containsObject:sg_underLoop]) [sg_loops addObject:sg_underLoop];
+        sg_underLoop.unusedSince = 0;
+        sg_underLoop->base.beat = sg_song.beat;
         sg_underLoop->base.period = sg_song.period;
         sg_underLoop->base.from = at.played;
         sg_underLoop->base.generation = at.generation;
@@ -872,13 +880,16 @@ static void mix(SGSingEnginePlace at) {
     double place = SGSingEngineLoopPlace(sg_engine), way = (place - sg_joined) / fmax(1 - sg_joined, 0.01);
     BOOL over = SGSingEngineLoopOver(sg_engine);
     if (sg_hurry) {
+        sg_rests = 0;
         if (sg_mask) fadeAll(4 * sg_song.period / sg_rate), setMask(0, 4);
     } else {
         // Each at the bar that follows; by hand, only the end is the way's: whatever is left of the old song goes in its last bars.
         unsigned mask = sg_mask;
         for (int p = 0; p < kSGSingMashParts; p++) if (way >= (sg_hand ? startOf(kSGSingMashVocals) : startOf(p))) mask &= ~(1u << p);
-        if (mask != sg_mask) {
-            if (sg_hand) fadeAll(1.8 * 4 * sg_song.period / sg_rate);
+        BOOL drops = sg_rests && (sg_hand || way >= kDrops);
+        if (drops) sg_rests = 0;
+        if (mask != sg_mask || drops) {
+            if (sg_hand && mask != sg_mask) fadeAll(1.8 * 4 * sg_song.period / sg_rate);
             setMask(mask, 4);
         }
     }
@@ -930,9 +941,8 @@ static void keepTime(SGSingEnginePlace at) {
         // To the end of the stretch and a window more, but never into the song Spotify has after this one.
         double ahead = fmin(fmax(plan.end + 2.5 * sg_rate, at.played + 28 * sg_rate), plan.last + 4 * sg_rate) - at.played;
         SGSingEngineSetMashLead(sg_engine, ahead / sg_rate);
-        // The song whole again in time for the way to the next one.
-        if (sg_under && plan.marks && at.played > plan.mark - (kGetsReady + 6) * sg_rate && at.played < plan.end) sg_under = nil;
-        if (plan.marks && !sg_asked && atomic_load(&sg_canCross) && at.played > plan.mark - kGetsReady * sg_rate && plan.end < plan.last + sg_rate) {
+        // With another's music under it the song goes on to its own end.
+        if (plan.marks && !sg_asked && !sg_under && atomic_load(&sg_canCross) && at.played > plan.mark - kGetsReady * sg_rate && plan.end < plan.last + sg_rate) {
             sg_asked = YES;
             SGLog(@"stems: %.1f s before its mark, the next song is asked for", (plan.mark - at.played) / sg_rate);
             onMain(^{ SGSingMashupGo(nil, SGSingLeaveAuto); });
@@ -1162,6 +1172,7 @@ void SGSingMashupSongBegan(uint64_t position, NSString *track) {
     if (sg_phase == SGSingStemAlone && sg_off) sg_off = 0, tellHold(sg_mixes);
     dispatch_async(sg_queue, ^{
         sg_uri = track;
+        sg_under = nil;
         if (sg_engine && sg_now == SGSingStemAlone) sg_begins = 0, sg_asked = NO, SGSingEngineSetMashOff(sg_engine, 0);
         if (!sg_engine || !sg_timer || sg_now == SGSingStemCrossing) return;
         SGSingEnginePlace at = SGSingEngineWhere(sg_engine);
