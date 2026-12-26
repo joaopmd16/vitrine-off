@@ -1,6 +1,6 @@
 // The stem mode's bar (PlayerMix.h): not the song but the stretch of it that is heard before the next takes over (SGSingStemBar).
 // The next song's cover stands on it where that one comes in, and from there on what has played is drawn in that cover's color.
-// In the last seconds before the mark a capsule of glass under the bar says what comes, and the cover on the bar is a dot meanwhile.
+// In the last seconds before the mark a capsule of glass under the bar says what comes; the cover stays on the bar all along.
 // Threading: main thread only.
 #import "Core/SGCore.h"
 #import "Core/SGGlass.h"
@@ -10,7 +10,7 @@
 #import "Player.h"
 #import "PlayerMix.h"
 
-static const CGFloat kLine = 7, kLineY = 22, kMark = 22, kDot = 12, kTimesTop = 38, kPillTop = 40, kPillHeight = 48, kPillCover = 32;
+static const CGFloat kLine = 7, kLineY = 22, kMark = 22, kTimesTop = 38, kPillTop = 40, kPillHeight = 48, kPillCover = 32;
 static const double kTold = 6;   // seconds before the mark
 static char kPillKey;
 
@@ -98,7 +98,7 @@ static UIImageView *roundCover(void) {
 - (void)setNextCover:(UIImage *)cover {
     if (cover == _nextCover) return;
     _nextCover = cover;
-    _mark.image = _tells ? nil : cover;
+    _mark.image = cover;
     _cover.image = cover;
 }
 
@@ -159,12 +159,8 @@ static UIImageView *roundCover(void) {
 - (void)tell:(BOOL)tells {
     _tells = tells;
     if (tells) [self layoutPill];
-    _mark.image = tells ? nil : _nextCover;
     if (tells && !SGRReduceMotion()) _pill.transform = CGAffineTransformMakeScale(0.9, 0.9);
     SGRAnimateLayout(self, ^{
-        CGFloat side = tells ? kDot : kMark;
-        self->_mark.bounds = CGRectMake(0, 0, side, side);
-        self->_mark.layer.cornerRadius = side / 2;
         self->_pill.transform = CGAffineTransformIdentity;
     }, nil);
     SGRAnimate(SGRMotionFade, ^{ self->_pill.alpha = tells ? 1 : 0; }, nil);
@@ -205,7 +201,7 @@ static UIImageView *roundCover(void) {
     CGFloat width = self.bounds.size.width, height = ceil(_at.font.lineHeight);
     _at.frame = CGRectMake(0, kTimesTop, 60, height);
     _to.frame = CGRectMake(width - 60, kTimesTop, 60, height);
-    CGFloat side = _tells ? kDot : kMark;
+    CGFloat side = kMark;
     _mark.bounds = CGRectMake(0, 0, side, side);
     _mark.layer.cornerRadius = side / 2;
     if (!_arrow.path) {

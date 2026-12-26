@@ -477,7 +477,7 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 120;
     CGFloat _stage;                     // what the discs' measures are shares of
     CGPoint _center;
     BOOL _open, _bare, _placed, _away;   // _away: a stand-in flies in the discs' place
-    NSInteger _soloed;
+    unsigned _soloed;                   // the parts under a finger, a bit each
     SGSingStemPhase _phase;
     CAShapeLayer *_ring;                // round next, while a hold on it asks for the way over
     Force _force;
@@ -503,7 +503,7 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 120;
 - (instancetype)initWithFrame:(CGRect)frame {
     if (!(self = [super initWithFrame:frame])) return nil;
     self.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
-    _soloed = _heldSong = -1;
+    _heldSong = -1;
     _feedback = [UISelectionFeedbackGenerator new];
     for (int i = 0; i < 2; i++) {
         _glow[i] = [UIImageView new];
@@ -546,7 +546,7 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 120;
         SGSingMixPart part = (SGSingMixPart)i;
         SGRStemPart *view = [[SGRStemPart alloc] initWithPart:part];
         view.tapped = ^{ [weakSelf turn:part]; };
-        view.holds = ^(BOOL down) { [weakSelf solo:down ? part : -1]; };
+        view.holds = ^(BOOL down) { [weakSelf solo:part down:down]; };
         view.alpha = 0;
         view.hidden = YES;
         [self addSubview:view];
@@ -650,7 +650,7 @@ static const NSTimeInterval kFills = 0.7, kForceMost = 120;
         return;
     }
     // They went from under the finger.
-    [self solo:-1];
+    [self soloNone];
     [self hearSong:-1];
     [_link invalidate];
     _link = nil;
@@ -939,9 +939,10 @@ static BOOL sg_reading;
         SGSingMashupClips(likely);
     }
     _two = [self wantsTwo:SGSingMashupBar()];
+    if (_two && !before && !_over) [self openParts:NO];   // the next song comes in: that is shown, not the parts
     // Spotify is at the next song already as this one goes on to the mark (Sing.h): what is heard is what is shown.
     SGRStemSong *first = one ? playing : (base ? sg_songs[base] : nil) ?: _discs[_main].song ?: playing;
-    SGRStemSong *coming1 = songOf(queue.firstObject), *next = !one ? playing : _over ? songOf(queue.count ? queue[_pick] : nil) : (_phase == SGSingStemOver && base ? sg_songs[base] : nil) ?: coming1;
+    SGRStemSong *coming1 = songOf(queue.firstObject), *next = !one ? (base && [playing.uri isEqualToString:base] ? coming1 : playing) : _over ? songOf(queue.count ? queue[_pick] : nil) : (_phase == SGSingStemOver && base ? sg_songs[base] : nil) ?: coming1;
     SGRStemSong *after = !one ? coming1 : _over && queue.count > 1 ? songOf(queue[(_pick + 1) % queue.count]) : nil;
 
     if (_discs[_main].song != first && _discs[_main].song) {
@@ -986,7 +987,7 @@ static BOOL sg_reading;
 
     if (![_title.text isEqualToString:first.title ?: @""]) _title.text = first.title ?: @"";
     if (![_artist.text isEqualToString:first.artist ?: @""]) _artist.text = first.artist ?: @"";
-    [_names[0] showSong:first];
+    if (_two) [_names[0] showSong:first];   // on their way out they stay what they were
     if (_two) [_names[1] showSong:next];
     // The way the bar shows is to the queue's next song, whichever the mashup is with.
     SGRStemSong *due = one ? coming1 : next;
@@ -1015,7 +1016,7 @@ static BOOL sg_reading;
         if (bare) self->_middle.alpha = 0;
         self->_title.alpha = self->_artist.alpha = two && !open ? 0 : 1;
         self->_names[0].alpha = self->_names[1].alpha = two && !open ? 1 : 0;
-        self->_third.alpha = two && !open && !bare ? 1 : 0;
+        self->_third.alpha = two && !open && !bare && self->_phase == SGSingStemOver && self->_over ? 1 : 0;
         self->_drop.alpha = open || self->_away ? 0 : 1;
         for (int i = 0; i < 2; i++) self->_glow[i].alpha = open || self->_away ? 0 : 1;
     }, nil);
@@ -1060,7 +1061,7 @@ static UIControl *addControl(void) {
         SGSingMixPart part = (SGSingMixPart)i;
         BOOL on = mixed || SGSingMashupPartOn(part);
         [_parts[i] setRim:mixed && SGSingMashupFromBase(part) ? UIColor.whiteColor : lit settled:on && SGSingMashupSettled(part)];
-        CGFloat alpha = !SGSingMashupHasPart(part) || !on || (_soloed >= 0 && _soloed != i) ? kDim : 1;
+        CGFloat alpha = !SGSingMashupHasPart(part) || !on || (_soloed && !(_soloed >> i & 1)) ? kDim : 1;
         if (fabs(_parts[i].alpha - alpha) > 0.01) _parts[i].alpha = alpha;
     }
 }
@@ -1073,7 +1074,7 @@ static UIControl *addControl(void) {
 - (void)openParts:(BOOL)open {
     if (open == _open) return;
     _open = open;
-    if (!open) [self solo:-1];
+    if (!open) [self soloNone];
     _fold.glyph.tintColor = open ? SGRPlayerLitColor() : SGRPrimary();
     for (SGRStemPart *part in _parts) {
         part.hidden = NO;
@@ -1288,7 +1289,8 @@ static id<SPTPlayer> player(void) {
 }
 
 - (void)turn:(SGSingMixPart)part {
-    if (!SGSingMashupHasPart(part)) {
+    if (_soloed) return;   // a finger that came and went too soon beside one that holds: not a part turned off
+    if (!SGSingMashupHasPart(part) && SGSingMashupPartOn(part)) {
         // Chosen but not told apart yet: their model loads after the vocals', for a while after each install. Which is where, is said.
         NSString *where = SGSingMixBeta() ? SGSingWhereText() : nil;
         if (where) SGShowNotice(SGTopController(), SGL(@"Runs on"), where);
@@ -1302,11 +1304,20 @@ static id<SPTPlayer> player(void) {
     [self refresh];
 }
 
-- (void)solo:(NSInteger)part {
-    if (part == _soloed || (part >= 0 && !SGSingMashupHasPart((SGSingMixPart)part))) return;
-    _soloed = part;
-    if (part >= 0) [_feedback selectionChanged];
-    SGSingMashupSolo(part);
+// Only the parts with a finger on them are heard, however many, and all again as the last one lifts.
+- (void)solo:(SGSingMixPart)part down:(BOOL)down {
+    unsigned parts = down ? _soloed | 1u << part : _soloed & ~(1u << part);
+    if (parts == _soloed || (down && !SGSingMashupHasPart(part))) return;
+    _soloed = parts;
+    if (down) [_feedback selectionChanged];
+    SGSingMashupSolo(parts);
+    [self showRims];
+}
+
+- (void)soloNone {
+    if (!_soloed) return;
+    _soloed = 0;
+    SGSingMashupSolo(0);
     [self showRims];
 }
 

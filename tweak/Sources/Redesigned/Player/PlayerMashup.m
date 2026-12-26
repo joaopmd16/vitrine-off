@@ -68,6 +68,14 @@ static void tell(NSString *message, NSString *action, void (^then)(void)) {
         if (!self.window) return;
         dispatch_async(dispatch_get_main_queue(), ^{
             if (!SGSingMashupFailed()) return;
+            // Another output (Bluetooth, the speaker) at another rate: it begins again by itself. Failing right after that, it says so.
+            static CFAbsoluteTime again;
+            if (CFAbsoluteTimeGetCurrent() - again > 5) {
+                again = CFAbsoluteTimeGetCurrent();
+                SGSingMashupTurn(NO);
+                SGSingMashupTurn(YES);
+                return;
+            }
             SGRPlayerStemsTurn(NO);
             tell(SGL(@"Could not get enough of this song. Let it play and try again."), nil, nil);
         });

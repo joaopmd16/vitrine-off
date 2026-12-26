@@ -123,7 +123,7 @@ struct SGSingEngine {
     const SGSingBase *_Atomic steps[kSGSingMostSteps];   // SGSingEngineSetSteps, `stepCount` of them, counted last
     atomic_uint stepCount;
     atomic_uint landedIn;                // the generation the last landing began
-    atomic_int mashSolo;                 // the part alone, -1 for none
+    atomic_int mashSolo;                 // the parts heard alone, a bit each, or one of the two songs; -1 for none
     atomic_uint mashSnap;                // the beats a change of parts waits for: 4, 1, or 0 for none
 
     // The render thread's own.
@@ -403,10 +403,23 @@ static bool baseIsFor(SGSingEngine *engine, const SGSingBase *base, uint64_t pos
     return base && base->generation == atomic_load_explicit(&engine->generation, memory_order_relaxed) && position >= base->from;
 }
 
+// Between frames a curve through the four around, not a line between two, which takes the top off cymbals and voices.
+static inline float curve(float a, float b, float c, float d, float t) {
+    return b + 0.5f * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+}
+
+// Two songs together go past full scale: rounded off above 0.8 rather than cut, which is heard as a crackle.
+static inline float rounded(float x) {
+    float size = fabsf(x);
+    return size <= 0.8f ? x : copysignf(0.8f + 0.2f * tanhf((size - 0.8f) * 5), x);
+}
+
 static float loopFrame(const int16_t *loop, uint64_t frames, double place) {
     uint64_t i = (uint64_t)place, after = i + 1 < frames ? i + 1 : 0;
     float part = (float)(place - (double)i);
-    return (loop[i] * (1 - part) + loop[after] * part) * (1.0f / kSGSingLoopScale);
+    if (part == 0) return loop[i] * (1.0f / kSGSingLoopScale);
+    uint64_t before = i ? i - 1 : frames - 1, last = after + 1 < frames ? after + 1 : 0;
+    return curve(loop[before], loop[i], loop[after], loop[last], part) * (1.0f / kSGSingLoopScale);
 }
 
 static void setPace(SGSingEngine *engine, float pace) {
@@ -443,8 +456,8 @@ static void playTail(SGSingEngine *engine, UInt32 frames, float *left, float *ri
                 r += out * engine->goes->gain * loopFrame(engine->goes->loop[p][1], engine->goes->frames, engine->goesAt);
             }
         }
-        left[i] = fmaxf(-1, fminf(l, 1));
-        right[i] = fmaxf(-1, fminf(r, 1));
+        left[i] = rounded(l);
+        right[i] = rounded(r);
         if (engine->goesAmount > 0) {
             engine->goesAmount = fmaxf(0, engine->goesAmount - goesBy);
             if (++engine->goesAt >= engine->goes->frames) engine->goesAt = 0;
@@ -501,8 +514,11 @@ static void mashGains(SGSingEngine *engine, UInt32 frames, uint64_t position, fl
     unsigned wanted = atomic_load_explicit(&engine->mashWanted, memory_order_relaxed), now = atomic_load_explicit(&engine->mashNow, memory_order_relaxed);
     if (wanted != now) {
         const SGSingBase *base = atomic_load_explicit(&engine->basePlays, memory_order_relaxed);
-        bool begins = true;
-        if (engine->baseAmount > 0 && baseIsFor(engine, base, position)) {
+        const SGSingBase *coming = atomic_load_explicit(&engine->baseWanted, memory_order_acquire);
+        // Another song's music comes in on a bar too, though nothing of it is heard yet.
+        bool begins = true, plays = engine->baseAmount > 0;
+        if (!plays && coming && coming->repeats) base = coming, plays = true;
+        if (plays && baseIsFor(engine, base, position)) {
             double bar = base->period * atomic_load_explicit(&engine->mashSnap, memory_order_relaxed), into = bar > 0 ? fmod((double)position - base->beat, bar) : 0;
             if (into < 0) into += bar;
             begins = bar <= 0 || into < 1 || into + frames > bar;
@@ -524,7 +540,7 @@ static void mashGains(SGSingEngine *engine, UInt32 frames, uint64_t position, fl
         whole = true;
     }
     for (int p = 0; p < kSGSingMashParts; p++) {
-        float on = (solo < 0 && !(off >> p & 1)) || solo == p;
+        float on = solo < 0 ? !(off >> p & 1) : solo >> p & 1;
         // From the one to the other over its time, as loud all the way; at once where the loop is gone.
         float to = heard >> p & 1, by = frames / (fmaxf(gone ? 0.03f : loadFloat(&engine->mashFades[p]), 0.01f) * engine->renderRate);
         engine->shares[p] += fmaxf(-by, fminf(to - engine->shares[p], by));
@@ -542,9 +558,11 @@ static void addBase(SGSingEngine *engine, bool sounds, const float parts[kSGSing
     const SGSingBase *base = atomic_load_explicit(&engine->basePlays, memory_order_relaxed);
     if (!wanted && !base) return;
     bool same = wanted && base && wanted->loop[kSGSingMashRest][0] == base->loop[kSGSingMashRest][0];
-    if (wanted != base && (same || engine->baseAmount <= 0)) {
+    bool carried = wanted && base && wanted != base && !same && wanted->carries && baseIsFor(engine, wanted, position);
+    if (wanted != base && (same || carried || engine->baseAmount <= 0)) {
         atomic_store_explicit(&engine->basePlays, wanted, memory_order_release);
         base = wanted;
+        if (carried) engine->loopShift = 0, engine->baseAmount = engine->baseAmount > 0 ? base->gain : 0;
         if (base && base->repeats && !same) engine->loopShift = 0;
     }
     if (!base) return;
@@ -557,6 +575,8 @@ static void addBase(SGSingEngine *engine, bool sounds, const float parts[kSGSing
         if (engine->baseAmount <= 0) {
             engine->loopAt = wants, off = 0;
             memcpy(engine->partAmount, parts, sizeof engine->partAmount);
+        } else if (carried) {
+            engine->loopAt = wants, off = 0;
         } else if (fabs(off) > perBeat / 8) {
             to = 0;
         }
@@ -584,8 +604,8 @@ static void addBase(SGSingEngine *engine, bool sounds, const float parts[kSGSing
             l += engine->partAmount[p] * loopFrame(base->loop[p][0], base->frames, engine->loopAt);
             r += engine->partAmount[p] * loopFrame(base->loop[p][1], base->frames, engine->loopAt);
         }
-        left[i] = fmaxf(-1, fminf(left[i] + engine->baseAmount * l, 1));
-        right[i] = fmaxf(-1, fminf(right[i] + engine->baseAmount * r, 1));
+        left[i] = rounded(left[i] + engine->baseAmount * l);
+        right[i] = rounded(right[i] + engine->baseAmount * r);
         engine->loopAt += step;
     }
     storeFloat(&engine->loopPlace, (float)(engine->loopAt / length));
@@ -1571,6 +1591,10 @@ bool SGSingEngineLoopOver(SGSingEngine *engine) {
     return atomic_load(&engine->loopOver);
 }
 
+void SGSingEngineSetTailJoins(SGSingEngine *engine, double joins) {
+    storeFloat(&engine->tailJoins, (float)joins);
+}
+
 void SGSingEngineArmTail(SGSingEngine *engine, double joins) {
     storeFloat(&engine->tailJoins, (float)joins);
     // Where it will begin, for who asks before it does.
@@ -1603,8 +1627,8 @@ unsigned SGSingEngineMashNow(SGSingEngine *engine) {
     return atomic_load(&engine->mashNow) & ((1u << kSGSingMashParts) - 1);
 }
 
-void SGSingEngineSetMashSolo(SGSingEngine *engine, int part) {
-    atomic_store(&engine->mashSolo, part);
+void SGSingEngineSetMashSolo(SGSingEngine *engine, int parts) {
+    atomic_store(&engine->mashSolo, parts);
 }
 
 void SGSingEngineMashFrom(SGSingEngine *engine, uint64_t position) {

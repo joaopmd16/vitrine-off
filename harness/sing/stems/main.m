@@ -1,7 +1,8 @@
 // The stem mode's way from one song into the next, on the Mac: the engine, SGSingMashup.m and the beat as the tweak compiles them,
 // two made-up songs, a Spotify that takes a while to skip, and a separator that takes a while and calls fixed shares of the sound
 // its parts. What was played is looked at afterward: no silence, the old song on its own beat until its end, the new song in at the
-// mark with its beats on the old one's; by itself from the first song to the second, and asked for from the second to the third.
+// mark with its beats on the old one's, a part at a time under the old one's voice, and alone where that ends; by itself from the first
+// song to the second, and asked for from the second to the third, at a far tempo.
 // Before that a mashup by hand in the first song, with the third one's clip under it; and the bar is watched for going backward.
 //     stems/build.sh [folder with VitrineBeat.mlmodelc]; then build/stems/stems
 #import <Foundation/Foundation.h>
@@ -239,9 +240,10 @@ int main(void) {
         });
         after(kBackAt, ^{
             SGSingMashupOver(nil);
-            SGSingMashupClips(@[]);   // ready to go over as it was without it
+            SGSingMashupClips(@[@"song 1"]);
         });
-        after(120, ^{ skipTo(2, SGSingLeaveMash); });
+        after(95, ^{ SGSingMashupClips(@[@"song 2"]); });
+        after(120, ^{ skipTo(2, SGSingLeaveSkip); });
         while (!atomic_load(&sg_done)) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         int bad = 0;
         // Silence: nothing at all for longer than a beat of the slowest and a little.
@@ -292,9 +294,9 @@ int main(void) {
                 off = fmax(off, fabs(one[i].at - one[i - 1].at - 60 / kSongs[c].bpm));
             }
             printf("\nthe new one in at %.1f s, the old one over at %.1f s, off its beat by %.0f ms at most before", b ? two[0].at : -1, a ? one[a - 1].at : -1, off * 1000);
-            bad += off > 0.02 || !b || (c == 0 && (fabs(two[0].at - 68.5) > 4 || one[a - 1].at < 67 || one[a - 1].at > 75));
+            bad += off > 0.02 || !b || !a || (c == 0 && (two[0].at < 60 || two[0].at > 72)) || one[a - 1].at - two[0].at < (c ? 5 : 8) || one[a - 1].at - two[0].at > 20;
             printf("\n%d beats of both, %.0f ms apart at most\n", both, worst * 1000);
-            bad += !c && (both < 2 || worst > 0.03);
+            bad += both < 8 || worst > 0.04;   // as far as a stretch moves two tones apart in the last bars, where the tempo goes over
         }
         printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);
         return bad != 0;

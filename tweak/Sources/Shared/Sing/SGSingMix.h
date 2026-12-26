@@ -37,13 +37,14 @@ void SGSingMixMoveToTwoParts(void);
 
 // The parts while two songs are there (Sing.h's SGSingStemMixed): each from the old song, the base, or from the one that plays. A
 // change is heard at the next bar, or as SGKeyStemSwap says, and until then the part has not settled. The drums and the bass are
-// parts of their own only with the Instruments model. Solo: the one part heard, at once, wherever it is from; -1 for all.
+// parts of their own only with the Instruments model. Solo: the parts heard alone, a bit each,
+// at once, wherever they are from; 0 for all.
 BOOL SGSingMashupHasPart(SGSingMixPart part);
 BOOL SGSingMashupFromBase(SGSingMixPart part);
 void SGSingMashupSetFromBase(SGSingMixPart part, BOOL fromBase);
 void SGSingMashupShuffle(void);   // another mix, with something of each
 BOOL SGSingMashupSettled(SGSingMixPart part);
-void SGSingMashupSolo(NSInteger part);
+void SGSingMashupSolo(unsigned parts);
 // One of the two songs whole while a finger is on it: 0 the old one, 1 the one that comes in, -1 the mix again.
 void SGSingMashupHearSong(NSInteger which);
 // How much of what is heard is the old song's, 1 to 0, as the parts go over.

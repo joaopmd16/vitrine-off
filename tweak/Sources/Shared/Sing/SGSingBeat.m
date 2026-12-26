@@ -294,13 +294,20 @@ static float alike(const float *loop, uint64_t frames, double here, double there
     return sum / sqrtf(power);
 }
 
+// Between frames a curve through the four around, not a line between two, which takes the top off cymbals and voices.
+static inline float curve(float a, float b, float c, float d, float t) {
+    return b + 0.5f * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+}
+
 static float packedAt(const int16_t *loop, uint64_t frames, double place) {
     place = fmod(place, (double)frames);
     if (place < 0) place += (double)frames;
     uint64_t i = (uint64_t)place;
     if (i >= frames) i = 0;
     float part = (float)(place - (double)i);
-    return loop[i] * (1 - part) + loop[i + 1 < frames ? i + 1 : 0] * part;
+    if (part == 0) return loop[i];
+    uint64_t before = i ? i - 1 : frames - 1, after = i + 1 < frames ? i + 1 : 0, last = after + 1 < frames ? after + 1 : 0;
+    return curve(loop[before], loop[i], loop[after], loop[last], part);
 }
 
 bool SGSingStretchLoop(const float *guide, const int16_t *const *from, int channels, uint64_t frames, int16_t *const *to, uint64_t outFrames, double semitones, double rate) {
