@@ -34,7 +34,8 @@ static const struct { double length, shared; } kStretch[] = {{58, 18}, {34, 12},
 static const double kLeavesEnd = 6;                         // of a song's last seconds, not used
 static const double kGetsReady = 8.5;                         // before the mark the next song is asked for
 static const double kLeastAhead = 14;                       // of the song separated ahead before it may be left: the wait for the next one, and some bars together
-static const double kFills = 0.35;                          // how fast that fills at the least, a second of it in a second (Spotify decodes no faster)
+static const double kFullAhead = 18;                        // and what a stretch leaves time for: more bars together
+static const double kFills = 0.3;                          // how fast that fills at the least, a second of it in a second (Spotify decodes no faster)
 static const double kMixLead = 15;                          // held ahead while two songs play: the beat is told near what plays
 static const double kLeastShared = 5;                       // left of the old song as it is left
 static const double kStep = 0.04, kMostSlide = 0.2;         // of the tempo: a step of the way to the next song's, and the most that is slid over
@@ -715,7 +716,7 @@ static void keepTime(SGSingEnginePlace at) {
         NSInteger how = kindOfMix();
         if (!sg_shown.known || sg_shown.how != how || fabs(sg_shown.begins - sg_begins) > 0.01 || fabs(sg_shown.duration - sg_clock.duration) > 0.5) {
             // From nothing ahead (the first song, one sought in) the mark waits for what the way over takes, rather than go by unused.
-            double ahead = at.ready > at.played ? (at.ready - at.played) / sg_rate : 0, first = fmax(0, kLeastAhead - ahead) / kFills + kGetsReady;
+            double ahead = at.ready > at.played ? (at.ready - at.played) / sg_rate : 0, first = fmax(0, kFullAhead - ahead) / kFills + kGetsReady;
             double more = kStretch[how].length > 0 ? fmax(0, first - (kStretch[how].length - kStretch[how].shared)) : 0;
             double last = fmax(1, sg_clock.duration - kLeavesEnd - sg_begins), ends = kStretch[how].length > 0 ? fmin(kStretch[how].length + more, last) : last;
             sg_shown = (__typeof__(sg_shown)){YES, how, sg_begins, sg_clock.duration, plan.marks && ends - kStretch[how].shared > 1 ? ends - kStretch[how].shared : -1, ends, more};

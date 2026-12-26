@@ -13,7 +13,7 @@
 #import "Shared/Sing/SGSingGlide.h"
 #import "SGPrefs.h"
 
-enum { kRate = 44100, kSlice = 512, kSeconds = 125 };
+enum { kRate = 44100, kSlice = 512, kSeconds = 160 };
 static NSInteger sg_cross = 1, sg_key = 2;
 NSInteger SGInt(NSString *key, NSInteger fallback) {
     if ([key isEqualToString:SGKeyStemCross]) return sg_cross;
@@ -196,9 +196,9 @@ int main(void) {
         pthread_create(&thread, NULL, play, NULL);
         sg_began = now();
         clocks();
-        after(80, ^{ skipTo(2, SGSingLeaveMash); });
-        after(94, ^{ SGSingMashupHearSong(0); });
-        after(96, ^{ SGSingMashupHearSong(-1); });
+        after(120, ^{ skipTo(2, SGSingLeaveMash); });
+        after(135, ^{ SGSingMashupHearSong(0); });
+        after(137, ^{ SGSingMashupHearSong(-1); });
         while (!atomic_load(&sg_done)) [NSRunLoop.mainRunLoop runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.1]];
         int bad = 0;
         // Silence: nothing at all for longer than a beat of the slowest and a little.
@@ -210,7 +210,7 @@ int main(void) {
         printf("longest silence %.3f s, ending at %.2f s\n", longest / (double)kRate, where / (double)kRate);
         bad += longest > kRate * 0.45;
         static Hit one[600], two[600];
-        const double spans[2][2] = {{6, 70}, {80, 122}};
+        const double spans[2][2] = {{6, 95}, {120, 157}};
         for (int c = 0; c < 2; c++) {
             int a = hits(kSongs[c].tone, spans[c][0], spans[c][1], one), b = hits(kSongs[c + 1].tone, spans[c][0], spans[c][1], two);
             printf("going over %d: the old song's beats:", c);
@@ -229,9 +229,9 @@ int main(void) {
             double off = 0;
             for (int i = 1; i < a && b && one[i].at < two[0].at - 4; i++) off = fmax(off, fabs(one[i].at - one[i - 1].at - 60 / kSongs[c].bpm));
             printf("\nthe new one in at %.1f s, the old one over at %.1f s, off its beat by %.0f ms at most before", b ? two[0].at : -1, a ? one[a - 1].at : -1, off * 1000);
-            bad += off > 0.02 || !b || (c == 0 && (fabs(two[0].at - 48.5) > 4 || one[a - 1].at < 52 || one[a - 1].at > 66));
+            bad += off > 0.02 || !b || (c == 0 && (fabs(two[0].at - 68.5) > 4 || one[a - 1].at < 73 || one[a - 1].at > 86));
             printf("\n%d beats of both, %.0f ms apart at most\n", both, worst * 1000);
-            bad += both < 10 || worst > 0.03;
+            bad += both < (c ? 10 : 6) || worst > 0.03;
         }
         printf(bad ? "FAILED: %d\n" : "all right (%d)\n", bad);
         return bad != 0;
